@@ -33,6 +33,7 @@ export type SuperadminTab =
   | 'offers'
   | 'free-stocks'
   | 'requisitions'
+  | 'access-rights'
   | 'suppliers'
   | 'sales-officers'
   | 'psr-officers'
@@ -108,6 +109,7 @@ export const SuperadminSidebarNav: React.FC<SuperadminSidebarNavProps> = ({
       title: 'USER & TERRITORY DATA',
       icon: Users,
       items: [
+        { id: 'access-rights', label: 'Access Rights & Territory Allotment', shortLabel: 'Access Rights', badge: 'Control' },
         { id: 'suppliers', label: 'Supplier Accounts & Allotment', shortLabel: 'Suppliers' },
         { id: 'sales-officers', label: 'Sales Officer Territory', shortLabel: 'Sales Officers' },
         { id: 'psr-officers', label: 'PSR Field Officers', shortLabel: 'PSR Officers' },

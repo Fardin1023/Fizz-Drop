@@ -34,6 +34,7 @@ public class RequisitionProcessingService {
     private final SupplierTransactionRepository supplierTransactionRepository;
     private final DistrictProductPricingRepository districtProductPricingRepository;
     private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+    private final IncrementalIdService incrementalIdService;
 
     @org.springframework.beans.factory.annotation.Value("${stripe.publishable.key:}")
     private String stripePublishableKey;
@@ -56,7 +57,8 @@ public class RequisitionProcessingService {
                                         StockReturnItemRepository stockReturnItemRepository,
                                         SupplierTransactionRepository supplierTransactionRepository,
                                         DistrictProductPricingRepository districtProductPricingRepository,
-                                        org.springframework.jdbc.core.JdbcTemplate jdbcTemplate) {
+                                        org.springframework.jdbc.core.JdbcTemplate jdbcTemplate,
+                                        IncrementalIdService incrementalIdService) {
         this.districtRepository = districtRepository;
         this.supplierProfileRepository = supplierProfileRepository;
         this.districtInventoryRepository = districtInventoryRepository;
@@ -72,6 +74,7 @@ public class RequisitionProcessingService {
         this.supplierTransactionRepository = supplierTransactionRepository;
         this.districtProductPricingRepository = districtProductPricingRepository;
         this.jdbcTemplate = jdbcTemplate;
+        this.incrementalIdService = incrementalIdService;
     }
 
     @PostConstruct
@@ -472,6 +475,9 @@ public class RequisitionProcessingService {
         });
 
         profile.setBusinessName(dto.getBusinessName().trim());
+        if (profile.getSupplierCode() == null || profile.getSupplierCode().trim().isEmpty()) {
+            profile.setSupplierCode(incrementalIdService.getNextSupplierCode());
+        }
         profile.setTradeLicenseNumber(dto.getTradeLicenseNumber() != null ? dto.getTradeLicenseNumber().trim() : "TRD-" + System.currentTimeMillis());
         profile.setDepotAddress(dto.getDepotAddress() != null ? dto.getDepotAddress().trim() : "Regional Depot Hub");
         profile.setPhoneNumber(dto.getPhoneNumber() != null ? dto.getPhoneNumber().trim() : "+8801700000000");

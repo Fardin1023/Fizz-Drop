@@ -24,7 +24,7 @@ import {
   Navigation,
   Gift,
 } from 'lucide-react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { getNotificationDestination } from '../../utils/notificationRouter';
 import { useNotifications } from '../../hooks/useNotifications';
 import { NotificationDropdown } from '../../components/Notifications/NotificationDropdown';
@@ -50,6 +50,9 @@ const SuperadminRequisitionsHub = lazy(() =>
 );
 const SuperadminSupplierManagement = lazy(() =>
   import('./SuperadminSupplierManagement').then((m) => ({ default: m.SuperadminSupplierManagement }))
+);
+const SuperadminAccessRights = lazy(() =>
+  import('./SuperadminAccessRights').then((m) => ({ default: m.SuperadminAccessRights }))
 );
 const SuperadminSalesOfficerManagement = lazy(() =>
   import('./SuperadminSalesOfficerManagement').then((m) => ({ default: m.SuperadminSalesOfficerManagement }))
@@ -98,19 +101,27 @@ const TabLoadingSkeleton: React.FC = () => (
 export const SuperadminDashboard: React.FC = () => {
   const { user, isSuperadmin, isAuthenticated, logout, isLoading } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const validTabs: SuperadminTab[] = ['products', 'merchandise', 'offers', 'free-stocks', 'requisitions', 'suppliers', 'sales-officers', 'psr-officers', 'deliveries', 'fleet-tracker', 'logs', 'tables', 'outlets', 'inventory', 'query'];
-  const initialTab = (searchParams.get('tab') as any) || 'products';
+  const validTabs: SuperadminTab[] = ['products', 'merchandise', 'offers', 'free-stocks', 'requisitions', 'access-rights', 'suppliers', 'sales-officers', 'psr-officers', 'deliveries', 'fleet-tracker', 'logs', 'tables', 'outlets', 'inventory', 'query'];
+  
+  const pathSubTab = location.pathname.replace('/superadmin/', '').replace('/superadmin', '').trim();
+  const initialTab = (pathSubTab && validTabs.includes(pathSubTab as any))
+    ? (pathSubTab as SuperadminTab)
+    : ((searchParams.get('tab') as any) || 'products');
+
   const [activeTab, setActiveTab] = useState<SuperadminTab>(
     validTabs.includes(initialTab) ? initialTab : 'products'
   );
 
   useEffect(() => {
     const t = searchParams.get('tab') as any;
-    if (t && validTabs.includes(t) && t !== activeTab) {
-      setActiveTab(t);
+    const currentPath = location.pathname.replace('/superadmin/', '').replace('/superadmin', '').trim();
+    const effectiveTab = (currentPath && validTabs.includes(currentPath as any)) ? currentPath : t;
+    if (effectiveTab && validTabs.includes(effectiveTab) && effectiveTab !== activeTab) {
+      setActiveTab(effectiveTab);
     }
-  }, [searchParams]);
+  }, [searchParams, location.pathname]);
 
   const handleTabChange = (newTab: any) => {
     setActiveTab(newTab);
@@ -456,7 +467,7 @@ export const SuperadminDashboard: React.FC = () => {
       </header>
 
       {/* Main Responsive Layout: Left Dual-Tone Navbar + Dynamic Workspace Canvas */}
-      <div className="max-w-[1720px] mx-auto px-3 sm:px-6 lg:px-8 py-5 flex-1 w-full min-w-0">
+      <div className={`max-w-[1720px] mx-auto px-3 sm:px-6 lg:px-8 ${activeTab === 'access-rights' ? 'py-2 sm:py-2.5' : 'py-5'} flex-1 w-full min-w-0`}>
         <div className="flex flex-col lg:flex-row gap-6 items-start">
           {/* Superadmin Dual-Tone Floating/Fixed Navigation Rail */}
           <div className="sticky top-20 shrink-0 self-start">
@@ -478,6 +489,7 @@ export const SuperadminDashboard: React.FC = () => {
             {activeTab === 'offers' && <SuperadminOffersManagement />}
             {activeTab === 'free-stocks' && <SuperadminFreeStockManagement />}
             {activeTab === 'requisitions' && <SuperadminRequisitionsHub />}
+            {activeTab === 'access-rights' && <SuperadminAccessRights />}
             {activeTab === 'suppliers' && <SuperadminSupplierManagement />}
             {activeTab === 'sales-officers' && <SuperadminSalesOfficerManagement />}
             {activeTab === 'psr-officers' && <SuperadminPsrManagement />}

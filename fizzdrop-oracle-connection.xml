@@ -1,0 +1,18 @@
+<?xml version = '1.0' encoding = 'UTF-8'?>
+<connections>
+   <connection>
+      <Info>
+         <role></role>
+         <savePassword>true</savePassword>
+         <password>FizzDrop123#</password>
+         <user>FIZZDROP</user>
+         <ConnName>FizzDrop_Oracle_Live</ConnName>
+         <customUrl></customUrl>
+         <JdbcDriver>oracle.jdbc.OracleDriver</JdbcDriver>
+         <ConnectionType>BASIC</ConnectionType>
+         <HostName>localhost</HostName>
+         <Port>1521</Port>
+         <ServiceName>FREEPDB1</ServiceName>
+      </Info>
+   </connection>
+</connections>

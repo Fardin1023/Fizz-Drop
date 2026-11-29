@@ -636,8 +636,8 @@ public class InventoryController {
             ShopInventory si = invMap.get(p.getProductId());
             int stock = si != null ? si.getStockQuantity() : 0;
             totalUnits += stock;
+            if (stock <= 15) lowStockCount++;
             if (stock == 0) outOfStockCount++;
-            else if (stock <= 15) lowStockCount++;
 
             DistrictProductPricing dpp = pricingMap.get(p.getProductId());
             BigDecimal supPrice = (dpp != null && dpp.getSupplierPrice() != null) ? dpp.getSupplierPrice() : (p.getSupplierPrice() != null ? p.getSupplierPrice() : p.getBasePrice());

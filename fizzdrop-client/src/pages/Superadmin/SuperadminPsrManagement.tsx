@@ -77,6 +77,7 @@ export const SuperadminPsrManagement: React.FC = () => {
   const [selectedSupplierFilter, setSelectedSupplierFilter] = useState('ALL');
   const [selectedAreaFilter, setSelectedAreaFilter] = useState('ALL');
   const [selectedStatusFilter, setSelectedStatusFilter] = useState('ALL');
+  const [selectedPsrDropdownId, setSelectedPsrDropdownId] = useState<string>('');
 
   // Modal State for Create / Edit
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -163,11 +164,9 @@ export const SuperadminPsrManagement: React.FC = () => {
     setFormEmail('');
     setFormPassword('Psr123!');
     setFormPhone('+880181');
-    const defaultSo = salesOfficers[0];
-    setFormSalesOfficerId(defaultSo ? defaultSo.id : '');
-    setFormArea(defaultSo ? defaultSo.assigned_area : '');
-    const defaultSup = suppliers[0];
-    setFormSupplierId(defaultSup ? defaultSup.id : '');
+    setFormSalesOfficerId('');
+    setFormArea('');
+    setFormSupplierId('');
     setFormSubRoute('');
     setFormNotes('');
     setErrorMsg(null);
@@ -204,8 +203,8 @@ export const SuperadminPsrManagement: React.FC = () => {
 
   const handleSavePsr = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!formName.trim() || !formPhone.trim() || !formEmail.trim() || !formSalesOfficerId || !formSupplierId || !formSubRoute.trim()) {
-      setErrorMsg('Please complete all required fields (Name, Phone, Email, Sales Officer, Wholesale Supplier, Sub-Route).');
+    if (!formName.trim() || !formPhone.trim() || !formEmail.trim()) {
+      setErrorMsg('Please complete all required fields (Name, Phone, Email).');
       return;
     }
 
@@ -217,12 +216,16 @@ export const SuperadminPsrManagement: React.FC = () => {
       name: formName.trim(),
       phone: formPhone.trim(),
       email: formEmail.trim().toLowerCase(),
-      sales_officer_id: Number(formSalesOfficerId),
-      supplier_id: Number(formSupplierId),
-      sub_route: formSubRoute.trim(),
-      assigned_area: formArea.trim(),
+      sub_route: formSubRoute.trim() || 'General Territory Route',
+      assigned_area: formArea.trim() || 'Central Territory',
       notes: formNotes.trim(),
     };
+    if (formSalesOfficerId) {
+      payload.sales_officer_id = Number(formSalesOfficerId);
+    }
+    if (formSupplierId) {
+      payload.supplier_id = Number(formSupplierId);
+    }
     if (formPassword.trim()) {
       payload.password = formPassword.trim();
     }
@@ -246,8 +249,8 @@ export const SuperadminPsrManagement: React.FC = () => {
 
       setSuccessMsg(
         editingPsr
-          ? `PSR account for ${formName} successfully updated & allocated to SO and Supplier!`
-          : `New PSR account created & allocated to Sales Officer and Wholesale Supplier successfully!`
+          ? `PSR account for ${formName} successfully updated!`
+          : `New PSR account for ${formName} created successfully!`
       );
 
       setTimeout(() => {
@@ -292,16 +295,31 @@ export const SuperadminPsrManagement: React.FC = () => {
   const handleToggleStatus = async (psr: PsrItem) => {
     const newStatus = psr.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
     try {
-      const res = await fetch(`http://localhost:8080/api/v1/psr/${psr.id}`, {
+      const res = await fetch(`http://localhost:8080/api/v1/psr/${psr.id}/toggle-status`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status: newStatus }),
       });
       if (res.ok) {
+        setSuccessMsg(`Status for ${psr.name} (${psr.psr_code || 'PSR-' + psr.id}) set to ${newStatus}.`);
         fetchData();
+        setTimeout(() => setSuccessMsg(null), 3500);
+      } else {
+        const fallbackRes = await fetch(`http://localhost:8080/api/v1/psr/${psr.id}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: newStatus }),
+        });
+        if (fallbackRes.ok) {
+          setSuccessMsg(`Status for ${psr.name} (${psr.psr_code || 'PSR-' + psr.id}) set to ${newStatus}.`);
+          fetchData();
+          setTimeout(() => setSuccessMsg(null), 3500);
+        }
       }
     } catch (err) {
       console.error('Failed to toggle status:', err);
+      setErrorMsg('Failed to update PSR active/inactive status in database.');
+      setTimeout(() => setErrorMsg(null), 3500);
     }
   };
 
@@ -314,17 +332,38 @@ export const SuperadminPsrManagement: React.FC = () => {
     return Array.from(set);
   }, [psrs]);
 
+  // Counts for Total, Active, Inactive
+  const totalPsrsCount = psrs.length;
+  const activePsrsCount = useMemo(() => psrs.filter((p) => (p.status || '').toUpperCase() === 'ACTIVE').length, [psrs]);
+  const inactivePsrsCount = useMemo(() => psrs.filter((p) => (p.status || '').toUpperCase() === 'INACTIVE').length, [psrs]);
+
+  // Selected PSR Item (from dropdown or specific incremental ID match)
+  const selectedPsrItem = useMemo(() => {
+    if (selectedPsrDropdownId) {
+      return psrs.find((p) => String(p.id) === selectedPsrDropdownId) || null;
+    }
+    if (search.trim()) {
+      const term = search.trim().toLowerCase();
+      return psrs.find((p) => (p.psr_code || '').toLowerCase() === term || p.name.toLowerCase() === term) || null;
+    }
+    return null;
+  }, [selectedPsrDropdownId, search, psrs]);
+
   // Filtered PSR list
   const filteredPsrs = useMemo(() => {
     return psrs.filter((p) => {
       const term = search.toLowerCase();
       const matchesSearch =
+        !term ||
         p.name.toLowerCase().includes(term) ||
-        p.psr_code.toLowerCase().includes(term) ||
+        (p.psr_code || '').toLowerCase().includes(term) ||
         (p.email || '').toLowerCase().includes(term) ||
         p.phone.toLowerCase().includes(term) ||
         p.sub_route.toLowerCase().includes(term) ||
         (p.sales_officer_name || '').toLowerCase().includes(term);
+
+      const matchesDropdown =
+        !selectedPsrDropdownId || String(p.id) === selectedPsrDropdownId;
 
       const matchesOfficer =
         selectedOfficerFilter === 'ALL' || String(p.sales_officer_id) === String(selectedOfficerFilter);
@@ -335,64 +374,96 @@ export const SuperadminPsrManagement: React.FC = () => {
       const matchesStatus =
         selectedStatusFilter === 'ALL' || p.status.toUpperCase() === selectedStatusFilter.toUpperCase();
 
-      return matchesSearch && matchesOfficer && matchesSupplier && matchesArea && matchesStatus;
+      return matchesSearch && matchesDropdown && matchesOfficer && matchesSupplier && matchesArea && matchesStatus;
     });
-  }, [psrs, search, selectedOfficerFilter, selectedSupplierFilter, selectedAreaFilter, selectedStatusFilter]);
+  }, [psrs, search, selectedPsrDropdownId, selectedOfficerFilter, selectedSupplierFilter, selectedAreaFilter, selectedStatusFilter]);
 
   return (
     <div className="space-y-6 animate-fade-in">
-      {/* 1. Header & Overview Card */}
-      <div className="rounded-3xl bg-gradient-to-r from-orange-600 via-amber-600 to-yellow-600 text-white p-6 shadow-md flex flex-col md:flex-row md:items-center justify-between gap-4">
+      {/* 1. Header & Overview Card (Current PSR Theme: Soft Sky Blue / Slate) */}
+      <div className="rounded-3xl bg-gradient-to-r from-[#d6ecff] via-[#e8f4ff] to-[#f7fbff] p-5 sm:p-6 shadow-sm border border-[#c4dde9] flex flex-col xl:flex-row xl:items-center justify-between gap-4 text-[#0F172A]">
         <div className="space-y-1">
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] uppercase font-bold tracking-wider bg-white/20 px-2.5 py-0.5 rounded-full">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[10px] uppercase font-bold tracking-wider bg-[#f7fbff] text-[#0F172A] border border-[#c4dde9] px-2.5 py-0.5 rounded-full">
               Superadmin Field Management
             </span>
-            <span className="text-xs bg-black/20 text-white font-semibold px-2 py-0.5 rounded-full">
+            <span className="text-xs bg-[#d6ecff] text-[#0F172A] border border-[#c4dde9] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-[#0284c7] animate-pulse" />
               Multi-Route Retail Beat
             </span>
           </div>
-          <h2 className="text-2xl font-black tracking-tight">
+          <h2 className="text-2xl font-black tracking-tight text-[#0F172A]">
             Pre-Sales Officers (PSR) & Territory Assignment
           </h2>
-          <p className="text-xs text-orange-100 max-w-2xl leading-relaxed">
+          <p className="text-xs text-[#334155] max-w-2xl leading-relaxed">
             Create field Pre-Sales Representative accounts, assign each representative to a designated Territory Sales Officer, and define dedicated sub-route beats for shop order booking and refund inspections.
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <button
             onClick={fetchData}
-            className="p-2.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white transition-colors cursor-pointer"
+            className="p-2.5 rounded-2xl bg-white hover:bg-slate-50 text-[#0F172A] border border-[#c4dde9] transition-colors cursor-pointer shadow-xs"
             title="Refresh PSR Accounts"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
+            <RefreshCw className={`w-4 h-4 text-[#0284c7] ${loading ? 'animate-spin' : ''}`} />
           </button>
 
           <button
             onClick={openCreateModal}
-            className="px-5 py-2.5 rounded-2xl bg-white text-orange-700 font-bold text-xs shadow-md hover:bg-orange-50 transition-all flex items-center gap-2 cursor-pointer active:scale-95 shrink-0"
+            className="px-4 py-2.5 rounded-2xl bg-[#0284c7] hover:bg-[#0369a1] text-white font-bold text-xs shadow-md transition-all flex items-center gap-2 cursor-pointer active:scale-95 shrink-0"
           >
-            <Plus className="w-4 h-4 text-orange-600" />
+            <Plus className="w-4 h-4 text-white" />
             <span>Create New PSR Account</span>
           </button>
         </div>
       </div>
 
+      {/* Global Action Notifications */}
+      {successMsg && (
+        <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-900 flex items-center justify-between shadow-xs animate-in fade-in">
+          <div className="flex items-center gap-2.5">
+            <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+            <span className="text-xs font-semibold">{successMsg}</span>
+          </div>
+          <button
+            onClick={() => setSuccessMsg(null)}
+            className="text-emerald-700 hover:text-emerald-950 text-xs font-bold underline cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {errorMsg && (
+        <div className="p-3.5 rounded-2xl bg-red-50 border border-red-300 text-red-900 flex items-center justify-between shadow-xs animate-in fade-in">
+          <div className="flex items-center gap-2.5">
+            <AlertCircle className="w-5 h-5 text-red-600 shrink-0" />
+            <span className="text-xs font-semibold">{errorMsg}</span>
+          </div>
+          <button
+            onClick={() => setErrorMsg(null)}
+            className="text-red-700 hover:text-red-950 text-xs font-bold underline cursor-pointer"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {/* 2. Key Metrics Row */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
+        <div className="bg-white border border-[#c4dde9] rounded-2xl p-4 shadow-2xs flex items-center justify-between">
           <div>
             <span className="text-[10px] uppercase font-bold text-slate-400 block">Total Field PSRs</span>
             <span className="text-2xl font-black text-slate-900 font-mono mt-0.5 block">{psrs.length}</span>
             <span className="text-[11px] text-emerald-600 font-medium">Active in territory</span>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-orange-50 border border-orange-200 text-orange-600 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-xl bg-[#e8f4ff] border border-[#c4dde9] text-[#0284c7] flex items-center justify-center">
             <Store className="w-5 h-5" />
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
+        <div className="bg-white border border-[#c4dde9] rounded-2xl p-4 shadow-2xs flex items-center justify-between">
           <div>
             <span className="text-[10px] uppercase font-bold text-slate-400 block">Assigned Sales Officers</span>
             <span className="text-2xl font-black text-blue-700 font-mono mt-0.5 block">{salesOfficers.length}</span>
@@ -403,20 +474,20 @@ export const SuperadminPsrManagement: React.FC = () => {
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
+        <div className="bg-white border border-[#c4dde9] rounded-2xl p-4 shadow-2xs flex items-center justify-between">
           <div>
             <span className="text-[10px] uppercase font-bold text-slate-400 block">Sub-Route Beats</span>
-            <span className="text-2xl font-black text-amber-700 font-mono mt-0.5 block">
+            <span className="text-2xl font-black text-sky-700 font-mono mt-0.5 block">
               {new Set(psrs.map((p) => p.sub_route)).size}
             </span>
-            <span className="text-[11px] text-amber-600 font-medium">Field corridors</span>
+            <span className="text-[11px] text-sky-600 font-medium">Field corridors</span>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center">
+          <div className="w-10 h-10 rounded-xl bg-[#d6ecff] border border-[#c4dde9] text-[#0284c7] flex items-center justify-center">
             <Compass className="w-5 h-5" />
           </div>
         </div>
 
-        <div className="bg-white border border-slate-200/90 rounded-2xl p-4 shadow-2xs flex items-center justify-between">
+        <div className="bg-white border border-[#c4dde9] rounded-2xl p-4 shadow-2xs flex items-center justify-between">
           <div>
             <span className="text-[10px] uppercase font-bold text-slate-400 block">Outlets Under Route</span>
             <span className="text-2xl font-black text-emerald-700 font-mono mt-0.5 block">
@@ -430,89 +501,319 @@ export const SuperadminPsrManagement: React.FC = () => {
         </div>
       </div>
 
-      {/* 3. Search & Filter Bar */}
-      <div className="rounded-2xl bg-white border border-slate-200/90 p-4 shadow-2xs space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="relative flex-1">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              placeholder="Search by PSR name, code, sub-route, phone, or sales officer..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-orange-500 bg-slate-50/50"
-            />
+      {/* 3. Dedicated Subsection: PSR Status, Incremental ID Filter & Live Activation Console */}
+      <div className="rounded-3xl bg-white border border-[#c4dde9] p-5 shadow-xs space-y-4">
+        {/* Subsection Header with Live Stats & Active/Inactive Toggle Filters */}
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-2xl bg-[#e8f4ff] border border-[#c4dde9] flex items-center justify-center text-[#0284c7] shrink-0 shadow-2xs">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <h3 className="font-oswald text-base font-bold uppercase tracking-wide text-[#0F172A]">
+                  PSR Registry Status & Incremental Directory
+                </h3>
+                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full font-bold bg-[#d6ecff] text-[#0284c7] border border-[#c4dde9]">
+                  PSR-4001+
+                </span>
+              </div>
+              <p className="text-xs text-[#334155]">
+                Filter by active/inactive status, select by incremental ID, and quickly activate or deactivate accounts in Oracle DB.
+              </p>
+            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            {/* Filter by Sales Officer */}
-            <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs">
-              <UserCheck className="w-3.5 h-3.5 text-blue-600" />
-              <select
-                value={selectedOfficerFilter}
-                onChange={(e) => setSelectedOfficerFilter(e.target.value)}
-                className="bg-transparent font-medium text-slate-700 focus:outline-none cursor-pointer"
-              >
-                <option value="ALL">All Sales Officers</option>
-                {salesOfficers.map((so) => (
-                  <option key={so.id} value={so.id}>
-                    {so.name} ({so.assigned_area})
-                  </option>
-                ))}
-              </select>
-            </div>
+          {/* Metric Badges & Status Filter Buttons */}
+          <div className="flex flex-wrap items-center gap-1.5 bg-slate-50 p-1.5 rounded-2xl border border-slate-200 text-xs">
+            {/* ALL Filter */}
+            <button
+              type="button"
+              onClick={() => setSelectedStatusFilter('ALL')}
+              className={`px-3 py-1.5 rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                selectedStatusFilter === 'ALL'
+                  ? 'bg-[#0284c7] text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+              }`}
+            >
+              <span>Total PSRs:</span>
+              <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full ${
+                selectedStatusFilter === 'ALL' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-800'
+              }`}>
+                {totalPsrsCount}
+              </span>
+            </button>
 
-            {/* Filter by Wholesale Supplier */}
-            <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs">
-              <Building2 className="w-3.5 h-3.5 text-indigo-600" />
-              <select
-                value={selectedSupplierFilter}
-                onChange={(e) => setSelectedSupplierFilter(e.target.value)}
-                className="bg-transparent font-medium text-slate-700 focus:outline-none cursor-pointer"
-              >
-                <option value="ALL">All Suppliers</option>
-                {suppliers.map((sup) => (
-                  <option key={sup.id} value={sup.id}>
-                    {sup.business_name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {/* ACTIVE Filter */}
+            <button
+              type="button"
+              onClick={() => setSelectedStatusFilter('ACTIVE')}
+              className={`px-3 py-1.5 rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                selectedStatusFilter === 'ACTIVE'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-emerald-700 hover:text-emerald-900 hover:bg-emerald-50'
+              }`}
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+              <span>Active:</span>
+              <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full ${
+                selectedStatusFilter === 'ACTIVE' ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-800'
+              }`}>
+                {activePsrsCount}
+              </span>
+            </button>
 
-            {/* Filter by Area */}
-            {distinctAreas.length > 0 && (
-              <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs">
-                <MapPin className="w-3.5 h-3.5 text-red-500" />
-                <select
-                  value={selectedAreaFilter}
-                  onChange={(e) => setSelectedAreaFilter(e.target.value)}
-                  className="bg-transparent font-medium text-slate-700 focus:outline-none cursor-pointer"
+            {/* INACTIVE Filter */}
+            <button
+              type="button"
+              onClick={() => setSelectedStatusFilter('INACTIVE')}
+              className={`px-3 py-1.5 rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer ${
+                selectedStatusFilter === 'INACTIVE'
+                  ? 'bg-slate-700 text-white shadow-xs'
+                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+              }`}
+            >
+              <span className="w-2 h-2 rounded-full bg-slate-400" />
+              <span>Inactive:</span>
+              <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full ${
+                selectedStatusFilter === 'INACTIVE' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
+              }`}>
+                {inactivePsrsCount}
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Incremental ID Dropdown & Search Controls */}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+          {/* 1. Dropdown for PSRs (with Incremental ID) */}
+          <div className="lg:col-span-2 space-y-1">
+            <label className="text-[11px] font-bold text-slate-700 flex items-center justify-between">
+              <span className="flex items-center gap-1.5">
+                <User className="w-3.5 h-3.5 text-[#0284c7]" />
+                Select PSR by Name & Incremental ID (Dropdown):
+              </span>
+              {selectedPsrDropdownId && (
+                <button
+                  type="button"
+                  onClick={() => setSelectedPsrDropdownId('')}
+                  className="text-[10px] text-red-600 hover:underline font-bold cursor-pointer"
                 >
-                  <option value="ALL">All Areas</option>
-                  {distinctAreas.map((area) => (
-                    <option key={area} value={area}>
-                      {area}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
+                  Clear Selection
+                </button>
+              )}
+            </label>
+            <select
+              value={selectedPsrDropdownId}
+              onChange={(e) => {
+                const val = e.target.value;
+                setSelectedPsrDropdownId(val);
+              }}
+              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#0284c7] focus:outline-none font-medium text-slate-800 cursor-pointer shadow-2xs"
+            >
+              <option value="">-- All Pre-Sales Representatives (or filter by ID) --</option>
+              {psrs.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name} ({p.psr_code || `PSR-400${p.id}`}) — {p.status} ({p.assigned_area})
+                </option>
+              ))}
+            </select>
+          </div>
 
-            {/* Filter by Status */}
-            <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs">
-              <Filter className="w-3.5 h-3.5 text-slate-400" />
-              <select
-                value={selectedStatusFilter}
-                onChange={(e) => setSelectedStatusFilter(e.target.value)}
-                className="bg-transparent font-medium text-slate-700 focus:outline-none cursor-pointer"
-              >
-                <option value="ALL">All Status</option>
-                <option value="ACTIVE">Active</option>
-                <option value="INACTIVE">Inactive</option>
-              </select>
+          {/* 2. Incremental ID & Route Search */}
+          <div className="lg:col-span-2 space-y-1">
+            <label className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
+              <Search className="w-3.5 h-3.5 text-[#0284c7]" />
+              Search Incremental ID (PSR-4xxx), Name, or Route:
+            </label>
+            <div className="relative">
+              <input
+                type="text"
+                placeholder="Search PSR-4001, Jony Mia, route, or sales officer..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full pl-9 pr-8 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#0284c7] bg-slate-50 font-medium text-slate-800 shadow-2xs"
+              />
+              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              {search && (
+                <button
+                  type="button"
+                  onClick={() => setSearch('')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold"
+                >
+                  ✕
+                </button>
+              )}
             </div>
           </div>
         </div>
+
+        {/* Secondary Filters: Sales Officer, Wholesale Supplier, Area */}
+        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100">
+          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
+            <Filter className="w-3 h-3 text-slate-400" />
+            Territory Filters:
+          </span>
+
+          {/* Filter by Sales Officer */}
+          <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs">
+            <UserCheck className="w-3.5 h-3.5 text-blue-600" />
+            <select
+              value={selectedOfficerFilter}
+              onChange={(e) => setSelectedOfficerFilter(e.target.value)}
+              className="bg-transparent font-medium text-slate-700 focus:outline-none cursor-pointer"
+            >
+              <option value="ALL">All Sales Officers</option>
+              {salesOfficers.map((so) => (
+                <option key={so.id} value={so.id}>
+                  {so.name} ({so.assigned_area})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Filter by Wholesale Supplier */}
+          <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs">
+            <Building2 className="w-3.5 h-3.5 text-indigo-600" />
+            <select
+              value={selectedSupplierFilter}
+              onChange={(e) => setSelectedSupplierFilter(e.target.value)}
+              className="bg-transparent font-medium text-slate-700 focus:outline-none cursor-pointer"
+            >
+              <option value="ALL">All Suppliers</option>
+              {suppliers.map((sup) => (
+                <option key={sup.id} value={sup.id}>
+                  {sup.business_name}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* Filter by Area */}
+          {distinctAreas.length > 0 && (
+            <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs">
+              <MapPin className="w-3.5 h-3.5 text-red-500" />
+              <select
+                value={selectedAreaFilter}
+                onChange={(e) => setSelectedAreaFilter(e.target.value)}
+                className="bg-transparent font-medium text-slate-700 focus:outline-none cursor-pointer"
+              >
+                <option value="ALL">All Areas</option>
+                {distinctAreas.map((area) => (
+                  <option key={area} value={area}>
+                    {area}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* Reset Filters */}
+          {(selectedOfficerFilter !== 'ALL' || selectedSupplierFilter !== 'ALL' || selectedAreaFilter !== 'ALL' || selectedStatusFilter !== 'ALL' || selectedPsrDropdownId || search) && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedOfficerFilter('ALL');
+                setSelectedSupplierFilter('ALL');
+                setSelectedAreaFilter('ALL');
+                setSelectedStatusFilter('ALL');
+                setSelectedPsrDropdownId('');
+                setSearch('');
+              }}
+              className="px-2.5 py-1 rounded-lg text-xs font-bold text-red-600 hover:bg-red-50 transition cursor-pointer"
+            >
+              Reset All Filters
+            </button>
+          )}
+        </div>
+
+        {/* Selected / Highlighted PSR Quick Action Card */}
+        {selectedPsrItem && (
+          <div className="p-4 rounded-2xl bg-gradient-to-r from-[#e8f4ff] via-[#f7fbff] to-white border border-[#c4dde9] flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm animate-fade-in">
+            <div className="flex items-center gap-3.5 min-w-0">
+              <div className="w-12 h-12 rounded-2xl bg-white text-[#0284c7] border border-[#c4dde9] flex items-center justify-center shrink-0 shadow-xs">
+                <Store className="w-6 h-6" />
+              </div>
+
+              <div className="min-w-0 space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-mono text-xs font-extrabold text-[#0284c7] px-2.5 py-0.5 rounded-lg bg-white border border-[#c4dde9] shadow-2xs">
+                    {selectedPsrItem.psr_code || `PSR-400${selectedPsrItem.id}`}
+                  </span>
+                  <span className="font-extrabold text-slate-900 text-sm sm:text-base">
+                    {selectedPsrItem.name}
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                      selectedPsrItem.status === 'ACTIVE'
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-300'
+                        : 'bg-slate-100 text-slate-700 border-slate-300'
+                    }`}
+                  >
+                    <span className={`w-2 h-2 rounded-full ${
+                      selectedPsrItem.status === 'ACTIVE' ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'
+                    }`} />
+                    {selectedPsrItem.status}
+                  </span>
+                </div>
+
+                <div className="text-xs text-slate-600 flex items-center gap-x-4 gap-y-1 flex-wrap">
+                  <span className="flex items-center gap-1">
+                    <UserCheck className="w-3.5 h-3.5 text-blue-600" />
+                    SO: <strong className="text-slate-800">{selectedPsrItem.sales_officer_name || 'Assigned Officer'}</strong> ({selectedPsrItem.sales_officer_code || `SO-${selectedPsrItem.sales_officer_id}`})
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <Building2 className="w-3.5 h-3.5 text-indigo-600" />
+                    Supplier: <strong className="text-slate-800">{selectedPsrItem.supplier_name || 'Central Supplier'}</strong>
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <Compass className="w-3.5 h-3.5 text-sky-600" />
+                    Route: <strong className="text-slate-800">{selectedPsrItem.sub_route || 'Route'}</strong> ({selectedPsrItem.assigned_area})
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <Phone className="w-3.5 h-3.5 text-slate-400" />
+                    <span className="text-slate-700">{selectedPsrItem.phone}</span>
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Direct Activation / Deactivation Action Button */}
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleToggleStatus(selectedPsrItem)}
+                className={`px-4 py-2 rounded-xl font-bold text-xs transition-all flex items-center gap-2 cursor-pointer shadow-sm active:scale-95 ${
+                  selectedPsrItem.status === 'ACTIVE'
+                    ? 'bg-amber-500 hover:bg-amber-600 text-white'
+                    : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                }`}
+                title={selectedPsrItem.status === 'ACTIVE' ? 'Click to Deactivate PSR in Database' : 'Click to Activate PSR in Database'}
+              >
+                {selectedPsrItem.status === 'ACTIVE' ? (
+                  <>
+                    <EyeOff className="w-4 h-4 text-white" />
+                    <span>Deactivate PSR</span>
+                  </>
+                ) : (
+                  <>
+                    <CheckCircle2 className="w-4 h-4 text-white" />
+                    <span>Activate PSR</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => openEditModal(selectedPsrItem)}
+                className="p-2 rounded-xl border border-slate-200 hover:bg-white text-slate-700 transition cursor-pointer shadow-2xs"
+                title="Edit PSR profile"
+              >
+                <Edit2 className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* 4. PSR Directory Table */}
@@ -557,7 +858,7 @@ export const SuperadminPsrManagement: React.FC = () => {
                   return (
                     <tr key={psr.id} className="hover:bg-slate-50/70 transition">
                       <td className="p-3">
-                        <span className="font-mono font-bold text-orange-600 px-2 py-0.5 rounded bg-orange-50 border border-orange-200">
+                        <span className="font-mono font-bold text-[#0284c7] px-2 py-0.5 rounded bg-[#e8f4ff] border border-[#c4dde9]">
                           {psr.psr_code}
                         </span>
                       </td>
@@ -634,20 +935,37 @@ export const SuperadminPsrManagement: React.FC = () => {
 
                       <td className="p-3 text-center">
                         <button
+                          type="button"
                           onClick={() => handleToggleStatus(psr)}
-                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold cursor-pointer transition ${
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold cursor-pointer transition border shadow-2xs ${
                             isActive
-                              ? 'bg-emerald-100 text-emerald-800 hover:bg-emerald-200'
-                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-300 hover:bg-emerald-100'
+                              : 'bg-slate-100 text-slate-600 border-slate-300 hover:bg-slate-200'
                           }`}
-                          title="Click to toggle active / inactive"
+                          title={isActive ? 'Click to Deactivate' : 'Click to Activate'}
                         >
-                          {psr.status}
+                          <span className={`w-1.5 h-1.5 rounded-full ${isActive ? 'bg-emerald-500 animate-pulse' : 'bg-slate-400'}`} />
+                          <span>{psr.status}</span>
                         </button>
                       </td>
 
                       <td className="p-3 text-right">
                         <div className="flex items-center justify-end gap-1.5">
+                          {/* Direct Quick Activate / Deactivate Action */}
+                          <button
+                            type="button"
+                            onClick={() => handleToggleStatus(psr)}
+                            className={`px-2 py-1 rounded-lg font-bold text-[11px] transition flex items-center gap-1 cursor-pointer border shadow-2xs ${
+                              isActive
+                                ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-200'
+                                : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border-emerald-200'
+                            }`}
+                            title={isActive ? 'Deactivate PSR account' : 'Activate PSR account'}
+                          >
+                            {isActive ? <EyeOff className="w-3 h-3 text-amber-700" /> : <CheckCircle2 className="w-3 h-3 text-emerald-600" />}
+                            <span>{isActive ? 'Deactivate' : 'Activate'}</span>
+                          </button>
+
                           {/* Reassign Sales Officer & Supplier Trigger */}
                           <button
                             type="button"
@@ -686,17 +1004,17 @@ export const SuperadminPsrManagement: React.FC = () => {
       {/* MODAL: CREATE / EDIT PRE-SALES OFFICER */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden animate-scale-up">
-            <div className="px-6 py-5 bg-gradient-to-r from-orange-600 via-amber-600 to-yellow-600 text-white flex items-center justify-between">
+          <div className="bg-white rounded-3xl max-w-lg w-full border border-[#c4dde9] shadow-2xl overflow-hidden animate-scale-up">
+            <div className="px-6 py-5 bg-gradient-to-r from-[#d6ecff] via-[#e8f4ff] to-[#f7fbff] text-[#0F172A] border-b border-[#c4dde9] flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-white/20 flex items-center justify-center text-white">
+                <div className="w-9 h-9 rounded-xl bg-white border border-[#c4dde9] flex items-center justify-center text-[#0284c7]">
                   <Store className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="font-oswald text-lg font-bold uppercase tracking-wide">
+                  <h3 className="font-oswald text-lg font-bold uppercase tracking-wide text-[#0F172A]">
                     {editingPsr ? 'Edit Pre-Sales Officer' : 'Provision New Pre-Sales Officer'}
                   </h3>
-                  <p className="text-xs text-orange-100">
+                  <p className="text-xs text-[#334155]">
                     Assign field personnel to Territory Sales Officer & sub-route.
                   </p>
                 </div>
@@ -704,7 +1022,7 @@ export const SuperadminPsrManagement: React.FC = () => {
 
               <button
                 onClick={() => setIsModalOpen(false)}
-                className="p-1.5 rounded-xl text-orange-200 hover:text-white hover:bg-white/10 transition cursor-pointer"
+                className="p-1.5 rounded-xl text-slate-400 hover:text-[#0F172A] hover:bg-black/5 transition cursor-pointer"
               >
                 ✕
               </button>
@@ -736,7 +1054,7 @@ export const SuperadminPsrManagement: React.FC = () => {
                   placeholder="e.g. Kabir Hossain"
                   value={formName}
                   onChange={(e) => setFormName(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-orange-500 font-medium"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#0284c7] font-medium"
                 />
               </div>
 
@@ -752,7 +1070,7 @@ export const SuperadminPsrManagement: React.FC = () => {
                     placeholder="+8801819001101"
                     value={formPhone}
                     onChange={(e) => setFormPhone(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-orange-500 font-medium"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#0284c7] font-medium"
                   />
                 </div>
 
@@ -766,7 +1084,7 @@ export const SuperadminPsrManagement: React.FC = () => {
                     placeholder="kabir.psr@fizzdrop.com"
                     value={formEmail}
                     onChange={(e) => setFormEmail(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-orange-500 font-medium"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#0284c7] font-medium"
                   />
                 </div>
               </div>
@@ -782,7 +1100,7 @@ export const SuperadminPsrManagement: React.FC = () => {
                     placeholder="Psr123!"
                     value={formPassword}
                     onChange={(e) => setFormPassword(e.target.value)}
-                    className="w-full px-3 py-2 pr-9 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-orange-500 font-mono"
+                    className="w-full px-3 py-2 pr-9 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#0284c7] font-mono"
                   />
                   <button
                     type="button"
@@ -792,54 +1110,6 @@ export const SuperadminPsrManagement: React.FC = () => {
                     {showPassword ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
                   </button>
                 </div>
-              </div>
-
-              {/* ASSIGN TO SALES OFFICER (CORE USER REQUEST) */}
-              <div className="p-3.5 rounded-2xl bg-orange-50/60 border border-orange-200/80 space-y-2">
-                <div className="flex items-center gap-1.5 text-orange-900 font-bold">
-                  <UserCheck className="w-4 h-4 text-orange-600" />
-                  <span>Assign to Territory Sales Officer *</span>
-                </div>
-                <p className="text-[11px] text-orange-700">
-                  Select which Sales Officer this PSR reports to. The PSR will forward all outlet orders and refund requests to this officer.
-                </p>
-                <select
-                  required
-                  value={formSalesOfficerId}
-                  onChange={(e) => handleOfficerChange(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-orange-300 bg-white font-bold text-slate-800 focus:ring-2 focus:ring-orange-500"
-                >
-                  <option value="">-- Choose Sales Officer --</option>
-                  {salesOfficers.map((so) => (
-                    <option key={so.id} value={so.id}>
-                      {so.name} ({so.officer_code}) — Zone: {so.assigned_area} ({so.city})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* ALLOCATE TO WHOLESALE SUPPLIER (INDIVIDUAL SUPPLIER ALLOTMENT) */}
-              <div className="p-3.5 rounded-2xl bg-indigo-50/60 border border-indigo-200/80 space-y-2">
-                <div className="flex items-center gap-1.5 text-indigo-900 font-bold">
-                  <Building2 className="w-4 h-4 text-indigo-600" />
-                  <span>Allocate to Wholesale Supplier *</span>
-                </div>
-                <p className="text-[11px] text-indigo-700">
-                  Each PSR is allocated to an individual Wholesale Supplier. Stock demands and beat orders booked by this PSR will route through this supplier.
-                </p>
-                <select
-                  required
-                  value={formSupplierId}
-                  onChange={(e) => setFormSupplierId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-indigo-300 bg-white font-bold text-slate-800 focus:ring-2 focus:ring-indigo-500"
-                >
-                  <option value="">-- Choose Wholesale Supplier --</option>
-                  {suppliers.map((sup) => (
-                    <option key={sup.id} value={sup.id}>
-                      {sup.business_name} (Depot #{sup.id} — {sup.division_name || 'Regional Logistics Hub'})
-                    </option>
-                  ))}
-                </select>
               </div>
 
               {/* Territory Area & Designated Sub-Route */}
@@ -853,7 +1123,7 @@ export const SuperadminPsrManagement: React.FC = () => {
                     placeholder="e.g. Gulshan"
                     value={formArea}
                     onChange={(e) => setFormArea(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-orange-500 font-medium"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#0284c7] font-medium"
                   />
                 </div>
 
@@ -867,7 +1137,7 @@ export const SuperadminPsrManagement: React.FC = () => {
                     placeholder="e.g. Gulshan 2 - Circle North Sub-Route"
                     value={formSubRoute}
                     onChange={(e) => setFormSubRoute(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-orange-500 font-medium"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#0284c7] font-medium"
                   />
                 </div>
               </div>
@@ -882,7 +1152,7 @@ export const SuperadminPsrManagement: React.FC = () => {
                   placeholder="e.g. Assigned to morning convenience store beat along North Circle..."
                   value={formNotes}
                   onChange={(e) => setFormNotes(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-orange-500"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#0284c7]"
                 />
               </div>
 
@@ -897,7 +1167,7 @@ export const SuperadminPsrManagement: React.FC = () => {
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="px-5 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white font-bold shadow-md shadow-orange-600/20 transition cursor-pointer disabled:opacity-50"
+                  className="px-5 py-2 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white font-bold shadow-md shadow-sky-600/20 transition cursor-pointer disabled:opacity-50"
                 >
                   {submitting ? 'Saving...' : editingPsr ? 'Save Changes' : 'Create PSR Account'}
                 </button>
@@ -929,7 +1199,7 @@ export const SuperadminPsrManagement: React.FC = () => {
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-1">
               <p className="font-bold text-slate-900 text-sm">{reassignModalPsr.name}</p>
               <p className="text-slate-500">
-                Code: <span className="font-mono font-bold text-orange-600">{reassignModalPsr.psr_code}</span> • Sub-Route: {reassignModalPsr.sub_route}
+                Code: <span className="font-mono font-bold text-[#0284c7]">{reassignModalPsr.psr_code}</span> • Sub-Route: {reassignModalPsr.sub_route}
               </p>
               <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-200/60 mt-1">
                 <span className="text-slate-600">Current SO: <strong className="text-blue-700">{reassignModalPsr.sales_officer_name || 'Assigned Officer'}</strong></span>

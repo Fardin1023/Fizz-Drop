@@ -27,7 +27,7 @@ public class SalesOfficer {
     @Column(name = "phone", nullable = false, length = 30)
     private String phone;
 
-    @Column(name = "supplier_id", nullable = false)
+    @Column(name = "supplier_id")
     @JsonProperty("supplier_id")
     @JsonAlias({"supplier_id", "supplierId"})
     private Long supplierId;

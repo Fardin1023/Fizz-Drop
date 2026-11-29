@@ -51,6 +51,7 @@ interface DistrictBoardSummary {
 
 interface SuperadminPriceBoardProps {
   onOpenPricingStudio?: (districtId: number) => void;
+  catalogProducts?: any[];
 }
 
 const BANGLADESH_DIVISIONS = [
@@ -67,12 +68,36 @@ const BANGLADESH_DIVISIONS = [
 
 export const SuperadminPriceBoard: React.FC<SuperadminPriceBoardProps> = ({
   onOpenPricingStudio,
+  catalogProducts,
 }) => {
   const { token } = useAuth();
 
   const [districtsData, setDistrictsData] = useState<DistrictBoardSummary[]>([]);
+  const [internalCatalog, setInternalCatalog] = useState<any[]>(catalogProducts || []);
   const [loading, setLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!catalogProducts || catalogProducts.length === 0) {
+      fetch('http://localhost:8080/api/products')
+        .then((res) => res.json())
+        .then((data) => {
+          if (Array.isArray(data)) setInternalCatalog(data);
+        })
+        .catch(() => {});
+    }
+  }, [catalogProducts]);
+
+  const productImagesMap = useMemo(() => {
+    const list = catalogProducts && catalogProducts.length > 0 ? catalogProducts : internalCatalog;
+    const map = new Map<number, string>();
+    list.forEach((p: any) => {
+      if (p.product_id && p.image_url) {
+        map.set(p.product_id, p.image_url);
+      }
+    });
+    return map;
+  }, [catalogProducts, internalCatalog]);
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
   const [lastSyncTime, setLastSyncTime] = useState<Date>(new Date());
   const [updateAlert, setUpdateAlert] = useState<string | null>(null);
@@ -143,7 +168,7 @@ export const SuperadminPriceBoard: React.FC<SuperadminPriceBoardProps> = ({
 
     const interval = setInterval(() => {
       fetchAllDistrictsBoard(true);
-    }, 15000);
+    }, 60000);
 
     return () => {
       if (bc) bc.close();
@@ -479,9 +504,9 @@ export const SuperadminPriceBoard: React.FC<SuperadminPriceBoardProps> = ({
                         {/* Product */}
                         <td className="py-3 px-4">
                           <div className="flex items-center gap-3">
-                            {item.image_url ? (
+                            {item.image_url || productImagesMap.get(item.product_id) ? (
                               <img
-                                src={item.image_url}
+                                src={item.image_url || productImagesMap.get(item.product_id)}
                                 alt={item.product_name}
                                 className="w-10 h-10 object-contain rounded-lg bg-slate-50 border border-slate-200 p-1 shrink-0"
                               />

@@ -27,6 +27,10 @@ public class SupplierProfileDTO {
     @JsonAlias({"business_name", "businessName"})
     private String businessName;
 
+    @JsonProperty("supplier_code")
+    @JsonAlias({"supplier_code", "supplierCode", "code"})
+    private String supplierCode;
+
     @JsonProperty("trade_license_number")
     @JsonAlias({"trade_license_number", "tradeLicenseNumber"})
     private String tradeLicenseNumber;
@@ -161,6 +165,9 @@ public class SupplierProfileDTO {
 
     public String getBusinessName() { return businessName; }
     public void setBusinessName(String businessName) { this.businessName = businessName; }
+
+    public String getSupplierCode() { return supplierCode; }
+    public void setSupplierCode(String supplierCode) { this.supplierCode = supplierCode; }
 
     public String getTradeLicenseNumber() { return tradeLicenseNumber; }
     public void setTradeLicenseNumber(String tradeLicenseNumber) { this.tradeLicenseNumber = tradeLicenseNumber; }

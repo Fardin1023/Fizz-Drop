@@ -679,3 +679,36 @@
   stroke: #122018 !important;
 }
 
+/* Access Rights Theme Palette (#34495E, #7F8C8D, #BDC3C7) High-Contrast Overrides */
+.superadmin-theme .access-rights-hero,
+.access-rights-hero {
+  color: #FFFFFF !important;
+}
+.superadmin-theme .access-rights-hero h1,
+.superadmin-theme .access-rights-hero h2,
+.superadmin-theme .access-rights-hero .hero-title,
+.superadmin-theme .access-rights-hero .font-black,
+.superadmin-theme .access-rights-hero .hero-metric,
+.access-rights-hero h1,
+.access-rights-hero h2,
+.access-rights-hero .hero-title,
+.access-rights-hero .font-black,
+.access-rights-hero .hero-metric {
+  color: #FFFFFF !important;
+}
+.superadmin-theme .access-rights-hero p,
+.superadmin-theme .access-rights-hero .hero-subtext,
+.superadmin-theme .access-rights-hero .text-slate-300,
+.superadmin-theme .access-rights-hero .text-slate-200,
+.access-rights-hero p,
+.access-rights-hero .hero-subtext,
+.access-rights-hero .text-slate-300,
+.access-rights-hero .text-slate-200 {
+  color: #BDC3C7 !important;
+}
+.superadmin-theme .access-rights-hero .metric-label,
+.access-rights-hero .metric-label {
+  color: #E2E8F0 !important;
+}
+
+

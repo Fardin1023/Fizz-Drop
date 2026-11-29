@@ -16,6 +16,13 @@ import java.util.Map;
  */
 public class OracleCompatibleJdbcTemplate extends JdbcTemplate {
 
+    private static final java.util.regex.Pattern LIMIT_OFFSET_PATTERN = java.util.regex.Pattern.compile("(?i)\\bLIMIT\\s+(\\d+)\\s+OFFSET\\s+(\\d+)");
+    private static final java.util.regex.Pattern LIMIT_COMMA_PATTERN = java.util.regex.Pattern.compile("(?i)\\bLIMIT\\s+(\\d+)\\s*,\\s*(\\d+)");
+    private static final java.util.regex.Pattern LIMIT_STANDALONE_PATTERN = java.util.regex.Pattern.compile("(?i)\\bLIMIT\\s+(\\d+)");
+    private static final java.util.regex.Pattern ALTER_ADD_PATTERN = java.util.regex.Pattern.compile("(?i)\\bALTER\\s+TABLE\\s+(\\w+)\\s+ADD\\s+COLUMN\\s+");
+    private static final java.util.regex.Pattern ALTER_MODIFY_PATTERN = java.util.regex.Pattern.compile("(?i)\\bALTER\\s+TABLE\\s+(\\w+)\\s+MODIFY\\s+COLUMN\\s+");
+    private static final java.util.regex.Pattern DATE_CURDATE_PATTERN = java.util.regex.Pattern.compile("(?i)\\bDATE\\((\\w+)\\)\\s*=\\s*CURDATE\\(\\)");
+
     public OracleCompatibleJdbcTemplate(DataSource dataSource) {
         super(dataSource);
     }
@@ -30,45 +37,39 @@ public class OracleCompatibleJdbcTemplate extends JdbcTemplate {
 
         if (DatabaseConfig.activeDbEngine != null && DatabaseConfig.activeDbEngine.toLowerCase().contains("oracle")) {
             // Strip MySQL backticks
-            if (sql.contains("`")) {
+            if (sql.indexOf('`') >= 0) {
                 sql = sql.replace("`", "");
             }
-            // Replace LIMIT m OFFSET n with standard ANSI/Oracle OFFSET n ROWS FETCH NEXT m ROWS ONLY
-            if (sql.matches("(?si).*\\bLIMIT\\s+\\d+\\s+OFFSET\\s+\\d+.*")) {
-                sql = sql.replaceAll("(?i)\\bLIMIT\\s+(\\d+)\\s+OFFSET\\s+(\\d+)", "OFFSET $2 ROWS FETCH NEXT $1 ROWS ONLY");
-            }
-            // Replace LIMIT n, m with OFFSET n ROWS FETCH NEXT m ROWS ONLY
-            else if (sql.matches("(?si).*\\bLIMIT\\s+\\d+\\s*,\\s*\\d+.*")) {
-                sql = sql.replaceAll("(?i)\\bLIMIT\\s+(\\d+)\\s*,\\s*(\\d+)", "OFFSET $1 ROWS FETCH NEXT $2 ROWS ONLY");
-            }
-            // Replace standalone LIMIT <n> with FETCH FIRST <n> ROWS ONLY
-            else if (sql.matches("(?si).*\\bLIMIT\\s+\\d+.*")) {
-                sql = sql.replaceAll("(?i)\\bLIMIT\\s+(\\d+)", "FETCH FIRST $1 ROWS ONLY");
+            // Fast LIMIT check and replacement
+            if (sql.indexOf("LIMIT") >= 0 || sql.indexOf("limit") >= 0) {
+                sql = LIMIT_OFFSET_PATTERN.matcher(sql).replaceAll("OFFSET $2 ROWS FETCH NEXT $1 ROWS ONLY");
+                sql = LIMIT_COMMA_PATTERN.matcher(sql).replaceAll("OFFSET $1 ROWS FETCH NEXT $2 ROWS ONLY");
+                sql = LIMIT_STANDALONE_PATTERN.matcher(sql).replaceAll("FETCH FIRST $1 ROWS ONLY");
             }
 
-            // Replace ALTER TABLE ... ADD COLUMN ... with ALTER TABLE ... ADD ...
-            if (sql.matches("(?si).*\\bALTER\\s+TABLE\\s+\\w+\\s+ADD\\s+COLUMN\\s+.*")) {
-                sql = sql.replaceAll("(?i)\\bALTER\\s+TABLE\\s+(\\w+)\\s+ADD\\s+COLUMN\\s+", "ALTER TABLE $1 ADD ");
+            // Replace ALTER TABLE variations if present
+            if (sql.indexOf("COLUMN") >= 0 || sql.indexOf("column") >= 0) {
+                sql = ALTER_ADD_PATTERN.matcher(sql).replaceAll("ALTER TABLE $1 ADD ");
+                sql = ALTER_MODIFY_PATTERN.matcher(sql).replaceAll("ALTER TABLE $1 MODIFY ");
             }
-            // Replace ALTER TABLE ... MODIFY COLUMN ... with ALTER TABLE ... MODIFY ...
-            if (sql.matches("(?si).*\\bALTER\\s+TABLE\\s+\\w+\\s+MODIFY\\s+COLUMN\\s+.*")) {
-                sql = sql.replaceAll("(?i)\\bALTER\\s+TABLE\\s+(\\w+)\\s+MODIFY\\s+COLUMN\\s+", "ALTER TABLE $1 MODIFY ");
+
+            // Replace CURDATE() if present
+            if (sql.indexOf("CURDATE") >= 0 || sql.indexOf("curdate") >= 0) {
+                sql = DATE_CURDATE_PATTERN.matcher(sql).replaceAll("TRUNC($1) = TRUNC(SYSDATE)");
+                sql = sql.replace("CURDATE()", "TRUNC(SYSDATE)").replace("curdate()", "TRUNC(SYSDATE)");
             }
-            // Replace DATE(x) = CURDATE() with TRUNC(x) = TRUNC(SYSDATE)
-            if (sql.contains("CURDATE()") || sql.contains("curdate()")) {
-                sql = sql.replaceAll("(?i)\\bDATE\\((\\w+)\\)\\s*=\\s*CURDATE\\(\\)", "TRUNC($1) = TRUNC(SYSDATE)");
-                sql = sql.replaceAll("(?i)\\bCURDATE\\(\\)", "TRUNC(SYSDATE)");
+
+            // Fast string replacement for common functions
+            if (sql.indexOf("NOW()") >= 0 || sql.indexOf("now()") >= 0) {
+                sql = sql.replace("NOW()", "CURRENT_TIMESTAMP").replace("now()", "CURRENT_TIMESTAMP");
             }
-            // Replace NOW() with CURRENT_TIMESTAMP
-            if (sql.contains("NOW()") || sql.contains("now()")) {
-                sql = sql.replaceAll("(?i)\\bNOW\\(\\)", "CURRENT_TIMESTAMP");
+
+            if (sql.indexOf("IFNULL(") >= 0 || sql.indexOf("ifnull(") >= 0) {
+                sql = sql.replace("IFNULL(", "NVL(").replace("ifnull(", "NVL(");
             }
-            // Replace IFNULL(...) with NVL(...)
-            if (sql.contains("IFNULL(") || sql.contains("ifnull(")) {
-                sql = sql.replaceAll("(?i)\\bIFNULL\\(", "NVL(");
-            }
+
             // Replace LAST_INSERT_ID() with dual-compatible fallback
-            if (sql.contains("LAST_INSERT_ID") || sql.contains("last_insert_id")) {
+            if (sql.indexOf("LAST_INSERT_ID") >= 0 || sql.indexOf("last_insert_id") >= 0) {
                 sql = sql.replaceAll("(?i)\\bSELECT\\s+LAST_INSERT_ID\\(\\)\\s+AS\\s+(\\w+)", "SELECT 0 AS $1 FROM DUAL");
                 sql = sql.replaceAll("(?i)\\bSELECT\\s+LAST_INSERT_ID\\(\\)", "SELECT 0 FROM DUAL");
                 sql = sql.replaceAll("(?i)\\bLAST_INSERT_ID\\(\\)", "0");

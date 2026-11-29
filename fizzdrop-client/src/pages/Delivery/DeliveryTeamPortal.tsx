@@ -20,6 +20,11 @@ import {
   Send,
   X,
   Square,
+  History,
+  Calendar,
+  ChevronDown,
+  ChevronUp,
+  CheckCheck,
 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { VehicleDispatch, DeliveryTeam } from '../Admin/SupplierDeliveryManagement';
@@ -86,6 +91,15 @@ export const DeliveryTeamPortal: React.FC = () => {
   const [deliveredQuantities, setDeliveredQuantities] = useState<Record<number, number>>({});
   const [deliveryNotes, setDeliveryNotes] = useState<Record<number, string>>({});
 
+  // Expanded completed trips in the history section
+  const [expandedCompletedTripIds, setExpandedCompletedTripIds] = useState<number[]>([]);
+
+  const toggleCompletedTrip = (tripId: number) => {
+    setExpandedCompletedTripIds((prev) =>
+      prev.includes(tripId) ? prev.filter((id) => id !== tripId) : [...prev, tripId]
+    );
+  };
+
   const fetchPortalData = async (targetRegNo?: string) => {
     setLoading(true);
     setErrorMsg(null);
@@ -103,22 +117,21 @@ export const DeliveryTeamPortal: React.FC = () => {
         const trs = Array.isArray(data.trips) ? data.trips : [];
         setTrips(trs);
 
-        // Find active in-progress trips
+        // Find active in-progress trips (only active dispatches populate the front delivery view)
         const activeRuns = trs.filter((t: any) =>
           t.status === 'DISPATCHED' || t.status === 'BOARDED' || t.status === 'IN_TRANSIT' || t.status === 'DELIVERING'
         );
-        const runsToUse = activeRuns.length > 0 ? activeRuns : trs;
-        initQuantitiesForTrips(runsToUse);
+        initQuantitiesForTrips(activeRuns);
 
         // If multiple active runs, keep combined all-in-one mode
         if (activeRuns.length > 1) {
           setIsAllInOne((prev) => (prev !== false ? true : false));
         }
 
-        const current = activeRuns[0] || trs[0] || null;
+        const current = activeRuns[0] || null;
         setActiveTrip((prev) => {
           if (!prev) return current;
-          return trs.find((t: any) => t.id === prev.id) || current;
+          return activeRuns.find((t: any) => t.id === prev.id) || current;
         });
 
         if (data.team?.vehicle_registration_no) {
@@ -470,7 +483,11 @@ export const DeliveryTeamPortal: React.FC = () => {
   const activeTrips = trips.filter((t) =>
     t.status === 'DISPATCHED' || t.status === 'BOARDED' || t.status === 'IN_TRANSIT' || t.status === 'DELIVERING'
   );
-  const availableTrips = activeTrips.length > 0 ? activeTrips : trips;
+  // Completed trips archive
+  const completedTrips = trips.filter((t) =>
+    t.status === 'DELIVERED' || t.status === 'COMPLETED'
+  );
+  const availableTrips = activeTrips;
 
   // Effective trip: either combined across all active dispatches into one list/section, or single selected dispatch
   const effectiveTrip: any = (isAllInOne && availableTrips.length > 1)
@@ -481,7 +498,6 @@ export const DeliveryTeamPortal: React.FC = () => {
           if (availableTrips.some((t) => t.status === 'DELIVERING')) return 'DELIVERING';
           if (availableTrips.some((t) => t.status === 'IN_TRANSIT')) return 'IN_TRANSIT';
           if (availableTrips.some((t) => t.status === 'BOARDED')) return 'BOARDED';
-          if (availableTrips.every((t) => t.status === 'COMPLETED' || t.status === 'DELIVERED')) return 'COMPLETED';
           return 'DISPATCHED';
         })(),
         sub_route: Array.from(new Set(availableTrips.map((t) => t.sub_route).filter(Boolean))).join(', ') || 'Combined Sub-Routes',
@@ -499,7 +515,7 @@ export const DeliveryTeamPortal: React.FC = () => {
         is_combined: true,
         source_trips: availableTrips,
       }
-    : (activeTrip || (trips.length > 0 ? trips[0] : null));
+    : (activeTrips.find((t) => activeTrip && t.id === activeTrip.id) || (activeTrips.length > 0 ? activeTrips[0] : null));
 
   // Calculate cargo breakdown on truck across effective run
   const cargoBreakdown: Record<string, { brand: string; cases: number }> = {};
@@ -732,13 +748,13 @@ export const DeliveryTeamPortal: React.FC = () => {
           </div>
         )}
 
-        {/* Multi-Trip / Manifest Selector when team has multiple runs */}
-        {trips.length > 1 && (
+        {/* Multi-Trip / Manifest Selector when team has multiple active runs */}
+        {activeTrips.length > 1 && (
           <div className="p-3.5 rounded-2xl bg-white border border-[#A4CCD9] shadow-2xs space-y-2">
             <div className="flex items-center justify-between text-xs">
               <span className="font-bold text-[#0F172A] flex items-center gap-1.5">
                 <Route className="w-4 h-4 text-[#164E63]" />
-                <span>Assigned Delivery Manifests ({trips.length} Trips):</span>
+                <span>Active Delivery Manifests ({activeTrips.length} Active Trips):</span>
               </span>
               <span className="text-[11px] text-[#334155]">Select all in one section or view individual trip:</span>
             </div>
@@ -760,7 +776,7 @@ export const DeliveryTeamPortal: React.FC = () => {
                 <span>All Outlets in One Section ({availableTrips.length} Active Runs)</span>
               </button>
 
-              {trips.map((tr) => (
+              {activeTrips.map((tr) => (
                 <button
                   key={tr.id}
                   type="button"
@@ -1356,14 +1372,199 @@ export const DeliveryTeamPortal: React.FC = () => {
             </div>
           </div>
         ) : (
-          <div className="p-12 text-center bg-white rounded-3xl border border-dashed border-[#8DBCC7] shadow-xs">
-            <Truck className="w-12 h-12 mx-auto text-[#8DBCC7] mb-2" />
-            <h3 className="font-oswald text-lg font-bold text-[#0F172A]">No Active Dispatches for this Vehicle</h3>
-            <p className="text-xs text-[#334155] mt-1 max-w-md mx-auto">
-              Vehicle {regNo || 'selected'} has no active delivery routes currently. When the Supplier dispatches a route for this vehicle, it will appear here instantly.
-            </p>
+          /* Front Page Cleared: Ready for New Deliveries */
+          <div className="p-8 sm:p-10 text-center bg-white rounded-3xl border border-[#8DBCC7] shadow-xs space-y-4">
+            <div className="w-16 h-16 rounded-3xl bg-[#EBFFD8] border-2 border-[#8DBCC7] flex items-center justify-center mx-auto text-[#14532D] shadow-sm">
+              <CheckCircle2 className="w-8 h-8 text-emerald-700" />
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="px-3 py-1 rounded-full text-[11px] font-mono font-bold uppercase bg-[#EBFFD8] text-[#14532D] border border-[#8DBCC7] inline-block">
+                Front Page Cleared • Ready for New Deliveries
+              </span>
+              <h3 className="font-oswald text-xl font-bold text-[#0F172A]">
+                All Route Deliveries Completed!
+              </h3>
+              <p className="text-xs text-[#334155] max-w-lg mx-auto leading-relaxed font-medium">
+                Vehicle <strong className="text-[#0F172A] font-mono">{team?.vehicle_registration_no}</strong> has finished its assigned runs. The front page has been cleared for new dispatches. When the Supplier assigns new delivery orders, they will appear here instantly.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-center gap-3 pt-1 text-xs">
+              <span className="px-3 py-1 rounded-xl bg-[#d8edf1]/60 border border-[#A4CCD9] text-[#164E63] font-bold flex items-center gap-1.5">
+                <Truck className="w-3.5 h-3.5" />
+                <span>Vehicle Status: Available</span>
+              </span>
+              {completedTrips.length > 0 && (
+                <span className="px-3 py-1 rounded-xl bg-[#EBFFD8] border border-[#8DBCC7] text-[#14532D] font-bold flex items-center gap-1.5">
+                  <CheckCheck className="w-3.5 h-3.5" />
+                  <span>{completedTrips.length} Completed Runs Archived Below</span>
+                </span>
+              )}
+            </div>
           </div>
         )}
+
+        {/* ======================================================== */}
+        {/* COMPLETED DELIVERIES & TRIP HISTORY ARCHIVE SECTION      */}
+        {/* ======================================================== */}
+        <div className="p-5 rounded-3xl bg-white border border-[#A4CCD9] shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#C4E1E6]">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-2xl bg-[#EBFFD8] border border-[#8DBCC7] text-[#14532D] flex items-center justify-center shadow-2xs">
+                <History className="w-5 h-5 text-[#14532D]" />
+              </div>
+              <div>
+                <h3 className="font-oswald text-base font-bold uppercase tracking-wider text-[#0F172A] flex items-center gap-2">
+                  <span>Completed Deliveries & Trip History</span>
+                  <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#EBFFD8] text-[#14532D] border border-[#8DBCC7]">
+                    {completedTrips.length} Completed
+                  </span>
+                </h3>
+                <p className="text-[11px] text-[#334155]">
+                  Historical archive of all completed delivery runs and successfully supplied outlet stops.
+                </p>
+              </div>
+            </div>
+
+            {completedTrips.length > 0 && (
+              <span className="text-xs font-mono font-bold text-[#14532D] bg-[#EBFFD8] px-3 py-1 rounded-xl border border-[#8DBCC7] self-start sm:self-auto">
+                Total Delivered: {completedTrips.reduce((acc, t) => acc + (t.total_cases || 0), 0)} Cases
+              </span>
+            )}
+          </div>
+
+          {completedTrips.length === 0 ? (
+            <div className="p-8 text-center bg-[#d8edf1]/30 rounded-2xl border border-dashed border-[#A4CCD9]">
+              <Clock className="w-8 h-8 mx-auto text-[#164E63]/60 mb-2" />
+              <p className="text-xs font-bold text-[#0F172A]">No Completed Deliveries Yet</p>
+              <p className="text-[11px] text-[#334155] mt-0.5">
+                Completed delivery runs and verified drop-offs will automatically be stored and displayed here once you complete a route.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {completedTrips.map((trip) => {
+                const isExpanded = expandedCompletedTripIds.includes(trip.id);
+                const itemsList = Array.isArray(trip.items) ? trip.items : [];
+                const distinctOutlets = Array.from(new Set(itemsList.map((it: any) => it.outlet_id))).length;
+                const deliveredOutlets = Array.from(new Set(itemsList.filter((it: any) => it.delivery_status === 'DELIVERED').map((it: any) => it.outlet_id))).length;
+                const deliveredDate = trip.delivered_at || trip.updated_at || trip.dispatched_at;
+
+                return (
+                  <div
+                    key={trip.id}
+                    className="p-4 rounded-2xl border border-[#8DBCC7] bg-gradient-to-r from-[#f0f9fa] via-white to-[#f4fbf5] space-y-3 shadow-2xs transition-all"
+                  >
+                    {/* Summary row */}
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="font-mono text-xs font-extrabold px-2.5 py-0.5 rounded-lg bg-[#0F172A] text-white">
+                            {trip.dispatch_code}
+                          </span>
+                          <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase font-mono bg-[#EBFFD8] text-[#14532D] border border-[#8DBCC7] flex items-center gap-1">
+                            <CheckCircle2 className="w-3 h-3 text-emerald-700" />
+                            <span>DELIVERY COMPLETED</span>
+                          </span>
+                          {trip.supplier_name && (
+                            <span className="text-[11px] font-medium text-[#164E63]">
+                              Depot: <strong>{trip.supplier_name}</strong>
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="text-xs text-[#334155] flex items-center gap-x-4 gap-y-1 flex-wrap font-medium">
+                          <span className="flex items-center gap-1 text-[#0F172A] font-bold">
+                            <Route className="w-3.5 h-3.5 text-[#164E63]" />
+                            {trip.sub_route || 'Territory Route'}
+                          </span>
+                          <span className="flex items-center gap-1">
+                            <Boxes className="w-3.5 h-3.5 text-[#164E63]" />
+                            <span>{trip.total_cases} Cases Supplied</span>
+                          </span>
+                          <span className="flex items-center gap-1">
+                            <Store className="w-3.5 h-3.5 text-[#164E63]" />
+                            <span>{deliveredOutlets || distinctOutlets || trip.total_outlets || 1} Outlets Restocked</span>
+                          </span>
+                          {deliveredDate && (
+                            <span className="flex items-center gap-1 text-slate-500 font-mono text-[11px]">
+                              <Calendar className="w-3 h-3" />
+                              <span>{new Date(deliveredDate).toLocaleString()}</span>
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Expand / Collapse toggle */}
+                      <button
+                        type="button"
+                        onClick={() => toggleCompletedTrip(trip.id)}
+                        className="px-3 py-1.5 rounded-xl bg-white hover:bg-[#C4E1E6] text-[#0F172A] border border-[#8DBCC7] font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer self-start sm:self-center shadow-2xs"
+                      >
+                        <span>{isExpanded ? 'Hide Details' : 'View Outlet Receipts'}</span>
+                        {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                      </button>
+                    </div>
+
+                    {/* Expanded Outlet Receipt Details */}
+                    {isExpanded && (
+                      <div className="pt-3 border-t border-[#C4E1E6] space-y-2.5 animate-in fade-in duration-200">
+                        <span className="text-[10px] font-bold uppercase tracking-wider text-[#164E63] block">
+                          Outlets Restocked in this Manifest:
+                        </span>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {itemsList.map((item: any, idx: number) => {
+                            const isCancelled = String(item.stop_status).toUpperCase().includes('CANCEL');
+                            return (
+                              <div
+                                key={idx}
+                                className={`p-3 rounded-xl border text-xs space-y-1.5 ${
+                                  isCancelled
+                                    ? 'bg-rose-50/70 border-rose-200 text-rose-900'
+                                    : 'bg-white border-[#A4CCD9] text-[#0F172A]'
+                                }`}
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <p className="font-bold text-xs truncate">
+                                      {item.outlet_name || (item.franchise_name ? `${item.franchise_name} - ${item.branch_name}` : `Store #${item.outlet_id}`)}
+                                    </p>
+                                    {item.location_address && (
+                                      <p className="text-[10px] text-slate-500 truncate flex items-center gap-1 mt-0.5">
+                                        <MapPin className="w-3 h-3 text-[#164E63] shrink-0" />
+                                        <span>{item.location_address}</span>
+                                      </p>
+                                    )}
+                                  </div>
+                                  <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold shrink-0 ${
+                                    isCancelled
+                                      ? 'bg-rose-100 text-rose-800'
+                                      : 'bg-[#EBFFD8] text-[#14532D] border border-[#8DBCC7]'
+                                  }`}>
+                                    {isCancelled ? 'CANCELLED' : '✓ DELIVERED'}
+                                  </span>
+                                </div>
+
+                                <div className="flex items-center justify-between text-[11px] pt-1 border-t border-slate-100 font-mono">
+                                  <span className="text-slate-600 truncate">{item.product_name || 'Beverage Product'}</span>
+                                  <strong className="text-[#164E63] shrink-0">
+                                    {item.driver_delivered_cases || item.assigned_cases || item.demanded_cases || 0} cases
+                                  </strong>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
       </main>
 
       {/* MODAL: Offer Onboarded Stock to Nearby Outlets */}

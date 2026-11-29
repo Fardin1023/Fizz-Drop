@@ -36,9 +36,15 @@ public class DistrictPricingController {
     private static long lastOverviewFetch = 0;
     private static final long OVERVIEW_CACHE_MS = 60000; // 60 seconds
 
+    private static List<Map<String, Object>> cachedPriceBoardAll = null;
+    private static long lastPriceBoardFetch = 0;
+    private static final long PRICE_BOARD_CACHE_MS = 60000; // 60 seconds
+
     public static synchronized void invalidatePricingCache() {
         cachedDistrictsOverview = null;
         lastOverviewFetch = 0;
+        cachedPriceBoardAll = null;
+        lastPriceBoardFetch = 0;
     }
 
     public DistrictPricingController(DistrictProductPricingRepository pricingRepository,
@@ -556,6 +562,11 @@ public class DistrictPricingController {
      */
     @GetMapping("/board/all")
     public ResponseEntity<?> getAllDistrictsPriceBoard() {
+        long now = System.currentTimeMillis();
+        if (cachedPriceBoardAll != null && (now - lastPriceBoardFetch) < PRICE_BOARD_CACHE_MS) {
+            return ResponseEntity.ok(cachedPriceBoardAll);
+        }
+
         List<District> districts = districtRepository.findAll();
         districts.sort(Comparator.comparing(District::getId));
 
@@ -593,7 +604,11 @@ public class DistrictPricingController {
                     item.put("sku", prod.getSku());
                     item.put("packaging", prod.getPackaging());
                     item.put("size_volume", prod.getSizeVolume());
-                    item.put("image_url", prod.getImageUrl());
+                    // Omit heavy base64 data URLs to prevent 330MB payload overhead across 64 districts.
+                    // Keep lightweight http/relative links if any.
+                    if (prod.getImageUrl() != null && !prod.getImageUrl().startsWith("data:") && prod.getImageUrl().length() < 500) {
+                        item.put("image_url", prod.getImageUrl());
+                    }
                 }
                 pricingDetails.add(item);
             }
@@ -602,6 +617,8 @@ public class DistrictPricingController {
             result.add(dMap);
         }
 
+        cachedPriceBoardAll = result;
+        lastPriceBoardFetch = now;
         return ResponseEntity.ok(result);
     }
 }

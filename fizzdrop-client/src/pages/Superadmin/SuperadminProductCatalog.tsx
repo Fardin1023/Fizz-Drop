@@ -226,6 +226,7 @@ export const SuperadminProductCatalog: React.FC = () => {
 
       {viewMode === 'price-board' ? (
         <SuperadminPriceBoard
+          catalogProducts={products}
           onOpenPricingStudio={(distId) => {
             setStudioDistrictId(distId);
             setViewMode('district-pricing');

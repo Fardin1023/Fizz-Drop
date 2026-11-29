@@ -498,7 +498,7 @@ export const OutletDashboard: React.FC = () => {
       const matchesStock =
         selectedStockStatus === 'ALL' ||
         (selectedStockStatus === 'IN_STOCK' && p.stock_quantity > 0) ||
-        (selectedStockStatus === 'LOW_STOCK' && p.stock_quantity > 0 && p.stock_quantity <= 15) ||
+        (selectedStockStatus === 'LOW_STOCK' && p.stock_quantity <= 15) ||
         (selectedStockStatus === 'OUT_OF_STOCK' && p.stock_quantity === 0);
 
       return matchesSearch && matchesCategory && matchesStock;
@@ -1086,7 +1086,7 @@ export const OutletDashboard: React.FC = () => {
                       {[
                         { id: 'ALL', label: 'All Items' },
                         { id: 'IN_STOCK', label: 'In Stock' },
-                        { id: 'LOW_STOCK', label: 'Low Stock (<15)' },
+                        { id: 'LOW_STOCK', label: 'Low Stock (≤15)' },
                         { id: 'OUT_OF_STOCK', label: 'Out of Stock' },
                       ].map((st) => (
                         <button

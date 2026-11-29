@@ -31,6 +31,7 @@ public class PsrController {
     private final DistrictInventoryRepository districtInventoryRepository;
     private final SupplierProfileRepository supplierProfileRepository;
     private final JdbcTemplate jdbcTemplate;
+    private final com.fizzdrop.service.IncrementalIdService incrementalIdService;
 
     public PsrController(PreSalesOfficerRepository psrRepository,
                          SalesOfficerRepository salesOfficerRepository,
@@ -40,7 +41,8 @@ public class PsrController {
                          ShopInventoryRepository inventoryRepository,
                          DistrictInventoryRepository districtInventoryRepository,
                          SupplierProfileRepository supplierProfileRepository,
-                         JdbcTemplate jdbcTemplate) {
+                         JdbcTemplate jdbcTemplate,
+                         com.fizzdrop.service.IncrementalIdService incrementalIdService) {
         this.psrRepository = psrRepository;
         this.salesOfficerRepository = salesOfficerRepository;
         this.outletRepository = outletRepository;
@@ -50,6 +52,7 @@ public class PsrController {
         this.districtInventoryRepository = districtInventoryRepository;
         this.supplierProfileRepository = supplierProfileRepository;
         this.jdbcTemplate = jdbcTemplate;
+        this.incrementalIdService = incrementalIdService;
     }
 
     /**
@@ -82,49 +85,59 @@ public class PsrController {
             String name = (String) req.get("name");
             String phone = (String) req.get("phone");
             String email = (String) req.get("email");
-            Long salesOfficerId = Long.parseLong(req.get("sales_officer_id").toString());
+            Long salesOfficerId = null;
+            if (req.containsKey("sales_officer_id") && req.get("sales_officer_id") != null && !req.get("sales_officer_id").toString().trim().isEmpty()) {
+                try {
+                    salesOfficerId = Long.parseLong(req.get("sales_officer_id").toString().trim());
+                } catch (Exception ignored) {}
+            }
             String subRoute = (String) req.get("sub_route");
+            if (subRoute == null || subRoute.trim().isEmpty()) {
+                subRoute = "General Sub-Route";
+            }
             String assignedArea = (String) req.get("assigned_area");
             String notes = (String) req.get("notes");
             String password = req.containsKey("password") && req.get("password") != null && !req.get("password").toString().isEmpty()
                     ? req.get("password").toString()
                     : "Psr123!";
 
-            SalesOfficer so = salesOfficerRepository.findById(salesOfficerId)
-                    .orElseThrow(() -> new RuntimeException("Assigned Sales Officer with ID " + salesOfficerId + " not found."));
+            SalesOfficer so = salesOfficerId != null
+                    ? salesOfficerRepository.findById(salesOfficerId).orElse(null)
+                    : null;
 
             if (assignedArea == null || assignedArea.trim().isEmpty()) {
-                assignedArea = so.getAssignedArea();
+                assignedArea = (so != null && so.getAssignedArea() != null) ? so.getAssignedArea() : "Unassigned Territory";
             }
 
             String psrCode = req.containsKey("psr_code") && req.get("psr_code") != null && !req.get("psr_code").toString().trim().isEmpty()
                     ? req.get("psr_code").toString().trim().toUpperCase()
-                    : "PSR-" + so.getOfficerCode().replaceAll("[^A-Z0-9]", "") + "-" + (10 + (int)(Math.random() * 90));
+                    : incrementalIdService.getNextPsrCode();
 
             PreSalesOfficer psr = new PreSalesOfficer(psrCode, name, phone, email, salesOfficerId, subRoute, assignedArea);
             psr.setPasswordHash(password);
             psr.setNotes(notes);
             psr.setStatus("ACTIVE");
 
-            // Allocate to specific Supplier (default to SO's supplier or Supplier #1)
+            // Allocate to specific Supplier if provided, else null
             Long supplierId = null;
             if (req.containsKey("supplier_id") && req.get("supplier_id") != null && !req.get("supplier_id").toString().trim().isEmpty()) {
                 try {
                     supplierId = Long.parseLong(req.get("supplier_id").toString().trim());
                 } catch (Exception ignored) {}
             }
-            if (supplierId == null && so.getSupplierId() != null) {
+            if (supplierId == null && so != null && so.getSupplierId() != null) {
                 supplierId = so.getSupplierId();
             }
-            if (supplierId == null) {
-                supplierId = 1L;
-            }
             psr.setSupplierId(supplierId);
-            SupplierProfile sp = supplierProfileRepository.findById(supplierId).orElse(null);
-            if (sp != null) {
-                psr.setSupplierName(sp.getBusinessName());
+            if (supplierId != null) {
+                SupplierProfile sp = supplierProfileRepository.findById(supplierId).orElse(null);
+                if (sp != null) {
+                    psr.setSupplierName(sp.getBusinessName());
+                } else {
+                    psr.setSupplierName("Depot #" + supplierId);
+                }
             } else {
-                psr.setSupplierName("Dhaka Metropolitan & Central Beverage Logistics Hub");
+                psr.setSupplierName(null);
             }
 
             psr.setCreatedAt(LocalDateTime.now());
@@ -136,6 +149,30 @@ public class PsrController {
             return ResponseEntity.status(HttpStatus.CREATED).body(psr);
         } catch (Exception e) {
             return ResponseEntity.badRequest().body(ApiResponse.fail("Failed to create PSR: " + e.getMessage()));
+        }
+    }
+
+    /**
+     * Dedicated Endpoint for Superadmin to Toggle / Set PSR Active/Inactive Status.
+     */
+    @PutMapping("/{id}/toggle-status")
+    public ResponseEntity<?> togglePsrStatus(@PathVariable Long id, @RequestBody(required = false) Map<String, Object> req) {
+        try {
+            PreSalesOfficer psr = psrRepository.findById(id)
+                    .orElseThrow(() -> new RuntimeException("Pre-Sales Officer with ID " + id + " not found."));
+            String targetStatus;
+            if (req != null && req.containsKey("status") && req.get("status") != null && !req.get("status").toString().trim().isEmpty()) {
+                targetStatus = req.get("status").toString().trim().toUpperCase();
+            } else {
+                targetStatus = "ACTIVE".equalsIgnoreCase(psr.getStatus()) ? "INACTIVE" : "ACTIVE";
+            }
+            psr.setStatus(targetStatus);
+            psr.setUpdatedAt(LocalDateTime.now());
+            psrRepository.save(psr);
+            enrichPsrs(List.of(psr));
+            return ResponseEntity.ok(Map.of("success", true, "status", targetStatus, "psr", psr));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(ApiResponse.fail("Failed to update status: " + e.getMessage()));
         }
     }
 

@@ -30,6 +30,7 @@ public class SalesOfficerController {
     private final DistrictProductPricingRepository districtProductPricingRepository;
     private final JdbcTemplate jdbcTemplate;
     private final AppNotificationRepository notificationRepository;
+    private final com.fizzdrop.service.IncrementalIdService incrementalIdService;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public SalesOfficerController(SalesOfficerRepository salesOfficerRepository,
@@ -42,7 +43,8 @@ public class SalesOfficerController {
                                   DistrictInventoryRepository districtInventoryRepository,
                                   DistrictProductPricingRepository districtProductPricingRepository,
                                   JdbcTemplate jdbcTemplate,
-                                  AppNotificationRepository notificationRepository) {
+                                  AppNotificationRepository notificationRepository,
+                                  com.fizzdrop.service.IncrementalIdService incrementalIdService) {
         this.notificationRepository = notificationRepository;
         this.salesOfficerRepository = salesOfficerRepository;
         this.supplierProfileRepository = supplierProfileRepository;
@@ -54,6 +56,7 @@ public class SalesOfficerController {
         this.districtInventoryRepository = districtInventoryRepository;
         this.districtProductPricingRepository = districtProductPricingRepository;
         this.jdbcTemplate = jdbcTemplate;
+        this.incrementalIdService = incrementalIdService;
     }
 
     /**
@@ -145,10 +148,12 @@ public class SalesOfficerController {
 
             Object supIdObj = payload.get("supplier_id");
             if (supIdObj == null) supIdObj = payload.get("supplierId");
-            if (supIdObj == null) {
-                return ResponseEntity.badRequest().body(ApiResponse.fail("Supplier ID is required"));
+            Long supplierId = null;
+            if (supIdObj != null && !supIdObj.toString().trim().isEmpty()) {
+                try {
+                    supplierId = Long.parseLong(supIdObj.toString().trim());
+                } catch (Exception ignored) {}
             }
-            Long supplierId = Long.parseLong(supIdObj.toString());
 
             if (name == null || name.trim().isEmpty()) {
                 return ResponseEntity.badRequest().body(ApiResponse.fail("Sales Officer name is required"));
@@ -157,34 +162,29 @@ public class SalesOfficerController {
                 return ResponseEntity.badRequest().body(ApiResponse.fail("Sales Officer phone number is required"));
             }
             if (assignedArea == null || assignedArea.trim().isEmpty()) {
-                return ResponseEntity.badRequest().body(ApiResponse.fail("Assigned Area is required"));
+                assignedArea = "Central Territory";
             }
 
-            SupplierProfile supplier = supplierProfileRepository.findById(supplierId).orElse(null);
-            if (supplier == null) {
-                return ResponseEntity.badRequest().body(ApiResponse.fail("Supplier not found with ID: " + supplierId));
-            }
+            SupplierProfile supplier = supplierId != null
+                    ? supplierProfileRepository.findById(supplierId).orElse(null)
+                    : null;
 
-            // Verify assignedArea is within the supplier's allocated areas
+            // Verify assignedArea is within the supplier's allocated areas if supplier is provided
             if (city == null || city.trim().isEmpty()) {
-                city = supplier.getDivisionName() != null ? supplier.getDivisionName() : "Dhaka";
+                city = (supplier != null && supplier.getDivisionName() != null) ? supplier.getDivisionName() : "Dhaka";
             }
 
-            validateAreaAllotment(supplier, city, assignedArea);
+            if (supplier != null) {
+                validateAreaAllotment(supplier, city, assignedArea);
+            }
 
-            // Generate unique officer code
-            String codePrefix = "SO-" + (city.length() >= 3 ? city.substring(0, 3).toUpperCase() : "DHK") + "-";
-            int randomNum = 100 + new Random().nextInt(900);
+            // Generate unique incremental officer code (SO-2001..)
             String officerCode = (String) payload.get("officer_code");
             if (officerCode == null || officerCode.trim().isEmpty()) {
-                officerCode = codePrefix + randomNum;
-                while (salesOfficerRepository.findByOfficerCode(officerCode).isPresent()) {
-                    randomNum = 100 + new Random().nextInt(900);
-                    officerCode = codePrefix + randomNum;
-                }
+                officerCode = incrementalIdService.getNextSoCode();
             }
 
-            Long districtId = supplier.getPrimaryDistrictId();
+            Long districtId = supplier != null ? supplier.getPrimaryDistrictId() : null;
             if (payload.get("district_id") != null) {
                 districtId = Long.parseLong(payload.get("district_id").toString());
             } else if (city != null) {
@@ -243,7 +243,7 @@ public class SalesOfficerController {
             if (payload.get("allocated_supplier_ids") != null || payload.get("allocatedSupplierIds") != null) {
                 Object alloc = payload.get("allocated_supplier_ids") != null ? payload.get("allocated_supplier_ids") : payload.get("allocatedSupplierIds");
                 if (alloc != null) so.setAllocatedSupplierIds(alloc.toString().trim());
-            } else {
+            } else if (supplierId != null) {
                 so.setAllocatedSupplierIds(String.valueOf(supplierId));
             }
 
@@ -468,38 +468,24 @@ public class SalesOfficerController {
             );
         } catch (Exception ignored) {}
 
-        // Retail Outlets in this Sales Officer's Area
-        List<Outlet> allOutlets = outletRepository.findAll();
-        List<Map<String, Object>> territoryOutlets = new ArrayList<>();
-        String targetArea = officer.getAssignedArea().toLowerCase();
+        // Retail Outlets in this Sales Officer's Area - targeted indexed query
+        Long districtId = officer.getDistrictId() != null ? officer.getDistrictId() : 1L;
+        String targetArea = officer.getAssignedArea() != null ? officer.getAssignedArea().trim() : "";
 
-        Map<Long, Integer> shelfStockByOutlet = shopInventoryRepository.findAll().stream()
-                .collect(Collectors.groupingBy(ShopInventory::getBranchId, Collectors.summingInt(ShopInventory::getStockQuantity)));
-
-        for (Outlet o : allOutlets) {
-            String oArea = o.getArea() != null ? o.getArea().toLowerCase() : "";
-            if (oArea.contains(targetArea) || targetArea.contains(oArea)) {
-                Map<String, Object> om = new HashMap<>();
-                om.put("outlet_id", o.getOutletId());
-                om.put("outlet_name", o.getOutletName());
-                om.put("franchise_name", o.getFranchiseName());
-                om.put("branch_name", o.getBranchName());
-                om.put("location_address", o.getLocationAddress());
-                om.put("city", o.getCity());
-                om.put("area", o.getArea());
-                om.put("contact_phone", o.getContactPhone());
-                om.put("status", o.getStatus());
-
-                int totalShelfStock = shelfStockByOutlet.getOrDefault(o.getOutletId(), 0);
-                om.put("total_shelf_stock", totalShelfStock);
-                territoryOutlets.add(om);
-            }
-        }
+        List<Map<String, Object>> territoryOutlets = jdbcTemplate.queryForList(
+                "SELECT o.outlet_id, o.outlet_name, o.franchise_name, o.branch_name, o.location_address, " +
+                "o.city, o.area, o.contact_phone, o.status, COALESCE(SUM(si.stock_quantity), 0) AS total_shelf_stock " +
+                "FROM outlets o " +
+                "LEFT JOIN shop_inventory si ON o.outlet_id = si.branch_id " +
+                "WHERE o.district_id = ? OR LOWER(o.area) LIKE LOWER(?) " +
+                "GROUP BY o.outlet_id, o.outlet_name, o.franchise_name, o.branch_name, o.location_address, o.city, o.area, o.contact_phone, o.status " +
+                "ORDER BY o.outlet_id ASC",
+                districtId, "%" + targetArea + "%"
+        );
 
         // Available Products with Prices & Wholesale Buffer from District Inventory
         List<Product> products = productRepository.findAll();
         List<Map<String, Object>> productCatalog = new ArrayList<>();
-        Long districtId = officer.getDistrictId() != null ? officer.getDistrictId() : 1L;
 
         Map<Long, Integer> depotStockMap = districtInventoryRepository.findByDistrictId(districtId).stream()
                 .collect(Collectors.toMap(DistrictInventory::getProductId, DistrictInventory::getCurrentStock, (a, b) -> a));
@@ -743,11 +729,36 @@ public class SalesOfficerController {
         response.put("suppliers", (officer.getAllocatedSuppliers() != null && !officer.getAllocatedSuppliers().isEmpty()) ? officer.getAllocatedSuppliers() : allSuppliers);
         response.put("allocated_suppliers", (officer.getAllocatedSuppliers() != null && !officer.getAllocatedSuppliers().isEmpty()) ? officer.getAllocatedSuppliers() : allSuppliers);
 
-        // Build allocated suppliers hierarchy with nested PSRs and transactions
+        // Build allocated suppliers hierarchy with nested PSRs and transactions (BATCH-OPTIMIZED)
         List<Map<String, Object>> allocatedSuppliersWithPsrs = new ArrayList<>();
         List<SupplierProfile> effectiveSuppliers = (officer.getAllocatedSuppliers() != null && !officer.getAllocatedSuppliers().isEmpty())
                 ? officer.getAllocatedSuppliers()
                 : allSuppliers;
+
+        // 1. Fetch all PSRs for this Sales Officer once (Single indexed query)
+        List<Map<String, Object>> allSoPsrs = jdbcTemplate.queryForList(
+            "SELECT id, psr_code, name, phone, email, sub_route, assigned_area, status, target_cases, target_sku_ounces, supplier_id, supplier_name " +
+            "FROM pre_sales_officers WHERE sales_officer_id = ?",
+            officer.getId()
+        );
+        Map<Long, List<Map<String, Object>>> psrsBySupplier = new HashMap<>();
+        for (Map<String, Object> p : allSoPsrs) {
+            Long sid = p.get("supplier_id") != null ? ((Number) p.get("supplier_id")).longValue() : 1L;
+            psrsBySupplier.computeIfAbsent(sid, k -> new ArrayList<>()).add(p);
+        }
+
+        // 2. Fetch recent orders for this Sales Officer once (Single indexed query)
+        List<Map<String, Object>> allSoOrders = jdbcTemplate.queryForList(
+            "SELECT id, order_code, psr_id, psr_name, sales_officer_id, outlet_id, outlet_name, sub_route, " +
+            "product_id, product_name, quantity, unit_price, total_amount, urgency, status, supplier_id, supplier_name, created_at, updated_at " +
+            "FROM psr_orders WHERE sales_officer_id = ? ORDER BY id DESC FETCH FIRST 200 ROWS ONLY",
+            officer.getId()
+        );
+        Map<Long, List<Map<String, Object>>> ordersBySupplier = new HashMap<>();
+        for (Map<String, Object> o : allSoOrders) {
+            Long sid = o.get("supplier_id") != null ? ((Number) o.get("supplier_id")).longValue() : 1L;
+            ordersBySupplier.computeIfAbsent(sid, k -> new ArrayList<>()).add(o);
+        }
 
         for (SupplierProfile sp : effectiveSuppliers) {
             Map<String, Object> supData = new HashMap<>();
@@ -760,18 +771,8 @@ public class SalesOfficerController {
             supData.put("division_name", sp.getDivisionName());
             supData.put("is_verified", sp.getIsVerified());
 
-            List<Map<String, Object>> psrsUnderSup = jdbcTemplate.queryForList(
-                "SELECT id, psr_code, name, phone, email, sub_route, assigned_area, status, target_cases, target_sku_ounces, supplier_id, supplier_name " +
-                "FROM pre_sales_officers WHERE sales_officer_id = ? AND (supplier_id = ? OR (supplier_id IS NULL AND ? = 1))",
-                officer.getId(), sp.getId(), sp.getId()
-            );
-
-            List<Map<String, Object>> ordersUnderSup = jdbcTemplate.queryForList(
-                "SELECT id, order_code, psr_id, psr_name, sales_officer_id, outlet_id, outlet_name, sub_route, " +
-                "product_id, product_name, quantity, unit_price, total_amount, urgency, status, supplier_id, supplier_name, created_at, updated_at " +
-                "FROM psr_orders WHERE sales_officer_id = ? AND (supplier_id = ? OR (supplier_id IS NULL AND ? = 1)) ORDER BY id DESC LIMIT 50",
-                officer.getId(), sp.getId(), sp.getId()
-            );
+            List<Map<String, Object>> psrsUnderSup = psrsBySupplier.getOrDefault(sp.getId(), Collections.emptyList());
+            List<Map<String, Object>> ordersUnderSup = ordersBySupplier.getOrDefault(sp.getId(), Collections.emptyList());
 
             int totalCases = 0;
             BigDecimal totalAmt = BigDecimal.ZERO;
@@ -839,7 +840,11 @@ public class SalesOfficerController {
             supplierMap.put(sp.getId(), sp);
         }
 
-        List<Outlet> allOutlets = outletRepository.findAll();
+        Map<String, Integer> outletCountByArea = new HashMap<>();
+        try {
+            jdbcTemplate.query("SELECT LOWER(TRIM(area)) as area, COUNT(*) as cnt FROM outlets GROUP BY LOWER(TRIM(area))",
+                    rs -> { outletCountByArea.put(rs.getString("area"), rs.getInt("cnt")); });
+        } catch (Exception ignored) {}
 
         for (SalesOfficer so : list) {
             so.setSupplierName(supplierNames.getOrDefault(so.getSupplierId(), "Regional Logistics Hub"));
@@ -866,13 +871,14 @@ public class SalesOfficerController {
             }
             so.setAllocatedSuppliers(allocSups);
 
-            // Count outlets in this sales officer's assigned area
-            String soArea = so.getAssignedArea() != null ? so.getAssignedArea().toLowerCase() : "";
-            int count = 0;
-            for (Outlet o : allOutlets) {
-                String oArea = o.getArea() != null ? o.getArea().toLowerCase() : "";
-                if (!soArea.isEmpty() && (oArea.contains(soArea) || soArea.contains(oArea))) {
-                    count++;
+            // Count outlets in this sales officer's assigned area in O(1)
+            String soArea = so.getAssignedArea() != null ? so.getAssignedArea().trim().toLowerCase() : "";
+            int count = outletCountByArea.getOrDefault(soArea, 0);
+            if (count == 0 && !soArea.isEmpty()) {
+                for (Map.Entry<String, Integer> entry : outletCountByArea.entrySet()) {
+                    if (entry.getKey() != null && (entry.getKey().contains(soArea) || soArea.contains(entry.getKey()))) {
+                        count += entry.getValue();
+                    }
                 }
             }
             so.setOutletCount(count);

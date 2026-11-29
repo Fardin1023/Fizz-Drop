@@ -14,8 +14,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public class DataInitializer {
 
     @Bean
-    public CommandLineRunner initData(RoleRepository roleRepo, UserRepository userRepo, ProductRepository productRepo, JdbcTemplate jdbcTemplate) {
+    public CommandLineRunner initData(RoleRepository roleRepo, UserRepository userRepo, ProductRepository productRepo, JdbcTemplate jdbcTemplate, com.fizzdrop.service.IncrementalIdService incrementalIdService) {
         return args -> {
+            // Guarantee ASM code format is ASM-1001, ASM-1002..
+            try {
+                jdbcTemplate.execute("UPDATE area_sales_managers SET code = 'ASM-' || TO_CHAR(1000 + id)");
+            } catch (Exception ignored) {}
+
             // Seed base roles if empty
             if (roleRepo.count() == 0) {
                 roleRepo.save(new Role("SuperAdmin"));
@@ -435,7 +440,7 @@ public class DataInitializer {
                         String division = dist.get("division").toString();
                         Long rsmId = rsmDivMap.getOrDefault(division.toLowerCase(), 1L);
 
-                        String code = String.format("ASM-%s-%02d", division.substring(0, Math.min(3, division.length())).toUpperCase(), idx);
+                        String code = String.format("ASM-%04d", 1000 + idx);
                         String fName = asmFirstNames[(idx * 3) % asmFirstNames.length];
                         String lName = asmLastNames[(idx * 5) % asmLastNames.length];
                         String name = fName + " " + lName;

@@ -16,6 +16,11 @@ public class SupplierProfile {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @Column(name = "supplier_code", length = 60, unique = true)
+    @JsonProperty("supplier_code")
+    @JsonAlias({"supplier_code", "supplierCode", "code"})
+    private String supplierCode;
+
     @Column(name = "user_id", nullable = false, unique = true)
     @JsonProperty("user_id")
     @JsonAlias({"user_id", "userId"})
@@ -241,6 +246,9 @@ public class SupplierProfile {
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
+
+    public String getSupplierCode() { return supplierCode; }
+    public void setSupplierCode(String supplierCode) { this.supplierCode = supplierCode; }
 
     public Long getUserId() { return userId; }
     public void setUserId(Long userId) { this.userId = userId; }

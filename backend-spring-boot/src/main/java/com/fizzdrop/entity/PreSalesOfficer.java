@@ -32,7 +32,7 @@ public class PreSalesOfficer {
     @JsonProperty("password_hash")
     private String passwordHash = "Psr123!";
 
-    @Column(name = "sales_officer_id", nullable = false)
+    @Column(name = "sales_officer_id")
     @JsonProperty("sales_officer_id")
     @JsonAlias({"sales_officer_id", "salesOfficerId"})
     private Long salesOfficerId;
