@@ -466,7 +466,7 @@ export const DistrictPricingStudio: React.FC<DistrictPricingStudioProps> = ({
   const activeDistrictObj = districts.find((d) => d.id === selectedDistrictId);
 
   return (
-    <div className="space-y-4 relative">
+    <div className="space-y-2.5 relative">
       {/* Small Animated Toast Alert when price is set for a particular district */}
       {actionAlert && (
         <div
@@ -543,35 +543,35 @@ export const DistrictPricingStudio: React.FC<DistrictPricingStudioProps> = ({
       )}
 
       {/* Header Banner */}
-      <div className="p-4 sm:p-5 rounded-3xl bg-white border border-slate-200/90 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[10px] font-mono uppercase tracking-wider font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200 flex items-center gap-1">
-              <ShieldCheck className="w-3 h-3 text-emerald-600" />
+      <div className="px-3.5 py-2 rounded-xl bg-white border border-slate-200/90 shadow-2xs flex flex-col md:flex-row items-start md:items-center justify-between gap-2">
+        <div className="space-y-0.5">
+          <div className="flex items-center gap-1.5 flex-wrap sm:flex-nowrap">
+            <span className="text-[9px] font-mono uppercase tracking-wider font-bold text-emerald-700 bg-emerald-50 px-2 py-0.2 rounded-full border border-emerald-200 inline-flex items-center gap-1 whitespace-nowrap shadow-2xs">
+              <ShieldCheck className="w-2.5 h-2.5 text-emerald-600 shrink-0" />
               SUPERADMIN DISTRICT PRICING CONTROL
             </span>
             <span className="text-xs text-slate-400">•</span>
-            <span className="text-xs font-mono font-semibold text-slate-600">
+            <span className="text-[10px] font-mono font-semibold text-slate-600 whitespace-nowrap">
               64 Districts Multi-Tier Echelon
             </span>
           </div>
-          <h2 className="font-oswald text-xl sm:text-2xl font-black text-zinc-900 uppercase tracking-tight mt-1">
+          <h2 className="font-oswald text-base sm:text-lg font-black text-zinc-900 uppercase tracking-tight">
             District-Level Stock & Product Pricing Allotment
           </h2>
-          <p className="text-xs text-slate-500 mt-0.5 max-w-3xl leading-relaxed">
-            Allot and adjust 3-tier pricing for each individual district in Bangladesh. Define the fixed price at which Superadmin sells to Suppliers, the fixed wholesale price Suppliers sell to Outlets, and the consumer retail MRP.
+          <p className="text-[10.5px] text-slate-500 max-w-3xl leading-tight truncate">
+            Allot and adjust 3-tier pricing (Superadmin Buy Rate, Supplier Wholesale, Retail MRP) for all 64 districts in Bangladesh.
           </p>
         </div>
 
         {/* Global Studio Actions */}
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => setIsCopyModalOpen(true)}
-            className="py-2.5 px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 border border-slate-300 shadow-2xs"
+            className="py-1 px-2.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold text-xs flex items-center gap-1 transition-all cursor-pointer border border-slate-300 shadow-2xs"
             title="Copy pricing from this district to other districts nationwide"
           >
-            <Copy className="w-4 h-4 text-slate-600" />
+            <Copy className="w-3 h-3 text-slate-600" />
             <span>Copy Pricing to Other Districts</span>
           </button>
 
@@ -579,52 +579,50 @@ export const DistrictPricingStudio: React.FC<DistrictPricingStudioProps> = ({
             type="button"
             onClick={handleSavePricing}
             disabled={saving || loadingPricing}
-            className="py-2.5 px-4 rounded-xl bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-white font-bold text-xs shadow-md shadow-emerald-500/20 flex items-center gap-2 transition-all cursor-pointer whitespace-nowrap active:scale-95 disabled:opacity-50"
+            className="py-1 px-3 rounded-lg bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 text-white font-bold text-xs shadow-xs flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap active:scale-95 disabled:opacity-50"
           >
             {saving ? (
-              <RefreshCw className="w-4 h-4 animate-spin text-white" />
+              <RefreshCw className="w-3 h-3 animate-spin text-white" />
             ) : (
-              <Save className="w-4 h-4 text-white" />
+              <Save className="w-3 h-3 text-white" />
             )}
-            <span>{saving ? 'Allotting Pricing...' : `Save & Allot for ${activeDistrictObj?.name || 'District'}`}</span>
+            <span>{saving ? 'Allotting...' : `Save & Allot for ${activeDistrictObj?.name || 'District'}`}</span>
           </button>
         </div>
       </div>
 
       {/* District Selector & Division Filters */}
-      <div className="p-4 rounded-3xl bg-white border border-slate-200/90 shadow-sm space-y-3">
-        <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-3">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center">
-              <MapPin className="w-4 h-4" />
+      <div className="p-2.5 rounded-xl bg-white border border-slate-200/90 shadow-2xs space-y-1.5">
+        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <div className="w-6 h-6 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-700 flex items-center justify-center shrink-0">
+              <MapPin className="w-3 h-3" />
             </div>
-            <div>
-              <span className="text-[10px] font-mono uppercase font-bold text-slate-400 block">
-                Target District
-              </span>
-              <span className="font-oswald text-base font-black text-zinc-900 tracking-tight">
+            <div className="flex items-baseline gap-1.5">
+              <span className="text-[9px] font-mono uppercase font-bold text-slate-400">Target:</span>
+              <span className="font-oswald text-xs font-black text-zinc-900 tracking-tight">
                 {activeDistrictObj?.name || 'Select District'} ({activeDistrictObj?.division || 'Division'})
               </span>
             </div>
           </div>
 
           {/* District Search & Dropdown */}
-          <div className="flex items-center gap-2 w-full lg:w-auto">
-            <div className="relative flex-1 lg:w-64">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+          <div className="flex items-center gap-1.5 w-full sm:w-auto">
+            <div className="relative flex-1 sm:w-48">
+              <Search className="w-3 h-3 absolute left-2 top-1/2 -translate-y-1/2 text-slate-400" />
               <input
                 type="text"
                 value={districtSearch}
                 onChange={(e) => setDistrictSearch(e.target.value)}
                 placeholder="Search 64 districts..."
-                className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs text-zinc-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                className="w-full pl-6 pr-2.5 py-0.5 rounded-md bg-slate-50 border border-slate-200 text-xs text-zinc-900 placeholder-slate-400 focus:outline-none focus:ring-1 focus:ring-emerald-500/30"
               />
             </div>
 
             <select
               value={selectedDistrictId}
               onChange={(e) => handleDistrictSelect(Number(e.target.value))}
-              className="px-3 py-1.5 rounded-xl bg-emerald-50 border border-emerald-300 text-xs font-bold text-emerald-900 focus:outline-none cursor-pointer"
+              className="px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-300 text-xs font-bold text-emerald-900 focus:outline-none cursor-pointer"
             >
               {filteredDistricts.map((d) => (
                 <option key={d.id} value={d.id}>
@@ -636,8 +634,8 @@ export const DistrictPricingStudio: React.FC<DistrictPricingStudioProps> = ({
         </div>
 
         {/* Division Filter Badges */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none border-t border-slate-100 pt-2.5">
-          <span className="text-[10px] font-bold font-mono text-slate-400 uppercase tracking-wider shrink-0 mr-1">
+        <div className="flex items-center gap-1 overflow-x-auto pb-0.5 scrollbar-none border-t border-slate-100 pt-1">
+          <span className="text-[9px] font-bold font-mono text-slate-400 uppercase tracking-wider shrink-0 mr-1">
             Division:
           </span>
           {divisions.map((div) => {
@@ -647,9 +645,9 @@ export const DistrictPricingStudio: React.FC<DistrictPricingStudioProps> = ({
                 key={div}
                 type="button"
                 onClick={() => handleDivisionChange(div)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-semibold whitespace-nowrap transition-all cursor-pointer ${
+                className={`px-1.5 py-0.5 rounded text-[10.5px] font-semibold whitespace-nowrap transition-all cursor-pointer ${
                   isSelected
-                    ? 'bg-emerald-600 text-white font-bold shadow-xs'
+                    ? 'bg-emerald-600 text-white font-bold shadow-2xs'
                     : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
                 }`}
               >
@@ -660,8 +658,8 @@ export const DistrictPricingStudio: React.FC<DistrictPricingStudioProps> = ({
         </div>
 
         {/* Clickable District Pills for rapid direct selection */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none pt-2.5 border-t border-slate-100">
-          <span className="text-[10px] font-bold font-mono text-slate-400 uppercase tracking-wider shrink-0 mr-1">
+        <div className="flex items-center gap-1 overflow-x-auto pb-0.5 scrollbar-none pt-1 border-t border-slate-100">
+          <span className="text-[9px] font-bold font-mono text-slate-400 uppercase tracking-wider shrink-0 mr-1">
             Districts ({filteredDistricts.length}):
           </span>
           {filteredDistricts.map((d) => {
@@ -671,14 +669,14 @@ export const DistrictPricingStudio: React.FC<DistrictPricingStudioProps> = ({
                 key={d.id}
                 type="button"
                 onClick={() => handleDistrictSelect(d.id)}
-                className={`px-3 py-1.5 rounded-xl text-xs transition-all cursor-pointer whitespace-nowrap flex items-center gap-1.5 border ${
+                className={`px-2 py-0.5 rounded text-[11px] transition-all cursor-pointer whitespace-nowrap flex items-center gap-1 border ${
                   isSelected
-                    ? 'bg-emerald-600 text-white font-bold border-emerald-700 shadow-sm'
+                    ? 'bg-emerald-600 text-white font-bold border-emerald-700 shadow-2xs'
                     : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
                 }`}
               >
                 <span>{d.name}</span>
-                <span className={`text-[9px] px-1.5 py-0.2 rounded-full font-mono ${
+                <span className={`text-[8.5px] px-1 py-0 rounded font-mono ${
                   isSelected ? 'bg-white/25 text-white' : 'bg-slate-200 text-slate-600'
                 }`}>
                   #{d.id}
@@ -690,58 +688,64 @@ export const DistrictPricingStudio: React.FC<DistrictPricingStudioProps> = ({
       </div>
 
       {/* 3-Tier Multi-Echelon Information Card */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-1.5">
         {/* Tier 1 */}
-        <div className="p-3.5 rounded-2xl bg-blue-50/70 border border-blue-200 flex items-start gap-3">
-          <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 font-black font-oswald text-xs">
+        <div className="px-2.5 py-1.5 rounded-lg bg-blue-50/70 border border-blue-200 flex items-center gap-2">
+          <div className="w-5 h-5 rounded-md bg-blue-600 text-white flex items-center justify-center shrink-0 font-black font-oswald text-[10px]">
             T1
           </div>
-          <div>
-            <span className="text-[10px] font-mono uppercase font-bold text-blue-800 block">
-              Tier 1: Superadmin → Supplier
-            </span>
-            <span className="text-xs font-bold text-zinc-900 block mt-0.5">
-              Fixed Buy Rate
-            </span>
-            <span className="text-[10px] text-slate-500 leading-tight block mt-0.5">
-              Suppliers in {activeDistrictObj?.name} purchase inventory batches from Superadmin at this exact fixed price.
-            </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[9px] font-mono uppercase font-bold text-blue-800 truncate">
+                Tier 1: Superadmin → Supplier
+              </span>
+              <span className="text-[10px] font-bold text-zinc-900 whitespace-nowrap">
+                Fixed Buy Rate
+              </span>
+            </div>
+            <p className="text-[9.5px] text-slate-500 truncate">
+              Suppliers purchase inventory batches from Superadmin at this fixed rate.
+            </p>
           </div>
         </div>
 
         {/* Tier 2 */}
-        <div className="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200 flex items-start gap-3">
-          <div className="w-8 h-8 rounded-xl bg-indigo-600 text-white flex items-center justify-center shrink-0 font-black font-oswald text-xs">
+        <div className="px-2.5 py-1.5 rounded-lg bg-indigo-50/70 border border-indigo-200 flex items-center gap-2">
+          <div className="w-5 h-5 rounded-md bg-indigo-600 text-white flex items-center justify-center shrink-0 font-black font-oswald text-[10px]">
             T2
           </div>
-          <div>
-            <span className="text-[10px] font-mono uppercase font-bold text-indigo-800 block">
-              Tier 2: Supplier → Outlet
-            </span>
-            <span className="text-xs font-bold text-zinc-900 block mt-0.5">
-              Fixed Wholesale Rate
-            </span>
-            <span className="text-[10px] text-slate-500 leading-tight block mt-0.5">
-              Suppliers sell to retail franchise outlets and SOs in {activeDistrictObj?.name} at this exact rate.
-            </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[9px] font-mono uppercase font-bold text-indigo-800 truncate">
+                Tier 2: Supplier → Outlet
+              </span>
+              <span className="text-[10px] font-bold text-zinc-900 whitespace-nowrap">
+                Fixed Wholesale Rate
+              </span>
+            </div>
+            <p className="text-[9.5px] text-slate-500 truncate">
+              Suppliers sell to retail franchise outlets and SOs at this fixed rate.
+            </p>
           </div>
         </div>
 
         {/* Tier 3 */}
-        <div className="p-3.5 rounded-2xl bg-purple-50/70 border border-purple-200 flex items-start gap-3">
-          <div className="w-8 h-8 rounded-xl bg-purple-600 text-white flex items-center justify-center shrink-0 font-black font-oswald text-xs">
+        <div className="px-2.5 py-1.5 rounded-lg bg-purple-50/70 border border-purple-200 flex items-center gap-2">
+          <div className="w-5 h-5 rounded-md bg-purple-600 text-white flex items-center justify-center shrink-0 font-black font-oswald text-[10px]">
             T3
           </div>
-          <div>
-            <span className="text-[10px] font-mono uppercase font-bold text-purple-800 block">
-              Tier 3: Outlet → Customer
-            </span>
-            <span className="text-xs font-bold text-zinc-900 block mt-0.5">
-              Fixed Retail MRP
-            </span>
-            <span className="text-[10px] text-slate-500 leading-tight block mt-0.5">
-              Outlets sell bottles and cans to walk-in consumers in {activeDistrictObj?.name} at this maximum retail price.
-            </span>
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center justify-between gap-1">
+              <span className="text-[9px] font-mono uppercase font-bold text-purple-800 truncate">
+                Tier 3: Outlet → Customer
+              </span>
+              <span className="text-[10px] font-bold text-zinc-900 whitespace-nowrap">
+                Fixed Retail MRP
+              </span>
+            </div>
+            <p className="text-[9.5px] text-slate-500 truncate">
+              Outlets sell bottles and cans to walk-in consumers at this maximum retail price.
+            </p>
           </div>
         </div>
       </div>

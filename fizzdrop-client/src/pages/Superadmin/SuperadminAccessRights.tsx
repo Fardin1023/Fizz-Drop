@@ -15,7 +15,8 @@ import {
   Check,
   AlertTriangle,
   UserCheck,
-  Trash2
+  Trash2,
+  Lock
 } from 'lucide-react';
 
 interface SupplierItem {
@@ -39,6 +40,14 @@ interface PsrItem {
   sub_route?: string;
   sales_officer_id?: number | null;
   sales_officer_name?: string | null;
+  sales_officer_code?: string | null;
+  asm_id?: number | null;
+  asm_code?: string | null;
+  asm_name?: string | null;
+  supplier_name?: string | null;
+  supplier_code?: string | null;
+  is_fixed_to_so?: boolean;
+  chain_label?: string;
   status?: string;
 }
 
@@ -62,17 +71,33 @@ interface SalesOfficerItem {
   allocated_suppliers?: SupplierItem[];
   supplier_ids?: number[];
   associated_suppliers?: SupplierItem[];
+  asm_code?: string | null;
+  rsm_id?: number | null;
+  rsm_name?: string | null;
+  rsm_code?: string | null;
+  division?: string | null;
   assigned_psrs?: PsrItem[];
+}
+
+interface RsmItem {
+  id: number;
+  code?: string;
+  name: string;
+  division?: string;
+  phone?: string;
+  email?: string;
 }
 
 interface AsmItem {
   id: number;
   name: string;
   code?: string;
-  phone: string;
+  phone?: string;
   rsm_id?: number;
   rsm_name?: string;
+  rsm_code?: string;
   district_name?: string;
+  division?: string;
 }
 
 interface OverviewData {
@@ -90,6 +115,7 @@ interface OverviewData {
   suppliers: SupplierItem[];
   psrs: PsrItem[];
   asms?: AsmItem[];
+  rsms?: RsmItem[];
 }
 
 export const SuperadminAccessRights: React.FC = () => {
@@ -100,6 +126,8 @@ export const SuperadminAccessRights: React.FC = () => {
 
   // Interactive Dropdown Selection State
   const [selectedSoId, setSelectedSoId] = useState<number | ''>('');
+  const [selectedRsmId, setSelectedRsmId] = useState<number | ''>('');
+  const [selectedAsmId, setSelectedAsmId] = useState<number | ''>('');
   const [selectedSupplierIds, setSelectedSupplierIds] = useState<number[]>([]);
   const [selectedPrimarySupplierId, setSelectedPrimarySupplierId] = useState<number | ''>('');
   const [selectedPsrIds, setSelectedPsrIds] = useState<number[]>([]);
@@ -140,11 +168,27 @@ export const SuperadminAccessRights: React.FC = () => {
       setSelectedSupplierIds([]);
       setSelectedPrimarySupplierId('');
       setSelectedPsrIds([]);
+      setSelectedAsmId('');
+      setSelectedRsmId('');
       return;
     }
 
     const currentSo = data.sales_officers.find(o => o.id === Number(selectedSoId));
     if (currentSo) {
+      // ASM and RSM prefill
+      if (currentSo.asm_id) {
+        setSelectedAsmId(currentSo.asm_id);
+        const linkedAsm = data.asms?.find(a => a.id === currentSo.asm_id);
+        if (linkedAsm?.rsm_id) {
+          setSelectedRsmId(linkedAsm.rsm_id);
+        } else if (currentSo.rsm_id) {
+          setSelectedRsmId(currentSo.rsm_id);
+        }
+      } else {
+        setSelectedAsmId('');
+        setSelectedRsmId(currentSo.rsm_id || '');
+      }
+
       let existingSuppliers: number[] = [];
       if (currentSo.supplier_ids && currentSo.supplier_ids.length > 0) {
         existingSuppliers = currentSo.supplier_ids.map(Number);
@@ -182,6 +226,7 @@ export const SuperadminAccessRights: React.FC = () => {
 
       const payload = {
         sales_officer_id: Number(selectedSoId),
+        asm_id: selectedAsmId ? Number(selectedAsmId) : null,
         primary_supplier_id: selectedPrimarySupplierId ? Number(selectedPrimarySupplierId) : null,
         supplier_ids: selectedSupplierIds,
         psr_ids: selectedPsrIds
@@ -441,48 +486,134 @@ export const SuperadminAccessRights: React.FC = () => {
 
           {/* 3-Column Compact Grid */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-2.5">
-            {/* COLUMN 1: Sales Officer Dropdown */}
-            <div className="p-2.5 rounded-lg bg-[#F4F6F7]/80 border border-[#BDC3C7]/70 space-y-1.5 flex flex-col justify-between">
-              <div className="space-y-1.5">
-                <label className="block text-[10px] font-extrabold uppercase tracking-wider text-[#34495E]">
-                  1. Target Sales Officer (SO) *
-                </label>
-                <select
-                  value={selectedSoId}
-                  onChange={(e) => setSelectedSoId(e.target.value ? Number(e.target.value) : '')}
-                  className="w-full px-2 py-1 rounded-md border border-[#7F8C8D]/50 bg-white text-[#2C3E50] font-semibold text-[11px] focus:border-[#34495E] focus:outline-none cursor-pointer"
-                >
-                  <option value="">
-                    {(!data?.sales_officers || data.sales_officers.length === 0)
-                      ? '-- No Sales Officers yet --'
-                      : '-- Choose Sales Officer --'}
-                  </option>
-                  {data?.sales_officers.map(so => (
-                    <option key={so.id} value={so.id}>
-                      {so.name} ({so.officer_code || `SO-200${so.id}`}) — {so.assigned_area}
+            {/* COLUMN 1: Sales Officer & ASM/RSM Hierarchy Allocation */}
+            <div className="p-2.5 rounded-lg bg-[#F4F6F7]/80 border border-[#BDC3C7]/70 space-y-2 flex flex-col justify-between">
+              <div className="space-y-2">
+                {/* 1. Target Sales Officer */}
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-extrabold uppercase tracking-wider text-[#34495E]">
+                    1. Target Sales Officer (SO) *
+                  </label>
+                  <select
+                    value={selectedSoId}
+                    onChange={(e) => setSelectedSoId(e.target.value ? Number(e.target.value) : '')}
+                    className="w-full px-2 py-1 rounded-md border border-[#7F8C8D]/50 bg-white text-[#2C3E50] font-semibold text-[11px] focus:border-[#34495E] focus:outline-none cursor-pointer"
+                  >
+                    <option value="">
+                      {(!data?.sales_officers || data.sales_officers.length === 0)
+                        ? '-- No Sales Officers yet --'
+                        : '-- Choose Sales Officer --'}
                     </option>
-                  ))}
-                </select>
+                    {data?.sales_officers.map(so => (
+                      <option key={so.id} value={so.id}>
+                        {so.name} ({so.officer_code || `SO-200${so.id}`}) — {so.assigned_area}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* 2. Regional Sales Manager (RSM) Filter */}
+                <div className="space-y-0.5">
+                  <label className="text-[9.5px] font-bold text-[#34495E] flex items-center justify-between">
+                    <span>Regional Sales Manager (RSM):</span>
+                    {selectedRsmId && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedRsmId('')}
+                        className="text-[9px] text-[#7F8C8D] hover:underline cursor-pointer"
+                      >
+                        All Regions
+                      </button>
+                    )}
+                  </label>
+                  <select
+                    value={selectedRsmId}
+                    onChange={(e) => {
+                      const rId = e.target.value ? Number(e.target.value) : '';
+                      setSelectedRsmId(rId);
+                      // If current selected ASM doesn't belong to this RSM, clear selected ASM
+                      if (rId && selectedAsmId) {
+                        const asm = data?.asms?.find(a => a.id === Number(selectedAsmId));
+                        if (asm && asm.rsm_id && asm.rsm_id !== rId) {
+                          setSelectedAsmId('');
+                        }
+                      }
+                    }}
+                    className="w-full px-2 py-1 rounded-md border border-[#7F8C8D]/50 bg-white text-[#2C3E50] font-semibold text-[11px] focus:border-[#34495E] focus:outline-none cursor-pointer"
+                  >
+                    <option value="">-- All Regions / Division --</option>
+                    {data?.rsms?.map(rsm => (
+                      <option key={rsm.id} value={rsm.id}>
+                        {rsm.name} ({rsm.region_code || `RSM-${rsm.id}`}) — {rsm.division || rsm.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* 3. Area Sales Manager (ASM) Selection */}
+                <div className="space-y-0.5">
+                  <label className="text-[9.5px] font-bold text-[#34495E] flex items-center justify-between">
+                    <span>Allocated Area Sales Manager (ASM) *:</span>
+                    <span className="text-[9px] font-mono text-emerald-700 font-bold">
+                      {selectedAsmId ? `ASM-10${selectedAsmId < 10 ? '0' + selectedAsmId : selectedAsmId}` : 'Unassigned'}
+                    </span>
+                  </label>
+                  <select
+                    value={selectedAsmId}
+                    onChange={(e) => {
+                      const aId = e.target.value ? Number(e.target.value) : '';
+                      setSelectedAsmId(aId);
+                      if (aId) {
+                        const asm = data?.asms?.find(a => a.id === aId);
+                        if (asm?.rsm_id) {
+                          setSelectedRsmId(asm.rsm_id);
+                        }
+                      }
+                    }}
+                    className="w-full px-2 py-1 rounded-md border border-[#7F8C8D]/50 bg-white text-[#2C3E50] font-semibold text-[11px] focus:border-[#34495E] focus:outline-none cursor-pointer"
+                  >
+                    <option value="">-- Choose ASM for this SO --</option>
+                    {(data?.asms || [])
+                      .filter(asm => !selectedRsmId || asm.rsm_id === Number(selectedRsmId))
+                      .map(asm => (
+                        <option key={asm.id} value={asm.id}>
+                          {asm.name} ({asm.code || `ASM-${1000 + asm.id}`}) — {asm.district_name || 'District'}
+                        </option>
+                      ))}
+                  </select>
+                </div>
               </div>
 
               {selectedSo ? (
-                <div className="p-2 rounded-md bg-white border border-[#BDC3C7] text-[10px] space-y-0.5 text-[#2C3E50]">
+                <div className="p-2 rounded-md bg-white border border-[#BDC3C7] text-[10px] space-y-1 text-[#2C3E50]">
                   <div className="flex justify-between">
-                    <span className="text-[#7F8C8D]">Code:</span>
+                    <span className="text-[#7F8C8D]">SO Code:</span>
                     <span className="font-mono font-bold text-[#34495E]">{selectedSo.officer_code || `SO-200${selectedSo.id}`}</span>
                   </div>
                   <div className="flex justify-between">
-                    <span className="text-[#7F8C8D]">Zone:</span>
+                    <span className="text-[#7F8C8D]">Territory Zone:</span>
                     <span className="font-semibold truncate max-w-[140px]">{selectedSo.assigned_area}, {selectedSo.city}</span>
                   </div>
-                  <div className="flex justify-between">
-                    <span className="text-[#7F8C8D]">ASM:</span>
-                    <span className="font-semibold truncate max-w-[140px]">{selectedSo.asm_name || 'ASM-1001'}</span>
+                  <div className="flex justify-between items-center border-t border-[#BDC3C7]/40 pt-1 mt-0.5">
+                    <span className="text-[#7F8C8D]">Assigned ASM:</span>
+                    <span className="font-bold text-emerald-800 bg-emerald-50 px-1.5 py-0.2 rounded border border-emerald-200 truncate max-w-[140px]">
+                      {selectedAsmId
+                        ? (data?.asms?.find(a => a.id === Number(selectedAsmId))?.name || `ASM-${1000 + Number(selectedAsmId)}`)
+                        : (selectedSo.asm_name || 'None')}
+                    </span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-[#7F8C8D]">Region (RSM):</span>
+                    <span className="font-medium text-slate-700 truncate max-w-[140px]">
+                      {selectedRsmId
+                        ? (data?.rsms?.find(r => r.id === Number(selectedRsmId))?.name || `Region #${selectedRsmId}`)
+                        : (selectedSo.rsm_name || 'General')}
+                    </span>
                   </div>
                 </div>
               ) : (
                 <div className="p-2 rounded-md bg-white/70 border border-dashed border-[#BDC3C7] text-[10px] text-[#7F8C8D] text-center">
-                  Select a Sales Officer to link depots & PSRs.
+                  Select a Sales Officer above to allocate to ASM & link depots.
                 </div>
               )}
             </div>
@@ -620,7 +751,7 @@ export const SuperadminAccessRights: React.FC = () => {
               )}
             </div>
 
-            {/* COLUMN 3: PSRs Dropdown */}
+            {/* COLUMN 3: Pre-Sales Reps (PSR) Multi-Select & Chain Allocation */}
             <div className="p-2.5 rounded-lg bg-[#F4F6F7]/80 border border-[#BDC3C7]/70 space-y-1.5 flex flex-col justify-between">
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
@@ -630,10 +761,17 @@ export const SuperadminAccessRights: React.FC = () => {
                   <div className="flex items-center gap-1.5 text-[9px]">
                     <button
                       type="button"
-                      onClick={() => data?.psrs && setSelectedPsrIds(data.psrs.map(p => p.id))}
+                      onClick={() => {
+                        if (!data?.psrs) return;
+                        const available = data.psrs
+                          .filter(p => !p.sales_officer_id || (selectedSoId && p.sales_officer_id === Number(selectedSoId)))
+                          .map(p => p.id);
+                        setSelectedPsrIds(available);
+                      }}
                       className="font-bold text-[#34495E] hover:underline cursor-pointer"
+                      title="Select all unassigned PSRs and PSRs already under this SO"
                     >
-                      All
+                      All Avail
                     </button>
                     <span className="text-[#BDC3C7]">|</span>
                     <button
@@ -648,6 +786,11 @@ export const SuperadminAccessRights: React.FC = () => {
                       <strong className="text-[#34495E]">{selectedPsrIds.length}</strong>
                     </span>
                   </div>
+                </div>
+
+                <div className="text-[9px] px-2 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200/70 flex items-center gap-1 font-medium">
+                  <Lock className="w-2.5 h-2.5 text-amber-700 shrink-0" />
+                  <span className="truncate">Chain: ASM ➔ SO ➔ SUP, PSR (PSR is fixed to SO)</span>
                 </div>
 
                 <select
@@ -667,9 +810,29 @@ export const SuperadminAccessRights: React.FC = () => {
                   </option>
                   {data?.psrs.map(psr => {
                     const isAdded = selectedPsrIds.includes(psr.id);
+                    const isFixedToOtherSo = Boolean(
+                      psr.sales_officer_id &&
+                      selectedSoId &&
+                      psr.sales_officer_id !== Number(selectedSoId)
+                    );
+                    const isFixedToThisSo = Boolean(
+                      selectedSoId &&
+                      psr.sales_officer_id === Number(selectedSoId)
+                    );
+
                     return (
-                      <option key={psr.id} value={psr.id} disabled={isAdded}>
-                        {psr.name} ({psr.psr_code || `PSR-400${psr.id}`}) — {psr.sub_route || 'Route'} {isAdded ? '✓' : ''}
+                      <option
+                        key={psr.id}
+                        value={psr.id}
+                        disabled={isAdded || isFixedToOtherSo}
+                        className={isFixedToOtherSo ? 'text-slate-400 bg-slate-100 italic' : ''}
+                      >
+                        {isFixedToOtherSo
+                          ? `🔒 ${psr.name} (${psr.psr_code || `PSR-400${psr.id}`}) — Fixed to ${psr.sales_officer_code || `SO-${psr.sales_officer_id}`}`
+                          : isFixedToThisSo
+                          ? `⭐ ${psr.name} (${psr.psr_code || `PSR-400${psr.id}`}) — Fixed to this SO ${isAdded ? '✓' : ''}`
+                          : `🟢 ${psr.name} (${psr.psr_code || `PSR-400${psr.id}`}) — Available (${psr.sub_route || 'Route'}) ${isAdded ? '✓' : ''}`
+                        }
                       </option>
                     );
                   })}
@@ -685,14 +848,19 @@ export const SuperadminAccessRights: React.FC = () => {
                         key={psrId}
                         className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded border border-[#BDC3C7] bg-white text-[9px] font-semibold text-[#2C3E50]"
                       >
-                        <span className="truncate max-w-[90px]">{psr ? psr.name : `#${psrId}`}</span>
-                        <span className="font-mono text-[8px] text-purple-700 bg-purple-50 px-0.5 rounded">
+                        <Lock className="w-2.5 h-2.5 text-purple-600 shrink-0" />
+                        <span className="font-mono text-[8px] text-purple-700 bg-purple-50 px-0.5 rounded border border-purple-200">
                           {psr?.psr_code || `PSR-400${psrId}`}
+                        </span>
+                        <span className="truncate max-w-[80px]">{psr ? psr.name : `#${psrId}`}</span>
+                        <span className="text-[7.5px] font-bold text-emerald-800 bg-emerald-50 px-1 py-0.2 rounded">
+                          Fixed
                         </span>
                         <button
                           type="button"
                           onClick={() => setSelectedPsrIds(prev => prev.filter(id => id !== psrId))}
-                          className="text-red-500 hover:text-red-700 font-bold cursor-pointer"
+                          className="text-red-500 hover:text-red-700 font-bold cursor-pointer ml-0.5"
+                          title="Unassign PSR from this SO"
                         >
                           ✕
                         </button>
@@ -702,7 +870,7 @@ export const SuperadminAccessRights: React.FC = () => {
                 </div>
               ) : (
                 <div className="p-2 rounded-md bg-white/70 border border-dashed border-[#BDC3C7] text-[10px] text-[#7F8C8D] text-center">
-                  Select PSRs from dropdown to assign under this SO.
+                  Select available PSRs to lock them into this SO's hierarchy chain.
                 </div>
               )}
             </div>
@@ -768,6 +936,7 @@ export const SuperadminAccessRights: React.FC = () => {
                   <tr className="bg-[#34495E] text-white font-bold border-b border-[#34495E]">
                     <th className="py-3 px-4">Sales Officer & Code</th>
                     <th className="py-3 px-4">Territory / Area</th>
+                    <th className="py-3 px-4">Assigned ASM & RSM</th>
                     <th className="py-3 px-4">Primary Supplier Depot</th>
                     <th className="py-3 px-4">Authorized Multi-Suppliers</th>
                     <th className="py-3 px-4">Allotted PSRs (PSR-4xxx)</th>
@@ -789,8 +958,26 @@ export const SuperadminAccessRights: React.FC = () => {
                         </td>
 
                         <td className="py-3.5 px-4">
-                          <div className="font-semibold text-[#34495E]">{so.assigned_area}</div>
+                          <div className="font-semibold text-[#34495E]">
+                            {so.assigned_area}
+                          </div>
                           <div className="text-[11px] text-[#7F8C8D]">{so.city}</div>
+                        </td>
+
+                        <td className="py-3.5 px-4">
+                          {so.asm_name ? (
+                            <div className="space-y-0.5">
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-bold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                                <ShieldCheck className="w-3 h-3 text-emerald-600" />
+                                {so.asm_name} ({so.asm_code || (so.asm_id ? `ASM-${1000 + so.asm_id}` : 'ASM')})
+                              </span>
+                              <div className="text-[10px] text-slate-500 font-medium pl-1">
+                                {so.rsm_name ? `${so.rsm_name} (${so.division || 'Region'})` : 'National Territory'}
+                              </div>
+                            </div>
+                          ) : (
+                            <span className="text-amber-600 font-medium text-[11px] italic">Unassigned ASM</span>
+                          )}
                         </td>
 
                         <td className="py-3.5 px-4">
@@ -831,8 +1018,10 @@ export const SuperadminAccessRights: React.FC = () => {
                                 <span
                                   key={p.id}
                                   className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-semibold bg-purple-50 text-purple-900 border border-purple-200"
+                                  title={`Fixed Hierarchy: ASM-1xxx ➔ ${so.code || `SO-200${so.id}`} ➔ ${p.psr_code || `PSR-400${p.id}`}`}
                                 >
-                                  {p.name} ({p.psr_code || `PSR-400${p.id}`})
+                                  <Lock className="w-2.5 h-2.5 text-purple-700 shrink-0" />
+                                  <span>{p.name} ({p.psr_code || `PSR-400${p.id}`})</span>
                                 </span>
                               ))}
                             </div>
@@ -858,7 +1047,7 @@ export const SuperadminAccessRights: React.FC = () => {
                     ))
                   ) : (
                     <tr>
-                      <td colSpan={6} className="py-8 text-center text-[#7F8C8D]">
+                      <td colSpan={7} className="py-8 text-center text-[#7F8C8D]">
                         No sales officers currently in Database. Add a Sales Officer to begin assigning access rights.
                       </td>
                     </tr>

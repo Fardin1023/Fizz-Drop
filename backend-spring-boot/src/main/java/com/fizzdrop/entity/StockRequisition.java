@@ -90,6 +90,21 @@ public class StockRequisition {
     @JsonAlias({"due_amount", "dueAmount"})
     private java.math.BigDecimal dueAmount;
 
+    @Column(name = "free_product_id")
+    @JsonProperty("free_product_id")
+    @JsonAlias({"free_product_id", "freeProductId"})
+    private Long freeProductId;
+
+    @Column(name = "free_product_name", length = 200)
+    @JsonProperty("free_product_name")
+    @JsonAlias({"free_product_name", "freeProductName"})
+    private String freeProductName;
+
+    @Column(name = "free_quantity")
+    @JsonProperty("free_quantity")
+    @JsonAlias({"free_quantity", "freeQuantity", "free_cases", "freeCases"})
+    private Integer freeQuantity = 0;
+
     @Column(name = "created_at", nullable = false)
     @JsonProperty("created_at")
     private LocalDateTime createdAt;
@@ -221,4 +236,13 @@ public class StockRequisition {
 
     public java.math.BigDecimal getDueAmount() { return dueAmount; }
     public void setDueAmount(java.math.BigDecimal dueAmount) { this.dueAmount = dueAmount; }
+
+    public Long getFreeProductId() { return freeProductId; }
+    public void setFreeProductId(Long freeProductId) { this.freeProductId = freeProductId; }
+
+    public String getFreeProductName() { return freeProductName; }
+    public void setFreeProductName(String freeProductName) { this.freeProductName = freeProductName; }
+
+    public Integer getFreeQuantity() { return freeQuantity; }
+    public void setFreeQuantity(Integer freeQuantity) { this.freeQuantity = freeQuantity; }
 }

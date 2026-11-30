@@ -4,8 +4,10 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fizzdrop.entity.*;
 import com.fizzdrop.repository.*;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -13,6 +15,7 @@ import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/v1/sales-management")
@@ -25,18 +28,30 @@ public class SalesManagementController {
     private final AreaSalesManagerRepository asmRepository;
     private final SalesManagerReportRepository reportRepository;
     private final DistrictRepository districtRepository;
+    private final PreSalesOfficerRepository psrRepository;
+    private final PsrAllocationRequestRepository psrAllocationRequestRepository;
+    private final SalesOfficerRepository salesOfficerRepository;
+    private final AppNotificationRepository notificationRepository;
 
     public SalesManagementController(
             JdbcTemplate jdbcTemplate,
             RegionalSalesManagerRepository rsmRepository,
             AreaSalesManagerRepository asmRepository,
             SalesManagerReportRepository reportRepository,
-            DistrictRepository districtRepository) {
+            DistrictRepository districtRepository,
+            PreSalesOfficerRepository psrRepository,
+            PsrAllocationRequestRepository psrAllocationRequestRepository,
+            SalesOfficerRepository salesOfficerRepository,
+            AppNotificationRepository notificationRepository) {
         this.jdbcTemplate = jdbcTemplate;
         this.rsmRepository = rsmRepository;
         this.asmRepository = asmRepository;
         this.reportRepository = reportRepository;
         this.districtRepository = districtRepository;
+        this.psrRepository = psrRepository;
+        this.psrAllocationRequestRepository = psrAllocationRequestRepository;
+        this.salesOfficerRepository = salesOfficerRepository;
+        this.notificationRepository = notificationRepository;
     }
 
     // 1. Get 6 Divisions Summary
@@ -236,9 +251,9 @@ public class SalesManagementController {
                 "FROM sales_officers so " +
                 "LEFT JOIN outlets o ON (o.district_id = so.district_id AND (o.area = so.assigned_area OR o.city = so.city)) " +
                 "LEFT JOIN pre_sales_officers psr ON psr.sales_officer_id = so.id " +
-                "WHERE so.district_id = ? OR so.asm_id = ? " +
+                "WHERE so.asm_id = ? OR (so.asm_id IS NULL AND so.district_id = ?) " +
                 "GROUP BY so.id, so.officer_code, so.name, so.email, so.phone, so.city, so.assigned_area, so.status, so.monthly_target",
-                asm.getDistrictId(), asm.getId()
+                asm.getId(), asm.getDistrictId()
         );
 
         List<Map<String, Object>> salesOfficers = new ArrayList<>();
@@ -262,6 +277,13 @@ public class SalesManagementController {
         // Previous reports submitted by this ASM to RSM
         List<SalesManagerReport> reports = reportRepository.findByAsmIdOrderBySubmittedAtDesc(asm.getId());
 
+        // PSR Allocation / Route Replacement Requests from SOs under this ASM
+        List<PsrAllocationRequest> psrRequests = psrAllocationRequestRepository.findByAsmIdOrderByCreatedAtDesc(asm.getId());
+        if (psrRequests.isEmpty() && asm.getDistrictId() != null) {
+            psrRequests = psrAllocationRequestRepository.findByDistrictIdOrderByCreatedAtDesc(asm.getDistrictId());
+        }
+        long pendingPsrRequestsCount = psrRequests.stream().filter(r -> "PENDING".equalsIgnoreCase(r.getStatus())).count();
+
         Map<String, Object> res = new HashMap<>();
         res.put("success", true);
         res.put("asm", asm);
@@ -272,6 +294,8 @@ public class SalesManagementController {
         res.put("so_activities", soActivities);
         res.put("product_demands", productDemands);
         res.put("reports", reports);
+        res.put("psr_requests", psrRequests);
+        res.put("pending_psr_requests_count", pendingPsrRequestsCount);
         return ResponseEntity.ok(res);
     }
 
@@ -342,6 +366,228 @@ public class SalesManagementController {
         res.put("message", "Combined district report successfully transmitted to RSM (" + asm.getDivision() + ").");
         res.put("report", saved);
         return ResponseEntity.ok(res);
+    }
+
+    /**
+     * Get PSR allocation requests under this ASM
+     */
+    @GetMapping("/asm/{asmId}/psr-requests")
+    public ResponseEntity<?> getAsmPsrRequests(
+            @PathVariable Long asmId,
+            @RequestParam(required = false) String status) {
+        Optional<AreaSalesManager> asmOpt = asmRepository.findById(asmId);
+        if (asmOpt.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "ASM not found: " + asmId));
+        }
+        AreaSalesManager asm = asmOpt.get();
+
+        List<PsrAllocationRequest> list = psrAllocationRequestRepository.findByAsmIdOrderByCreatedAtDesc(asmId);
+        if (list.isEmpty() && asm.getDistrictId() != null) {
+            list = psrAllocationRequestRepository.findByDistrictIdOrderByCreatedAtDesc(asm.getDistrictId());
+        }
+
+        if (status != null && !status.equalsIgnoreCase("ALL")) {
+            list = list.stream()
+                    .filter(r -> r.getStatus().equalsIgnoreCase(status))
+                    .collect(Collectors.toList());
+        }
+
+        long pendingCount = list.stream().filter(r -> "PENDING".equalsIgnoreCase(r.getStatus())).count();
+
+        return ResponseEntity.ok(Map.of(
+                "asm_id", asm.getId(),
+                "asm_name", asm.getName(),
+                "district_name", asm.getDistrictName(),
+                "requests", list,
+                "pending_count", pendingCount
+        ));
+    }
+
+    /**
+     * Get available / pool PSRs that can be allocated by this ASM
+     */
+    @GetMapping("/asm/{asmId}/available-psrs")
+    public ResponseEntity<?> getAvailablePsrsForAsm(@PathVariable Long asmId) {
+        Optional<AreaSalesManager> asmOpt = asmRepository.findById(asmId);
+        if (asmOpt.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "ASM not found: " + asmId));
+        }
+        AreaSalesManager asm = asmOpt.get();
+
+        List<PreSalesOfficer> allPsrs = psrRepository.findAll();
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (PreSalesOfficer p : allPsrs) {
+            result.add(Map.of(
+                    "id", p.getId(),
+                    "psr_code", p.getPsrCode() != null ? p.getPsrCode() : "",
+                    "name", p.getName() != null ? p.getName() : "",
+                    "phone", p.getPhone() != null ? p.getPhone() : "",
+                    "email", p.getEmail() != null ? p.getEmail() : "",
+                    "status", p.getStatus() != null ? p.getStatus() : "ACTIVE",
+                    "sub_route", p.getSubRoute() != null ? p.getSubRoute() : "Unassigned",
+                    "assigned_area", p.getAssignedArea() != null ? p.getAssignedArea() : "",
+                    "sales_officer_id", p.getSalesOfficerId() != null ? p.getSalesOfficerId() : 0L
+            ));
+        }
+        return ResponseEntity.ok(result);
+    }
+
+    /**
+     * ASM approves the PSR allocation request and assigns a PSR to the SO's vacant route
+     */
+    @PostMapping("/asm/psr-requests/{requestId}/approve")
+    @Transactional
+    public ResponseEntity<?> approvePsrRequest(
+            @PathVariable Long requestId,
+            @RequestBody Map<String, Object> req) {
+        Optional<PsrAllocationRequest> reqOpt = psrAllocationRequestRepository.findById(requestId);
+        if (reqOpt.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Request not found: " + requestId));
+        }
+        PsrAllocationRequest pReq = reqOpt.get();
+
+        if (!"PENDING".equalsIgnoreCase(pReq.getStatus())) {
+            return ResponseEntity.badRequest().body(Map.of("error", "This request is already " + pReq.getStatus()));
+        }
+
+        Long psrId = null;
+        PreSalesOfficer psr = null;
+
+        if (req.containsKey("psr_id") && req.get("psr_id") != null && !req.get("psr_id").toString().isEmpty()) {
+            psrId = Long.parseLong(req.get("psr_id").toString());
+            psr = psrRepository.findById(psrId).orElse(null);
+        }
+
+        // If ASM is provisioning a brand new PSR directly
+        if (psr == null && req.containsKey("new_psr_name") && req.get("new_psr_name") != null) {
+            String newName = req.get("new_psr_name").toString().trim();
+            String newPhone = req.containsKey("new_psr_phone") && req.get("new_psr_phone") != null
+                    ? req.get("new_psr_phone").toString().trim() : "+880 19" + (int)(10000000 + Math.random() * 90000000);
+            String newEmail = req.containsKey("new_psr_email") && req.get("new_psr_email") != null
+                    ? req.get("new_psr_email").toString().trim() : "psr." + newName.toLowerCase().replaceAll("[^a-z]", "") + "@fizzdrop.com";
+            String newCode = "PSR-" + (int)(4100 + Math.random() * 900);
+
+            psr = new PreSalesOfficer();
+            psr.setName(newName);
+            psr.setPsrCode(newCode);
+            psr.setPhone(newPhone);
+            psr.setEmail(newEmail);
+            psr.setAssignedArea(pReq.getAssignedArea() != null ? pReq.getAssignedArea() : "Assigned Territory");
+            psr.setStatus("ACTIVE");
+            psr.setCreatedAt(LocalDateTime.now());
+            psr.setUpdatedAt(LocalDateTime.now());
+            psr = psrRepository.save(psr);
+        }
+
+        if (psr == null) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Please select an existing PSR or provide details for a new PSR to assign."));
+        }
+
+        // HIERARCHY CHAIN LOCK: Verify that this PSR is not already fixed to another SO
+        if (psr.getSalesOfficerId() != null && !psr.getSalesOfficerId().equals(pReq.getSalesOfficerId())) {
+            return ResponseEntity.badRequest().body(Map.of(
+                    "error", "Hierarchy Lock: PSR " + psr.getName() + " (" + psr.getPsrCode() + ") is already fixed under another Sales Officer and cannot be allocated to this route."
+            ));
+        }
+
+        // Allocate this PSR to the SO and route
+        psr.setSalesOfficerId(pReq.getSalesOfficerId());
+        psr.setSubRoute(pReq.getSubRoute());
+        psr.setAssignedArea(pReq.getAssignedArea() != null ? pReq.getAssignedArea() : psr.getAssignedArea());
+        psr.setStatus("ACTIVE");
+        psr.setNotes((psr.getNotes() != null ? psr.getNotes() + " | " : "") + "[Allocated to SO " + pReq.getSalesOfficerName() + " on route '" + pReq.getSubRoute() + "' by ASM on " + LocalDateTime.now() + "]");
+        psrRepository.save(psr);
+
+        // Update outlets on this sub-route to link to this allocated PSR
+        try {
+            jdbcTemplate.update("UPDATE outlets SET assigned_psr_id = ? WHERE sub_route = ?", psr.getId(), pReq.getSubRoute());
+        } catch (Exception ignored) {}
+
+        // Update the requisition record
+        String asmNotes = req.containsKey("asm_notes") && req.get("asm_notes") != null
+                ? req.get("asm_notes").toString().trim() : "Approved by Area Sales Manager";
+        pReq.setStatus("APPROVED");
+        pReq.setAllocatedPsrId(psr.getId());
+        pReq.setAllocatedPsrName(psr.getName() + " (" + psr.getPsrCode() + ")");
+        pReq.setAsmNotes(asmNotes);
+        pReq.setUpdatedAt(LocalDateTime.now());
+        psrAllocationRequestRepository.save(pReq);
+
+        // Send AppNotification to Sales Officer
+        try {
+            SalesOfficer so = salesOfficerRepository.findById(pReq.getSalesOfficerId()).orElse(null);
+            if (so != null) {
+                AppNotification notif = new AppNotification();
+                notif.setRecipientRole("SALES_OFFICER");
+                notif.setRecipientUserId(so.getUserId() != null ? so.getUserId() : so.getId());
+                notif.setReferenceId(pReq.getId());
+                notif.setReferenceCode(pReq.getRequestCode());
+                notif.setType("PSR_REQUISITION_APPROVED");
+                notif.setTitle("PSR Requisition Approved: " + pReq.getSubRoute());
+                notif.setMessage("ASM approved your request and deployed PSR " + psr.getName() + " (" + psr.getPsrCode() + ") to route '" + pReq.getSubRoute() + "'. The route is now active!");
+                notif.setIsRead(false);
+                notif.setCreatedAt(LocalDateTime.now());
+                notificationRepository.save(notif);
+            }
+        } catch (Exception ignored) {}
+
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "message", "Request approved! PSR " + psr.getName() + " successfully allocated to route '" + pReq.getSubRoute() + "' under Sales Officer " + pReq.getSalesOfficerName() + ".",
+                "request", pReq,
+                "allocated_psr", psr
+        ));
+    }
+
+    /**
+     * ASM rejects the PSR allocation request
+     */
+    @PostMapping("/asm/psr-requests/{requestId}/reject")
+    @Transactional
+    public ResponseEntity<?> rejectPsrRequest(
+            @PathVariable Long requestId,
+            @RequestBody Map<String, Object> req) {
+        Optional<PsrAllocationRequest> reqOpt = psrAllocationRequestRepository.findById(requestId);
+        if (reqOpt.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Request not found: " + requestId));
+        }
+        PsrAllocationRequest pReq = reqOpt.get();
+
+        if (!"PENDING".equalsIgnoreCase(pReq.getStatus())) {
+            return ResponseEntity.badRequest().body(Map.of("error", "This request is already " + pReq.getStatus()));
+        }
+
+        String reason = req.containsKey("reason") && req.get("reason") != null
+                ? req.get("reason").toString().trim() : "Rejected by Area Sales Manager";
+
+        pReq.setStatus("REJECTED");
+        pReq.setAsmNotes(reason);
+        pReq.setUpdatedAt(LocalDateTime.now());
+        psrAllocationRequestRepository.save(pReq);
+
+        // Send AppNotification to Sales Officer
+        try {
+            SalesOfficer so = salesOfficerRepository.findById(pReq.getSalesOfficerId()).orElse(null);
+            if (so != null) {
+                AppNotification notif = new AppNotification();
+                notif.setRecipientRole("SALES_OFFICER");
+                notif.setRecipientUserId(so.getUserId() != null ? so.getUserId() : so.getId());
+                notif.setReferenceId(pReq.getId());
+                notif.setReferenceCode(pReq.getRequestCode());
+                notif.setType("PSR_REQUISITION_REJECTED");
+                notif.setTitle("PSR Requisition Rejected: " + pReq.getSubRoute());
+                notif.setMessage("ASM rejected your request for route '" + pReq.getSubRoute() + "'. Reason: " + reason);
+                notif.setIsRead(false);
+                notif.setCreatedAt(LocalDateTime.now());
+                notificationRepository.save(notif);
+            }
+        } catch (Exception ignored) {}
+
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "message", "Request " + pReq.getRequestCode() + " rejected.",
+                "request", pReq
+        ));
     }
 
     // =========================================================================

@@ -684,18 +684,83 @@
   color: #64748B !important;
 }
 
-/* Prevent white text from being invisible on light containers */
-.sales-officer-theme .bg-white .text-white,
-.so-theme .bg-white .text-white,
-.sales-officer-theme .bg-\[\#F4F6F8\] .text-white,
-.so-theme .bg-\[\#F4F6F8\] .text-white,
-.sales-officer-theme .bg-\[\#E6EBF1\] .text-white,
-.so-theme .bg-\[\#E6EBF1\] .text-white,
-.sales-officer-theme span.text-white:not(button *),
-.so-theme span.text-white:not(button *),
-.sales-officer-theme p.text-white:not(button *),
-.so-theme p.text-white:not(button *) {
+/* Prevent white text from being invisible on light containers (exclude buttons and badges with dark fills) */
+.sales-officer-theme .bg-white .text-white:not(button):not(button *):not([class*="bg-slate"]):not([class*="bg-blue"]):not([class*="bg-emerald"]):not([class*="bg-amber"]):not([class*="bg-rose"]):not([class*="bg-indigo"]),
+.so-theme .bg-white .text-white:not(button):not(button *):not([class*="bg-slate"]):not([class*="bg-blue"]):not([class*="bg-emerald"]):not([class*="bg-amber"]):not([class*="bg-rose"]):not([class*="bg-indigo"]),
+.sales-officer-theme .bg-\[\#F4F6F8\] .text-white:not(button):not(button *):not([class*="bg-slate"]):not([class*="bg-blue"]):not([class*="bg-emerald"]):not([class*="bg-amber"]):not([class*="bg-rose"]):not([class*="bg-indigo"]),
+.so-theme .bg-\[\#F4F6F8\] .text-white:not(button):not(button *):not([class*="bg-slate"]):not([class*="bg-blue"]):not([class*="bg-emerald"]):not([class*="bg-amber"]):not([class*="bg-rose"]):not([class*="bg-indigo"]),
+.sales-officer-theme .bg-\[\#E6EBF1\] .text-white:not(button):not(button *):not([class*="bg-slate"]):not([class*="bg-blue"]):not([class*="bg-emerald"]):not([class*="bg-amber"]):not([class*="bg-rose"]):not([class*="bg-indigo"]),
+.so-theme .bg-\[\#E6EBF1\] .text-white:not(button):not(button *):not([class*="bg-slate"]):not([class*="bg-blue"]):not([class*="bg-emerald"]):not([class*="bg-amber"]):not([class*="bg-rose"]):not([class*="bg-indigo"]),
+.sales-officer-theme span.text-white:not(button *):not([class*="bg-slate"]):not([class*="bg-blue"]):not([class*="bg-emerald"]):not([class*="bg-amber"]):not([class*="bg-rose"]):not([class*="bg-indigo"]),
+.so-theme span.text-white:not(button *):not([class*="bg-slate"]):not([class*="bg-blue"]):not([class*="bg-emerald"]):not([class*="bg-amber"]):not([class*="bg-rose"]):not([class*="bg-indigo"]),
+.sales-officer-theme p.text-white:not(button *):not([class*="bg-slate"]):not([class*="bg-blue"]):not([class*="bg-emerald"]):not([class*="bg-amber"]):not([class*="bg-rose"]):not([class*="bg-indigo"]),
+.so-theme p.text-white:not(button *):not([class*="bg-slate"]):not([class*="bg-blue"]):not([class*="bg-emerald"]):not([class*="bg-amber"]):not([class*="bg-rose"]):not([class*="bg-indigo"]) {
   color: #0F172A !important;
+}
+
+/* Ensure dark buttons and active tab buttons always have clean white text */
+.sales-officer-theme button.bg-slate-900,
+.so-theme button.bg-slate-900,
+.sales-officer-theme button[class*="bg-slate-900"],
+.so-theme button[class*="bg-slate-900"],
+.sales-officer-theme button[class*="bg-slate-800"],
+.so-theme button[class*="bg-slate-800"],
+.sales-officer-theme button[class*="bg-[#0F172A]"],
+.so-theme button[class*="bg-[#0F172A]"],
+.sales-officer-theme button[class*="bg-[#1E293B]"],
+.so-theme button[class*="bg-[#1E293B]"],
+.sales-officer-theme button.bg-emerald-700,
+.so-theme button.bg-emerald-700,
+.sales-officer-theme button.bg-amber-600,
+.so-theme button.bg-amber-600,
+.sales-officer-theme button.bg-blue-600,
+.so-theme button.bg-blue-600 {
+  color: #FFFFFF !important;
+}
+
+.sales-officer-theme button.bg-slate-900 *,
+.so-theme button.bg-slate-900 *,
+.sales-officer-theme button[class*="bg-slate-900"] *,
+.so-theme button[class*="bg-slate-900"] *,
+.sales-officer-theme button[class*="bg-slate-800"] *,
+.so-theme button[class*="bg-slate-800"] *,
+.sales-officer-theme button[class*="bg-[#0F172A]"] *,
+.so-theme button[class*="bg-[#0F172A]"] *,
+.sales-officer-theme button[class*="bg-[#1E293B]"] *,
+.so-theme button[class*="bg-[#1E293B]"] *,
+.sales-officer-theme button.bg-emerald-700 *,
+.so-theme button.bg-emerald-700 *,
+.sales-officer-theme button.bg-amber-600 *,
+.so-theme button.bg-amber-600 *,
+.sales-officer-theme button.bg-blue-600 *,
+.so-theme button.bg-blue-600 * {
+  color: #FFFFFF !important;
+  stroke: #FFFFFF !important;
+}
+
+/* Sidebar Navigation Items: High contrast dark text on light containers */
+.sales-officer-theme aside[aria-label="Sales Officer Primary Navigation"] nav button,
+.so-theme aside[aria-label="Sales Officer Primary Navigation"] nav button {
+  color: #334155 !important;
+}
+
+.sales-officer-theme aside[aria-label="Sales Officer Primary Navigation"] nav button:hover,
+.so-theme aside[aria-label="Sales Officer Primary Navigation"] nav button:hover {
+  color: #0F172A !important;
+  background-color: #F4F6F8 !important;
+}
+
+.sales-officer-theme aside[aria-label="Sales Officer Primary Navigation"] nav button.bg-\[\#E6EBF1\],
+.so-theme aside[aria-label="Sales Officer Primary Navigation"] nav button.bg-\[\#E6EBF1\],
+.sales-officer-theme aside[aria-label="Sales Officer Primary Navigation"] nav button[class*="bg-[#E6EBF1]"],
+.so-theme aside[aria-label="Sales Officer Primary Navigation"] nav button[class*="bg-[#E6EBF1]"] {
+  background-color: #E6EBF1 !important;
+  color: #0F172A !important;
+  font-weight: 700 !important;
+}
+
+.sales-officer-theme aside[aria-label="Sales Officer Primary Navigation"] nav button * {
+  color: inherit !important;
 }
 
 /* =====================================================================
@@ -842,7 +907,19 @@
 
 .sales-officer-theme aside[aria-label="Sales Officer Primary Navigation"] input,
 .so-theme aside[aria-label="Sales Officer Primary Navigation"] input {
+  background-color: transparent !important;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
   color: #0F172A !important;
+}
+
+.sales-officer-theme aside[aria-label="Sales Officer Primary Navigation"] input:focus,
+.so-theme aside[aria-label="Sales Officer Primary Navigation"] input:focus {
+  background-color: transparent !important;
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
 }
 
 .sales-officer-theme aside[aria-label="Sales Officer Primary Navigation"] input::placeholder,

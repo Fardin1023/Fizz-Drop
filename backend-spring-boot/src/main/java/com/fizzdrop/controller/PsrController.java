@@ -235,6 +235,12 @@ public class PsrController {
             String soName = "";
             if (req.containsKey("sales_officer_id") && req.get("sales_officer_id") != null && !req.get("sales_officer_id").toString().trim().isEmpty()) {
                 Long newSoId = Long.parseLong(req.get("sales_officer_id").toString().trim());
+                if (psr.getSalesOfficerId() != null && !psr.getSalesOfficerId().equals(newSoId)) {
+                    return ResponseEntity.badRequest().body(ApiResponse.fail(
+                            "Hierarchy Chain Lock: PSR " + psr.getName() + " (" + (psr.getPsrCode() != null ? psr.getPsrCode() : "PSR-" + psr.getId())
+                            + ") is already fixed under another Sales Officer and cannot be reassigned."
+                    ));
+                }
                 SalesOfficer so = salesOfficerRepository.findById(newSoId)
                         .orElseThrow(() -> new RuntimeException("Sales Officer with ID " + newSoId + " not found."));
                 psr.setSalesOfficerId(newSoId);

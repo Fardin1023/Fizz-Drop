@@ -33,6 +33,8 @@ public class RequisitionProcessingService {
     private final StockReturnItemRepository stockReturnItemRepository;
     private final SupplierTransactionRepository supplierTransactionRepository;
     private final DistrictProductPricingRepository districtProductPricingRepository;
+    private final FreeStockRepository freeStockRepository;
+    private final FreeStockTransactionRepository transactionRepository;
     private final org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
     private final IncrementalIdService incrementalIdService;
 
@@ -57,6 +59,8 @@ public class RequisitionProcessingService {
                                         StockReturnItemRepository stockReturnItemRepository,
                                         SupplierTransactionRepository supplierTransactionRepository,
                                         DistrictProductPricingRepository districtProductPricingRepository,
+                                        FreeStockRepository freeStockRepository,
+                                        FreeStockTransactionRepository transactionRepository,
                                         org.springframework.jdbc.core.JdbcTemplate jdbcTemplate,
                                         IncrementalIdService incrementalIdService) {
         this.districtRepository = districtRepository;
@@ -73,6 +77,8 @@ public class RequisitionProcessingService {
         this.stockReturnItemRepository = stockReturnItemRepository;
         this.supplierTransactionRepository = supplierTransactionRepository;
         this.districtProductPricingRepository = districtProductPricingRepository;
+        this.freeStockRepository = freeStockRepository;
+        this.transactionRepository = transactionRepository;
         this.jdbcTemplate = jdbcTemplate;
         this.incrementalIdService = incrementalIdService;
     }
@@ -915,12 +921,69 @@ public class RequisitionProcessingService {
         req.setUpdatedAt(LocalDateTime.now());
         StockRequisition saved = requisitionRepository.save(req);
 
-
         SupplierProfile sp = supplierProfileRepository.findById(req.getSupplierId()).orElse(null);
         enrichRequisition(saved, sp);
         saved.setItems(items);
         saved.setTotalRequestedCases(totalRequested);
         saved.setTotalApprovedCases(totalApproved);
+
+        // Free Stock Grant for Trade Offers (cut STRICTLY from free_stocks, never central commercial stock)
+        if (reviewDto.getFreeCases() != null && reviewDto.getFreeCases() > 0 && reviewDto.getFreeProductId() != null && !"REJECT".equals(action)) {
+            int freeQty = reviewDto.getFreeCases();
+            Long freeProdId = reviewDto.getFreeProductId();
+            Product freeProd = productRepository.findById(freeProdId).orElse(null);
+            String freeProdName = reviewDto.getFreeProductName() != null ? reviewDto.getFreeProductName() : 
+                    (freeProd != null ? freeProd.getBrand() + " " + freeProd.getFlavorVariant() + " (" + freeProd.getSizeVolume() + ")" : "Trade Offer Free Stock");
+
+            // Look up the FreeStock pool record specifically for this product
+            Optional<FreeStock> fsOpt = freeStockRepository.findByDistrictIdAndProductId(req.getDistrictId(), freeProdId);
+            FreeStock fs = fsOpt.orElseGet(() -> {
+                List<FreeStock> byProd = freeStockRepository.findByProductId(freeProdId);
+                return !byProd.isEmpty() ? byProd.get(0) : null;
+            });
+
+            if (fs != null) {
+                // Cut strictly from the free stock pool (NOT from central inventory)
+                int currentSupplied = fs.getSuppliedCases() != null ? fs.getSuppliedCases() : 0;
+                fs.setSuppliedCases(currentSupplied + freeQty);
+                fs.setUpdatedAt(LocalDateTime.now());
+                freeStockRepository.save(fs);
+
+                // Record FreeStockTransaction ledger entry
+                FreeStockTransaction fst = new FreeStockTransaction();
+                fst.setFreeStockId(fs.getId());
+                fst.setOfferId(fs.getOfferId());
+                fst.setOfferTitle(fs.getOfferTitle() != null ? fs.getOfferTitle() : "Trade Scheme Free Stock Allotment");
+                fst.setRequisitionCode(saved.getRequisitionCode());
+                fst.setDistrictId(req.getDistrictId());
+                fst.setDistrictName(saved.getDistrictName() != null ? saved.getDistrictName() : "Dhaka");
+                fst.setOutletId(0L);
+                fst.setOutletName("Supplier Depot Allocation (" + (sp != null ? sp.getBusinessName() : "Supplier") + ")");
+                fst.setSupplierId(req.getSupplierId());
+                fst.setSupplierName(sp != null ? sp.getBusinessName() : "Regional Beverage Depot");
+                fst.setProductId(freeProdId);
+                fst.setProductName(freeProdName);
+                fst.setCasesSupplied(freeQty);
+                java.math.BigDecimal unitVal = fs.getUnitValue() != null ? fs.getUnitValue() : (freeProd != null && freeProd.getOutletPrice() != null ? freeProd.getOutletPrice() : java.math.BigDecimal.valueOf(15.0));
+                fst.setUnitValue(unitVal);
+                fst.setTotalValue(unitVal.multiply(java.math.BigDecimal.valueOf(freeQty)));
+                fst.setStatus("SUPPLIER_TRADE_GRANT");
+                fst.setEchelonStage("SUPERADMIN_TO_SUPPLIER");
+                fst.setRemainingCases(fs.getRemainingCases());
+                fst.setTransactionDate(LocalDateTime.now());
+                transactionRepository.save(fst);
+            }
+
+            // Record on the Stock Requisition
+            saved.setFreeProductId(freeProdId);
+            saved.setFreeProductName(freeProdName);
+            saved.setFreeQuantity(freeQty);
+            requisitionRepository.save(saved);
+
+            // Grant free promotional stock to the supplier's district inventory so supplier can fulfill SO trade offers
+            allocateDistrictStock(req.getDistrictId(), freeProdId, freeQty);
+            // Notice: Central inventory (deductCentralStock) is NOT called here! Cut strictly from Free Stock pool.
+        }
 
         if (leftoverRefund.compareTo(java.math.BigDecimal.ZERO) > 0) {
             try {

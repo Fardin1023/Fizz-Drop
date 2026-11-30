@@ -16,6 +16,8 @@ public class DataInitializer {
     @Bean
     public CommandLineRunner initData(RoleRepository roleRepo, UserRepository userRepo, ProductRepository productRepo, JdbcTemplate jdbcTemplate, com.fizzdrop.service.IncrementalIdService incrementalIdService) {
         return args -> {
+            boolean isOracleDb = DatabaseConfig.activeDbEngine != null && DatabaseConfig.activeDbEngine.toLowerCase().contains("oracle");
+
             // Guarantee ASM code format is ASM-1001, ASM-1002..
             try {
                 jdbcTemplate.execute("UPDATE area_sales_managers SET code = 'ASM-' || TO_CHAR(1000 + id)");
@@ -59,43 +61,45 @@ public class DataInitializer {
                 jdbcTemplate.execute("ALTER TABLE outlet_requisitions MODIFY COLUMN outlet_id BIGINT NULL");
             } catch (Exception ignored) {}
 
-            try {
-                jdbcTemplate.execute(
-                    "CREATE TABLE IF NOT EXISTS sales_officer_distributions (" +
-                    "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
-                    "sales_officer_id BIGINT NOT NULL, " +
-                    "outlet_id BIGINT NOT NULL, " +
-                    "product_id BIGINT NOT NULL, " +
-                    "quantity INT NOT NULL, " +
-                    "cost_price DECIMAL(10,2) NOT NULL, " +
-                    "sale_price DECIMAL(10,2) NOT NULL, " +
-                    "total_cost DECIMAL(12,2) NOT NULL, " +
-                    "total_revenue DECIMAL(12,2) NOT NULL, " +
-                    "profit_earned DECIMAL(12,2) NOT NULL, " +
-                    "distribution_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
-                    "notes TEXT, " +
-                    "INDEX idx_so_dist (sales_officer_id, distribution_date)" +
-                    ")"
-                );
-            } catch (Exception ignored) {}
+            if (!isOracleDb) {
+                try {
+                    jdbcTemplate.execute(
+                        "CREATE TABLE IF NOT EXISTS sales_officer_distributions (" +
+                        "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
+                        "sales_officer_id BIGINT NOT NULL, " +
+                        "outlet_id BIGINT NOT NULL, " +
+                        "product_id BIGINT NOT NULL, " +
+                        "quantity INT NOT NULL, " +
+                        "cost_price DECIMAL(10,2) NOT NULL, " +
+                        "sale_price DECIMAL(10,2) NOT NULL, " +
+                        "total_cost DECIMAL(12,2) NOT NULL, " +
+                        "total_revenue DECIMAL(12,2) NOT NULL, " +
+                        "profit_earned DECIMAL(12,2) NOT NULL, " +
+                        "distribution_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+                        "notes TEXT, " +
+                        "INDEX idx_so_dist (sales_officer_id, distribution_date)" +
+                        ")"
+                    );
+                } catch (Exception ignored) {}
 
-            try {
-                jdbcTemplate.execute(
-                    "CREATE TABLE IF NOT EXISTS sales_officer_inventory (" +
-                    "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
-                    "sales_officer_id BIGINT NOT NULL, " +
-                    "product_id BIGINT NOT NULL, " +
-                    "current_stock INT NOT NULL DEFAULT 0, " +
-                    "total_purchased INT NOT NULL DEFAULT 0, " +
-                    "total_distributed INT NOT NULL DEFAULT 0, " +
-                    "last_purchased_at DATETIME NULL, " +
-                    "updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
-                    "UNIQUE KEY uk_so_product (sales_officer_id, product_id), " +
-                    "INDEX idx_so_inv_so (sales_officer_id), " +
-                    "INDEX idx_so_inv_prod (product_id)" +
-                    ")"
-                );
-            } catch (Exception ignored) {}
+                try {
+                    jdbcTemplate.execute(
+                        "CREATE TABLE IF NOT EXISTS sales_officer_inventory (" +
+                        "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
+                        "sales_officer_id BIGINT NOT NULL, " +
+                        "product_id BIGINT NOT NULL, " +
+                        "current_stock INT NOT NULL DEFAULT 0, " +
+                        "total_purchased INT NOT NULL DEFAULT 0, " +
+                        "total_distributed INT NOT NULL DEFAULT 0, " +
+                        "last_purchased_at DATETIME NULL, " +
+                        "updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+                        "UNIQUE KEY uk_so_product (sales_officer_id, product_id), " +
+                        "INDEX idx_so_inv_so (sales_officer_id), " +
+                        "INDEX idx_so_inv_prod (product_id)" +
+                        ")"
+                    );
+                } catch (Exception ignored) {}
+            }
 
             // Pre-Sales Officer (PSR) & Sub-Routes Tables
             try {
@@ -145,151 +149,153 @@ public class DataInitializer {
                 jdbcTemplate.execute("UPDATE outlet_requisitions SET supplier_id = 1 WHERE supplier_id IS NULL");
             } catch (Exception ignored) {}
 
-            try {
-                jdbcTemplate.execute(
-                    "CREATE TABLE IF NOT EXISTS pre_sales_officers (" +
-                    "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
-                    "psr_code VARCHAR(50) NOT NULL UNIQUE, " +
-                    "name VARCHAR(150) NOT NULL, " +
-                    "phone VARCHAR(50) NOT NULL, " +
-                    "email VARCHAR(100) NOT NULL UNIQUE, " +
-                    "password_hash VARCHAR(100) NOT NULL DEFAULT 'Psr123!', " +
-                    "sales_officer_id BIGINT NOT NULL, " +
-                    "sub_route VARCHAR(255) NOT NULL, " +
-                    "assigned_area VARCHAR(150) NOT NULL, " +
-                    "status VARCHAR(30) NOT NULL DEFAULT 'ACTIVE', " +
-                    "notes TEXT, " +
-                    "user_id BIGINT NULL, " +
-                    "created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
-                    "updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
-                    "INDEX idx_psr_so (sales_officer_id), " +
-                    "INDEX idx_psr_route (sub_route)" +
-                    ")"
-                );
-            } catch (Exception ignored) {}
+            if (!isOracleDb) {
+                try {
+                    jdbcTemplate.execute(
+                        "CREATE TABLE IF NOT EXISTS pre_sales_officers (" +
+                        "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
+                        "psr_code VARCHAR(50) NOT NULL UNIQUE, " +
+                        "name VARCHAR(150) NOT NULL, " +
+                        "phone VARCHAR(50) NOT NULL, " +
+                        "email VARCHAR(100) NOT NULL UNIQUE, " +
+                        "password_hash VARCHAR(100) NOT NULL DEFAULT 'Psr123!', " +
+                        "sales_officer_id BIGINT NOT NULL, " +
+                        "sub_route VARCHAR(255) NOT NULL, " +
+                        "assigned_area VARCHAR(150) NOT NULL, " +
+                        "status VARCHAR(30) NOT NULL DEFAULT 'ACTIVE', " +
+                        "notes TEXT, " +
+                        "user_id BIGINT NULL, " +
+                        "created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+                        "updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+                        "INDEX idx_psr_so (sales_officer_id), " +
+                        "INDEX idx_psr_route (sub_route)" +
+                        ")"
+                    );
+                } catch (Exception ignored) {}
 
-            try {
-                jdbcTemplate.execute(
-                    "CREATE TABLE IF NOT EXISTS psr_orders (" +
-                    "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
-                    "order_code VARCHAR(60) NOT NULL UNIQUE, " +
-                    "psr_id BIGINT NOT NULL, " +
-                    "psr_name VARCHAR(150), " +
-                    "sales_officer_id BIGINT NOT NULL, " +
-                    "outlet_id BIGINT NOT NULL, " +
-                    "outlet_name VARCHAR(150), " +
-                    "sub_route VARCHAR(255), " +
-                    "product_id BIGINT NOT NULL, " +
-                    "product_name VARCHAR(150), " +
-                    "quantity INT NOT NULL, " +
-                    "unit_price DECIMAL(10,2) NOT NULL, " +
-                    "total_amount DECIMAL(12,2) NOT NULL, " +
-                    "urgency VARCHAR(30) DEFAULT 'NORMAL', " +
-                    "status VARCHAR(50) NOT NULL DEFAULT 'SUBMITTED_TO_SO', " +
-                    "outlet_remarks TEXT, " +
-                    "psr_notes TEXT, " +
-                    "created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
-                    "updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
-                    "INDEX idx_psr_orders_so (sales_officer_id, status), " +
-                    "INDEX idx_psr_orders_psr (psr_id), " +
-                    "INDEX idx_psr_orders_outlet (outlet_id)" +
-                    ")"
-                );
-            } catch (Exception ignored) {}
+                try {
+                    jdbcTemplate.execute(
+                        "CREATE TABLE IF NOT EXISTS psr_orders (" +
+                        "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
+                        "order_code VARCHAR(60) NOT NULL UNIQUE, " +
+                        "psr_id BIGINT NOT NULL, " +
+                        "psr_name VARCHAR(150), " +
+                        "sales_officer_id BIGINT NOT NULL, " +
+                        "outlet_id BIGINT NOT NULL, " +
+                        "outlet_name VARCHAR(150), " +
+                        "sub_route VARCHAR(255), " +
+                        "product_id BIGINT NOT NULL, " +
+                        "product_name VARCHAR(150), " +
+                        "quantity INT NOT NULL, " +
+                        "unit_price DECIMAL(10,2) NOT NULL, " +
+                        "total_amount DECIMAL(12,2) NOT NULL, " +
+                        "urgency VARCHAR(30) DEFAULT 'NORMAL', " +
+                        "status VARCHAR(50) NOT NULL DEFAULT 'SUBMITTED_TO_SO', " +
+                        "outlet_remarks TEXT, " +
+                        "psr_notes TEXT, " +
+                        "created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+                        "updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+                        "INDEX idx_psr_orders_so (sales_officer_id, status), " +
+                        "INDEX idx_psr_orders_psr (psr_id), " +
+                        "INDEX idx_psr_orders_outlet (outlet_id)" +
+                        ")"
+                    );
+                } catch (Exception ignored) {}
 
-            try {
-                jdbcTemplate.execute(
-                    "CREATE TABLE IF NOT EXISTS psr_refund_requests (" +
-                    "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
-                    "refund_code VARCHAR(60) NOT NULL UNIQUE, " +
-                    "psr_id BIGINT NOT NULL, " +
-                    "psr_name VARCHAR(150), " +
-                    "sales_officer_id BIGINT NOT NULL, " +
-                    "outlet_id BIGINT NOT NULL, " +
-                    "outlet_name VARCHAR(150), " +
-                    "sub_route VARCHAR(255), " +
-                    "product_id BIGINT NOT NULL, " +
-                    "product_name VARCHAR(150), " +
-                    "quantity INT NOT NULL, " +
-                    "unit_price DECIMAL(10,2) NOT NULL, " +
-                    "refund_amount DECIMAL(12,2) NOT NULL, " +
-                    "reason VARCHAR(100) NOT NULL, " +
-                    "status VARCHAR(50) NOT NULL DEFAULT 'SUBMITTED_TO_SO', " +
-                    "outlet_remarks TEXT, " +
-                    "psr_notes TEXT, " +
-                    "so_remarks TEXT, " +
-                    "created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
-                    "updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
-                    "INDEX idx_psr_refunds_so (sales_officer_id, status), " +
-                    "INDEX idx_psr_refunds_psr (psr_id)" +
-                    ")"
-                );
-            } catch (Exception ignored) {}
+                try {
+                    jdbcTemplate.execute(
+                        "CREATE TABLE IF NOT EXISTS psr_refund_requests (" +
+                        "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
+                        "refund_code VARCHAR(60) NOT NULL UNIQUE, " +
+                        "psr_id BIGINT NOT NULL, " +
+                        "psr_name VARCHAR(150), " +
+                        "sales_officer_id BIGINT NOT NULL, " +
+                        "outlet_id BIGINT NOT NULL, " +
+                        "outlet_name VARCHAR(150), " +
+                        "sub_route VARCHAR(255), " +
+                        "product_id BIGINT NOT NULL, " +
+                        "product_name VARCHAR(150), " +
+                        "quantity INT NOT NULL, " +
+                        "unit_price DECIMAL(10,2) NOT NULL, " +
+                        "refund_amount DECIMAL(12,2) NOT NULL, " +
+                        "reason VARCHAR(100) NOT NULL, " +
+                        "status VARCHAR(50) NOT NULL DEFAULT 'SUBMITTED_TO_SO', " +
+                        "outlet_remarks TEXT, " +
+                        "psr_notes TEXT, " +
+                        "so_remarks TEXT, " +
+                        "created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+                        "updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+                        "INDEX idx_psr_refunds_so (sales_officer_id, status), " +
+                        "INDEX idx_psr_refunds_psr (psr_id)" +
+                        ")"
+                    );
+                } catch (Exception ignored) {}
 
-            try {
-                jdbcTemplate.execute(
-                    "CREATE TABLE IF NOT EXISTS psr_visit_logs (" +
-                    "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
-                    "psr_id BIGINT NOT NULL, " +
-                    "sales_officer_id BIGINT NOT NULL, " +
-                    "outlet_id BIGINT NOT NULL, " +
-                    "outlet_name VARCHAR(150), " +
-                    "visit_type VARCHAR(50) NOT NULL, " +
-                    "notes TEXT, " +
-                    "created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
-                    "INDEX idx_psr_visit_psr (psr_id), " +
-                    "INDEX idx_psr_visit_outlet (outlet_id)" +
-                    ")"
-                );
-            } catch (Exception ignored) {}
+                try {
+                    jdbcTemplate.execute(
+                        "CREATE TABLE IF NOT EXISTS psr_visit_logs (" +
+                        "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
+                        "psr_id BIGINT NOT NULL, " +
+                        "sales_officer_id BIGINT NOT NULL, " +
+                        "outlet_id BIGINT NOT NULL, " +
+                        "outlet_name VARCHAR(150), " +
+                        "visit_type VARCHAR(50) NOT NULL, " +
+                        "notes TEXT, " +
+                        "created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+                        "INDEX idx_psr_visit_psr (psr_id), " +
+                        "INDEX idx_psr_visit_outlet (outlet_id)" +
+                        ")"
+                    );
+                } catch (Exception ignored) {}
 
-            // Supplier Delivery Teams (Fleet Vehicles, Registration No. for Tracking, Members)
-            try {
-                jdbcTemplate.execute(
-                    "CREATE TABLE IF NOT EXISTS supplier_delivery_teams (" +
-                    "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
-                    "supplier_id BIGINT NOT NULL, " +
-                    "team_name VARCHAR(120) NOT NULL, " +
-                    "vehicle_registration_no VARCHAR(100) NOT NULL, " +
-                    "vehicle_type VARCHAR(60) NOT NULL DEFAULT 'Covered Van', " +
-                    "driver_name VARCHAR(100) NOT NULL, " +
-                    "driver_phone VARCHAR(50) NOT NULL, " +
-                    "team_members TEXT, " +
-                    "max_capacity_cases INT NOT NULL DEFAULT 250, " +
-                    "status VARCHAR(30) NOT NULL DEFAULT 'AVAILABLE', " +
-                    "created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
-                    "updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
-                    "INDEX idx_sdt_supplier (supplier_id), " +
-                    "INDEX idx_sdt_reg (vehicle_registration_no)" +
-                    ")"
-                );
-            } catch (Exception ignored) {}
+                // Supplier Delivery Teams (Fleet Vehicles, Registration No. for Tracking, Members)
+                try {
+                    jdbcTemplate.execute(
+                        "CREATE TABLE IF NOT EXISTS supplier_delivery_teams (" +
+                        "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
+                        "supplier_id BIGINT NOT NULL, " +
+                        "team_name VARCHAR(120) NOT NULL, " +
+                        "vehicle_registration_no VARCHAR(100) NOT NULL, " +
+                        "vehicle_type VARCHAR(60) NOT NULL DEFAULT 'Covered Van', " +
+                        "driver_name VARCHAR(100) NOT NULL, " +
+                        "driver_phone VARCHAR(50) NOT NULL, " +
+                        "team_members TEXT, " +
+                        "max_capacity_cases INT NOT NULL DEFAULT 250, " +
+                        "status VARCHAR(30) NOT NULL DEFAULT 'AVAILABLE', " +
+                        "created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+                        "updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+                        "INDEX idx_sdt_supplier (supplier_id), " +
+                        "INDEX idx_sdt_reg (vehicle_registration_no)" +
+                        ")"
+                    );
+                } catch (Exception ignored) {}
 
-            // Supplier Delivery Dispatches (Vehicle Trips to Outlets via Subroutes)
-            try {
-                jdbcTemplate.execute(
-                    "CREATE TABLE IF NOT EXISTS supplier_delivery_dispatches (" +
-                    "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
-                    "dispatch_code VARCHAR(100) NOT NULL UNIQUE, " +
-                    "supplier_id BIGINT NOT NULL, " +
-                    "delivery_team_id BIGINT NOT NULL, " +
-                    "sub_route VARCHAR(255) NOT NULL, " +
-                    "total_cases INT NOT NULL DEFAULT 0, " +
-                    "total_outlets INT NOT NULL DEFAULT 0, " +
-                    "status VARCHAR(50) NOT NULL DEFAULT 'DISPATCHED', " +
-                    "items_json LONGTEXT, " +
-                    "notes TEXT, " +
-                    "dispatched_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
-                    "delivered_at DATETIME NULL, " +
-                    "created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
-                    "updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
-                    "INDEX idx_sdd_supplier (supplier_id), " +
-                    "INDEX idx_sdd_team (delivery_team_id), " +
-                    "INDEX idx_sdd_subroute (sub_route), " +
-                    "INDEX idx_sdd_status (status)" +
-                    ")"
-                );
-            } catch (Exception ignored) {}
+                // Supplier Delivery Dispatches (Vehicle Trips to Outlets via Subroutes)
+                try {
+                    jdbcTemplate.execute(
+                        "CREATE TABLE IF NOT EXISTS supplier_delivery_dispatches (" +
+                        "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
+                        "dispatch_code VARCHAR(100) NOT NULL UNIQUE, " +
+                        "supplier_id BIGINT NOT NULL, " +
+                        "delivery_team_id BIGINT NOT NULL, " +
+                        "sub_route VARCHAR(255) NOT NULL, " +
+                        "total_cases INT NOT NULL DEFAULT 0, " +
+                        "total_outlets INT NOT NULL DEFAULT 0, " +
+                        "status VARCHAR(50) NOT NULL DEFAULT 'DISPATCHED', " +
+                        "items_json LONGTEXT, " +
+                        "notes TEXT, " +
+                        "dispatched_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+                        "delivered_at DATETIME NULL, " +
+                        "created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+                        "updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+                        "INDEX idx_sdd_supplier (supplier_id), " +
+                        "INDEX idx_sdd_team (delivery_team_id), " +
+                        "INDEX idx_sdd_subroute (sub_route), " +
+                        "INDEX idx_sdd_status (status)" +
+                        ")"
+                    );
+                } catch (Exception ignored) {}
+            }
 
             try {
                 jdbcTemplate.execute("ALTER TABLE supplier_delivery_dispatches ADD COLUMN boarded_at DATETIME NULL");
@@ -318,73 +324,75 @@ public class DataInitializer {
                 jdbcTemplate.execute("UPDATE districts SET division = 'Barishal' WHERE division = 'Barisal'");
             } catch (Exception ignored) {}
 
-            // Regional Sales Managers (RSM) Table - 6 Divisions
-            try {
-                jdbcTemplate.execute(
-                    "CREATE TABLE IF NOT EXISTS regional_sales_managers (" +
-                    "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
-                    "code VARCHAR(50) NOT NULL UNIQUE, " +
-                    "name VARCHAR(150) NOT NULL, " +
-                    "email VARCHAR(100) NOT NULL UNIQUE, " +
-                    "phone VARCHAR(50) NOT NULL, " +
-                    "division VARCHAR(100) NOT NULL UNIQUE, " +
-                    "target_sales DECIMAL(15,2) NOT NULL DEFAULT 15000000.00, " +
-                    "created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP" +
-                    ")"
-                );
-            } catch (Exception ignored) {}
+            if (!isOracleDb) {
+                // Regional Sales Managers (RSM) Table - 6 Divisions
+                try {
+                    jdbcTemplate.execute(
+                        "CREATE TABLE IF NOT EXISTS regional_sales_managers (" +
+                        "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
+                        "code VARCHAR(50) NOT NULL UNIQUE, " +
+                        "name VARCHAR(150) NOT NULL, " +
+                        "email VARCHAR(100) NOT NULL UNIQUE, " +
+                        "phone VARCHAR(50) NOT NULL, " +
+                        "division VARCHAR(100) NOT NULL UNIQUE, " +
+                        "target_sales DECIMAL(15,2) NOT NULL DEFAULT 15000000.00, " +
+                        "created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP" +
+                        ")"
+                    );
+                } catch (Exception ignored) {}
 
-            // Area Sales Managers (ASM) Table - 64 Districts under RSM
-            try {
-                jdbcTemplate.execute(
-                    "CREATE TABLE IF NOT EXISTS area_sales_managers (" +
-                    "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
-                    "code VARCHAR(50) NOT NULL UNIQUE, " +
-                    "name VARCHAR(150) NOT NULL, " +
-                    "email VARCHAR(100) NOT NULL UNIQUE, " +
-                    "phone VARCHAR(50) NOT NULL, " +
-                    "district_id BIGINT NOT NULL, " +
-                    "district_name VARCHAR(100) NOT NULL, " +
-                    "division VARCHAR(100) NOT NULL, " +
-                    "rsm_id BIGINT NOT NULL, " +
-                    "target_sales DECIMAL(15,2) NOT NULL DEFAULT 2500000.00, " +
-                    "created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
-                    "INDEX idx_asm_rsm (rsm_id), " +
-                    "INDEX idx_asm_district (district_id), " +
-                    "INDEX idx_asm_division (division)" +
-                    ")"
-                );
-            } catch (Exception ignored) {}
+                // Area Sales Managers (ASM) Table - 64 Districts under RSM
+                try {
+                    jdbcTemplate.execute(
+                        "CREATE TABLE IF NOT EXISTS area_sales_managers (" +
+                        "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
+                        "code VARCHAR(50) NOT NULL UNIQUE, " +
+                        "name VARCHAR(150) NOT NULL, " +
+                        "email VARCHAR(100) NOT NULL UNIQUE, " +
+                        "phone VARCHAR(50) NOT NULL, " +
+                        "district_id BIGINT NOT NULL, " +
+                        "district_name VARCHAR(100) NOT NULL, " +
+                        "division VARCHAR(100) NOT NULL, " +
+                        "rsm_id BIGINT NOT NULL, " +
+                        "target_sales DECIMAL(15,2) NOT NULL DEFAULT 2500000.00, " +
+                        "created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+                        "INDEX idx_asm_rsm (rsm_id), " +
+                        "INDEX idx_asm_district (district_id), " +
+                        "INDEX idx_asm_division (division)" +
+                        ")"
+                    );
+                } catch (Exception ignored) {}
 
-            // Sales Manager Reports Table (ASM to RSM reports & aggregated insights)
-            try {
-                jdbcTemplate.execute(
-                    "CREATE TABLE IF NOT EXISTS sales_manager_reports (" +
-                    "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
-                    "report_type VARCHAR(50) NOT NULL DEFAULT 'ASM_TO_RSM', " +
-                    "asm_id BIGINT NOT NULL, " +
-                    "rsm_id BIGINT NOT NULL, " +
-                    "district_id BIGINT NOT NULL, " +
-                    "district_name VARCHAR(100) NOT NULL, " +
-                    "division VARCHAR(100) NOT NULL, " +
-                    "reporting_period VARCHAR(50) NOT NULL, " +
-                    "total_sales_cases INT NOT NULL DEFAULT 0, " +
-                    "total_revenue DECIMAL(15,2) NOT NULL DEFAULT 0.00, " +
-                    "overall_profit DECIMAL(15,2) NOT NULL DEFAULT 0.00, " +
-                    "overall_loss DECIMAL(15,2) NOT NULL DEFAULT 0.00, " +
-                    "so_count INT NOT NULL DEFAULT 0, " +
-                    "active_orders_count INT NOT NULL DEFAULT 0, " +
-                    "product_demands_json TEXT, " +
-                    "so_activities_json TEXT, " +
-                    "notes TEXT, " +
-                    "status VARCHAR(50) NOT NULL DEFAULT 'SUBMITTED', " +
-                    "submitted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
-                    "INDEX idx_smr_asm (asm_id), " +
-                    "INDEX idx_smr_rsm (rsm_id), " +
-                    "INDEX idx_smr_period (reporting_period)" +
-                    ")"
-                );
-            } catch (Exception ignored) {}
+                // Sales Manager Reports Table (ASM to RSM reports & aggregated insights)
+                try {
+                    jdbcTemplate.execute(
+                        "CREATE TABLE IF NOT EXISTS sales_manager_reports (" +
+                        "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
+                        "report_type VARCHAR(50) NOT NULL DEFAULT 'ASM_TO_RSM', " +
+                        "asm_id BIGINT NOT NULL, " +
+                        "rsm_id BIGINT NOT NULL, " +
+                        "district_id BIGINT NOT NULL, " +
+                        "district_name VARCHAR(100) NOT NULL, " +
+                        "division VARCHAR(100) NOT NULL, " +
+                        "reporting_period VARCHAR(50) NOT NULL, " +
+                        "total_sales_cases INT NOT NULL DEFAULT 0, " +
+                        "total_revenue DECIMAL(15,2) NOT NULL DEFAULT 0.00, " +
+                        "overall_profit DECIMAL(15,2) NOT NULL DEFAULT 0.00, " +
+                        "overall_loss DECIMAL(15,2) NOT NULL DEFAULT 0.00, " +
+                        "so_count INT NOT NULL DEFAULT 0, " +
+                        "active_orders_count INT NOT NULL DEFAULT 0, " +
+                        "product_demands_json TEXT, " +
+                        "so_activities_json TEXT, " +
+                        "notes TEXT, " +
+                        "status VARCHAR(50) NOT NULL DEFAULT 'SUBMITTED', " +
+                        "submitted_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+                        "INDEX idx_smr_asm (asm_id), " +
+                        "INDEX idx_smr_rsm (rsm_id), " +
+                        "INDEX idx_smr_period (reporting_period)" +
+                        ")"
+                    );
+                } catch (Exception ignored) {}
+            }
 
             try {
                 jdbcTemplate.execute("ALTER TABLE sales_officers ADD COLUMN asm_id BIGINT NULL");

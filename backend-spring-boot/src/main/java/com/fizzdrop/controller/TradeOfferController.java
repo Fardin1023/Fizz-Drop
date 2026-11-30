@@ -1,5 +1,6 @@
 package com.fizzdrop.controller;
 
+import com.fizzdrop.config.DatabaseConfig;
 import com.fizzdrop.entity.*;
 import com.fizzdrop.repository.*;
 import jakarta.annotation.PostConstruct;
@@ -64,39 +65,41 @@ public class TradeOfferController {
     @PostConstruct
     public void initOffersTableAndSampleData() {
         try {
-            jdbcTemplate.execute(
-                "CREATE TABLE IF NOT EXISTS trade_offers (" +
-                "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
-                "title VARCHAR(200) NOT NULL, " +
-                "district_id BIGINT NOT NULL, " +
-                "district_name VARCHAR(100) NULL, " +
-                "division_name VARCHAR(100) NULL, " +
-                "buy_product_id BIGINT NOT NULL, " +
-                "buy_product_name VARCHAR(200) NULL, " +
-                "buy_quantity_cases INT NOT NULL DEFAULT 10, " +
-                "free_product_id BIGINT NOT NULL, " +
-                "free_product_name VARCHAR(200) NULL, " +
-                "free_quantity_cases INT NOT NULL DEFAULT 1, " +
-                "free_item_type VARCHAR(30) NOT NULL DEFAULT 'BEVERAGE', " +
-                "description TEXT NULL, " +
-                "status VARCHAR(30) NOT NULL DEFAULT 'ACTIVE', " +
-                "valid_from DATETIME NULL, " +
-                "valid_until DATETIME NULL, " +
-                "created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
-                "updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
-                "INDEX idx_trade_offers_district (district_id), " +
-                "INDEX idx_trade_offers_status (status)" +
-                ")"
-            );
+            boolean isOracle = com.fizzdrop.config.DatabaseConfig.activeDbEngine != null && com.fizzdrop.config.DatabaseConfig.activeDbEngine.toLowerCase().contains("oracle");
+            if (!isOracle) {
+                jdbcTemplate.execute(
+                    "CREATE TABLE IF NOT EXISTS trade_offers (" +
+                    "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
+                    "title VARCHAR(200) NOT NULL, " +
+                    "district_id BIGINT NOT NULL, " +
+                    "district_name VARCHAR(100) NULL, " +
+                    "division_name VARCHAR(100) NULL, " +
+                    "buy_product_id BIGINT NOT NULL, " +
+                    "buy_product_name VARCHAR(200) NULL, " +
+                    "buy_quantity_cases INT NOT NULL DEFAULT 10, " +
+                    "free_product_id BIGINT NOT NULL, " +
+                    "free_product_name VARCHAR(200) NULL, " +
+                    "free_quantity_cases INT NOT NULL DEFAULT 1, " +
+                    "free_item_type VARCHAR(30) NOT NULL DEFAULT 'BEVERAGE', " +
+                    "description TEXT NULL, " +
+                    "status VARCHAR(30) NOT NULL DEFAULT 'ACTIVE', " +
+                    "valid_from DATETIME NULL, " +
+                    "valid_until DATETIME NULL, " +
+                    "created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+                    "updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+                    "INDEX idx_trade_offers_district (district_id), " +
+                    "INDEX idx_trade_offers_status (status)" +
+                    ")"
+                );
 
-            // Ensure free_item_type exists if table was created previously
-            try {
-                jdbcTemplate.execute("ALTER TABLE trade_offers ADD COLUMN IF NOT EXISTS free_item_type VARCHAR(30) DEFAULT 'BEVERAGE'");
-            } catch (Exception ignored) {}
+                // Ensure free_item_type exists if table was created previously
+                try {
+                    jdbcTemplate.execute("ALTER TABLE trade_offers ADD COLUMN IF NOT EXISTS free_item_type VARCHAR(30) DEFAULT 'BEVERAGE'");
+                } catch (Exception ignored) {}
+            }
 
             // Table to track offers pitched/disclosed to specific outlets by PSR
             try {
-                boolean isOracle = com.fizzdrop.config.DatabaseConfig.activeDbEngine != null && com.fizzdrop.config.DatabaseConfig.activeDbEngine.toLowerCase().contains("oracle");
                 if (!isOracle) {
                     jdbcTemplate.execute(
                         "CREATE TABLE IF NOT EXISTS outlet_disclosed_offers (" +
@@ -1045,8 +1048,32 @@ public class TradeOfferController {
         if (!tradeOfferRepository.existsById(id)) {
             return ResponseEntity.notFound().build();
         }
+        try {
+            jdbcTemplate.update("DELETE FROM outlet_disclosed_offers WHERE trade_offer_id = ?", id);
+            jdbcTemplate.update("UPDATE free_stocks SET offer_id = NULL WHERE offer_id = ?", id);
+            jdbcTemplate.update("UPDATE free_stock_transactions SET offer_id = NULL WHERE offer_id = ?", id);
+            jdbcTemplate.update("UPDATE psr_orders SET trade_offer_id = NULL WHERE trade_offer_id = ?", id);
+            jdbcTemplate.update("UPDATE outlet_requisitions SET trade_offer_id = NULL WHERE trade_offer_id = ?", id);
+        } catch (Exception ignored) {}
         tradeOfferRepository.deleteById(id);
         return ResponseEntity.ok(Map.of("success", true, "message", "Trade offer deleted successfully"));
+    }
+
+    /**
+     * Delete all trade offers (for manual testing and clean slate)
+     */
+    @DeleteMapping
+    @Transactional
+    public ResponseEntity<?> deleteAllTradeOffers() {
+        try {
+            jdbcTemplate.execute("DELETE FROM outlet_disclosed_offers");
+            jdbcTemplate.execute("UPDATE free_stocks SET offer_id = NULL, offer_title = NULL WHERE offer_id IS NOT NULL");
+            jdbcTemplate.execute("UPDATE free_stock_transactions SET offer_id = NULL WHERE offer_id IS NOT NULL");
+            jdbcTemplate.execute("UPDATE psr_orders SET trade_offer_id = NULL WHERE trade_offer_id IS NOT NULL");
+            jdbcTemplate.execute("UPDATE outlet_requisitions SET trade_offer_id = NULL WHERE trade_offer_id IS NOT NULL");
+        } catch (Exception ignored) {}
+        tradeOfferRepository.deleteAll();
+        return ResponseEntity.ok(Map.of("success", true, "message", "All trade offers removed successfully"));
     }
 
     /**
@@ -1192,7 +1219,10 @@ public class TradeOfferController {
                 }
 
                 FreeStockTransaction fst = new FreeStockTransaction();
-                if (fs != null) fst.setFreeStockId(fs.getId());
+                if (fs != null) {
+                    fst.setFreeStockId(fs.getId());
+                    fst.setRemainingCases(fs.getRemainingCases());
+                }
                 fst.setOfferId(offer.getId());
                 fst.setOfferTitle(offer.getTitle());
                 fst.setRequisitionCode(packageReqCode);
@@ -1202,12 +1232,20 @@ public class TradeOfferController {
                 fst.setOutletName(outlet.getOutletName());
                 fst.setSupplierId(supplierId);
                 fst.setSupplierName(supplierName);
+                fst.setSalesOfficerId(soId);
+                SalesOfficer soObj = salesOfficerRepository.findById(soId).orElse(null);
+                fst.setSalesOfficerName(soObj != null ? soObj.getName() : "Territory Sales Officer");
+                fst.setPsrId(psrId);
+                fst.setPsrName(psrName);
+                fst.setSubRoute(subRoute);
+                fst.setEchelonStage("PSR_TO_OUTLET");
                 fst.setProductId(offer.getFreeProductId());
                 fst.setProductName(offer.getFreeProductName());
                 fst.setCasesSupplied(freeCases);
                 fst.setUnitValue(freeUnitVal);
                 fst.setTotalValue(freeUnitVal.multiply(BigDecimal.valueOf(freeCases)));
                 fst.setStatus("DISPATCHED");
+                fst.setTransactionDate(LocalDateTime.now());
                 transactionRepository.save(fst);
             } catch (Exception ex) {
                 System.err.println("[TradeOfferController] Error logging free stock transaction: " + ex.getMessage());

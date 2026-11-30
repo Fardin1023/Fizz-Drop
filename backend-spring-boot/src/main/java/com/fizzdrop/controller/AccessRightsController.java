@@ -94,6 +94,47 @@ public class AccessRightsController {
                     .filter(p -> p.getSalesOfficerId() != null)
                     .collect(Collectors.groupingBy(PreSalesOfficer::getSalesOfficerId));
 
+            // Load RSMs and ASMs for complete hierarchy
+            List<Map<String, Object>> rsmList = new ArrayList<>();
+            try {
+                rsmList = jdbcTemplate.query("SELECT id, code, name, division, phone, email FROM regional_sales_managers ORDER BY id", (rs, rowNum) -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("id", rs.getLong("id"));
+                    m.put("code", rs.getString("code"));
+                    m.put("name", rs.getString("name"));
+                    m.put("division", rs.getString("division"));
+                    m.put("phone", rs.getString("phone"));
+                    m.put("email", rs.getString("email"));
+                    return m;
+                });
+            } catch (Exception ignored) {}
+
+            List<Map<String, Object>> asmList = new ArrayList<>();
+            Map<Long, Map<String, Object>> asmMap = new HashMap<>();
+            try {
+                asmList = jdbcTemplate.query(
+                    "SELECT asm.id, asm.code, asm.name, asm.district_id, asm.district_name, asm.division, asm.rsm_id, " +
+                    "rsm.name as rsm_name, rsm.code as rsm_code " +
+                    "FROM area_sales_managers asm " +
+                    "LEFT JOIN regional_sales_managers rsm ON asm.rsm_id = rsm.id " +
+                    "ORDER BY asm.id", (rs, rowNum) -> {
+                        Map<String, Object> m = new LinkedHashMap<>();
+                        m.put("id", rs.getLong("id"));
+                        m.put("code", rs.getString("code"));
+                        m.put("name", rs.getString("name"));
+                        m.put("district_id", rs.getLong("district_id"));
+                        m.put("district_name", rs.getString("district_name"));
+                        m.put("division", rs.getString("division"));
+                        m.put("rsm_id", rs.getObject("rsm_id") != null ? rs.getLong("rsm_id") : null);
+                        m.put("rsm_name", rs.getString("rsm_name"));
+                        m.put("rsm_code", rs.getString("rsm_code"));
+                        return m;
+                    });
+                for (Map<String, Object> a : asmList) {
+                    asmMap.put((Long) a.get("id"), a);
+                }
+            } catch (Exception ignored) {}
+
             // Format Sales Officers with rich hierarchy
             List<Map<String, Object>> formattedSos = new ArrayList<>();
             for (SalesOfficer so : soList) {
@@ -110,6 +151,22 @@ public class AccessRightsController {
                 map.put("status", so.getStatus() != null ? so.getStatus() : "ACTIVE");
                 map.put("monthly_target", so.getMonthlyTarget());
                 map.put("user_id", so.getUserId());
+
+                // ASM & RSM allocation info
+                Long effectiveAsmId = so.getAsmId();
+                Map<String, Object> linkedAsm = effectiveAsmId != null ? asmMap.get(effectiveAsmId) : null;
+                if (linkedAsm == null && so.getDistrictId() != null) {
+                    linkedAsm = asmList.stream()
+                        .filter(a -> so.getDistrictId().equals(a.get("district_id")))
+                        .findFirst().orElse(null);
+                }
+                map.put("asm_id", linkedAsm != null ? linkedAsm.get("id") : null);
+                map.put("asm_name", linkedAsm != null ? linkedAsm.get("name") : null);
+                map.put("asm_code", linkedAsm != null ? linkedAsm.get("code") : null);
+                map.put("rsm_id", linkedAsm != null ? linkedAsm.get("rsm_id") : null);
+                map.put("rsm_name", linkedAsm != null ? linkedAsm.get("rsm_name") : null);
+                map.put("rsm_code", linkedAsm != null ? linkedAsm.get("rsm_code") : null);
+                map.put("division", linkedAsm != null ? linkedAsm.get("division") : null);
 
                 // Primary supplier info
                 SupplierProfile primSup = supplierMap.get(so.getSupplierId());
@@ -215,12 +272,31 @@ public class AccessRightsController {
                 pm.put("sales_officer_id", psr.getSalesOfficerId());
 
                 SalesOfficer parentSo = soMap.get(psr.getSalesOfficerId());
-                pm.put("sales_officer_name", parentSo != null ? parentSo.getName() : "Unassigned SO");
-                pm.put("sales_officer_code", parentSo != null ? parentSo.getOfficerCode() : "");
+                pm.put("sales_officer_name", parentSo != null ? parentSo.getName() : null);
+                pm.put("sales_officer_code", parentSo != null ? parentSo.getOfficerCode() : null);
+                pm.put("is_fixed_to_so", parentSo != null);
+
+                // ASM info from parent SO
+                Map<String, Object> parentAsm = (parentSo != null && parentSo.getAsmId() != null) ? asmMap.get(parentSo.getAsmId()) : null;
+                pm.put("asm_id", parentAsm != null ? parentAsm.get("id") : null);
+                pm.put("asm_code", parentAsm != null ? parentAsm.get("code") : null);
+                pm.put("asm_name", parentAsm != null ? parentAsm.get("name") : null);
 
                 SupplierProfile sup = (psr.getSupplierId() != null) ? supplierMap.get(psr.getSupplierId()) : (parentSo != null ? supplierMap.get(parentSo.getSupplierId()) : null);
                 pm.put("supplier_id", sup != null ? sup.getId() : null);
                 pm.put("supplier_name", sup != null ? sup.getBusinessName() : "Unassigned Supplier");
+                pm.put("supplier_code", sup != null ? (sup.getSupplierCode() != null ? sup.getSupplierCode() : "Supplier-" + (3000 + sup.getId())) : null);
+
+                // Hierarchy Chain label: ASM-1xxx -> SO-2xxx -> SUP-3xxx, PSR-4xxx
+                if (parentSo != null) {
+                    String asmStr = parentAsm != null && parentAsm.get("code") != null ? parentAsm.get("code").toString() : "ASM";
+                    String soStr = parentSo.getOfficerCode() != null ? parentSo.getOfficerCode() : ("SO-" + parentSo.getId());
+                    String supStr = sup != null && sup.getSupplierCode() != null ? sup.getSupplierCode() : (sup != null ? "SUP-" + sup.getId() : "Depot");
+                    String psrStr = psr.getPsrCode() != null ? psr.getPsrCode() : ("PSR-" + psr.getId());
+                    pm.put("chain_label", asmStr + " ➔ " + soStr + " ➔ " + supStr + ", " + psrStr);
+                } else {
+                    pm.put("chain_label", "Unassigned (Available)");
+                }
 
                 formattedPsrs.add(pm);
             }
@@ -275,25 +351,13 @@ public class AccessRightsController {
             stats.put("active_officers", soList.stream().filter(s -> "ACTIVE".equalsIgnoreCase(s.getStatus())).count());
             stats.put("active_psrs", psrList.stream().filter(p -> "ACTIVE".equalsIgnoreCase(p.getStatus())).count());
 
-            List<Map<String, Object>> asmList = new ArrayList<>();
-            try {
-                asmList = jdbcTemplate.query("SELECT id, code, name, district_name, division FROM area_sales_managers ORDER BY id", (rs, rowNum) -> {
-                    Map<String, Object> m = new LinkedHashMap<>();
-                    m.put("id", rs.getLong("id"));
-                    m.put("code", rs.getString("code"));
-                    m.put("name", rs.getString("name"));
-                    m.put("district_name", rs.getString("district_name"));
-                    m.put("division", rs.getString("division"));
-                    return m;
-                });
-            } catch (Exception ignored) {}
-
             Map<String, Object> response = new HashMap<>();
             response.put("sales_officers", formattedSos);
             response.put("suppliers", formattedSuppliers);
             response.put("psrs", formattedPsrs);
             response.put("users", formattedUsers);
             response.put("asms", asmList);
+            response.put("rsms", rsmList);
             response.put("roles", roleList);
             response.put("districts", districtList);
             response.put("stats", stats);
@@ -371,7 +435,20 @@ public class AccessRightsController {
             so.setSupplierName(primarySupplier.getBusinessName());
 
             String joinedSupplierIds = supplierIds.stream().map(String::valueOf).collect(Collectors.joining(","));
+            // ASM allocation: assign SO under selected ASM
+            Long assignedAsmId = null;
+            if (req.containsKey("asm_id") && req.get("asm_id") != null && !req.get("asm_id").toString().trim().isEmpty()) {
+                assignedAsmId = Long.parseLong(req.get("asm_id").toString().trim());
+                so.setAsmId(assignedAsmId);
+                try {
+                    jdbcTemplate.update("UPDATE sales_officers SET asm_id = ? WHERE id = ?", assignedAsmId, so.getId());
+                } catch (Exception ignored) {}
+            }
+
             so.setAllocatedSupplierIds(joinedSupplierIds);
+            if (assignedAsmId != null) {
+                so.setAsmId(assignedAsmId);
+            }
             so.setUpdatedAt(LocalDateTime.now());
             salesOfficerRepository.save(so);
 
@@ -490,6 +567,17 @@ public class AccessRightsController {
             SalesOfficer so = salesOfficerRepository.findById(soId)
                     .orElseThrow(() -> new RuntimeException("Sales Officer not found with ID: " + soId));
 
+            // HIERARCHY CHAIN LOCK: Once a PSR is assigned to an SO, they are fixed to that SO
+            if (psr.getSalesOfficerId() != null && !psr.getSalesOfficerId().equals(soId)) {
+                String existingSoName = psr.getSalesOfficerName() != null ? psr.getSalesOfficerName() : ("SO-" + psr.getSalesOfficerId());
+                String existingSoCode = psr.getSalesOfficerCode() != null ? (" (" + psr.getSalesOfficerCode() + ")") : "";
+                return ResponseEntity.badRequest().body(ApiResponse.fail(
+                        "Hierarchy Chain Lock: PSR " + psr.getName() + " (" + (psr.getPsrCode() != null ? psr.getPsrCode() : "PSR-" + psr.getId())
+                        + ") is already fixed under Sales Officer " + existingSoName + existingSoCode
+                        + " in the chain (ASM -> SO -> Supplier, PSR) and cannot be assigned to another Sales Officer."
+                ));
+            }
+
             psr.setSalesOfficerId(soId);
             psr.setSalesOfficerName(so.getName());
             psr.setSalesOfficerCode(so.getOfficerCode());
@@ -541,6 +629,24 @@ public class AccessRightsController {
             List<?> rawPsrIds = (List<?>) req.get("psr_ids");
             if (rawPsrIds == null || rawPsrIds.isEmpty()) {
                 return ResponseEntity.badRequest().body(ApiResponse.fail("No PSR IDs provided for batch assignment."));
+            }
+
+            // HIERARCHY CHAIN LOCK VALIDATION: Check that none of the requested PSRs are fixed to another SO
+            for (Object obj : rawPsrIds) {
+                Long psrId = Long.parseLong(obj.toString());
+                Optional<PreSalesOfficer> psrOpt = preSalesOfficerRepository.findById(psrId);
+                if (psrOpt.isPresent()) {
+                    PreSalesOfficer psr = psrOpt.get();
+                    if (psr.getSalesOfficerId() != null && !psr.getSalesOfficerId().equals(soId)) {
+                        String existingSoName = psr.getSalesOfficerName() != null ? psr.getSalesOfficerName() : ("SO-" + psr.getSalesOfficerId());
+                        String existingSoCode = psr.getSalesOfficerCode() != null ? (" (" + psr.getSalesOfficerCode() + ")") : "";
+                        return ResponseEntity.badRequest().body(ApiResponse.fail(
+                                "Hierarchy Chain Lock: PSR " + psr.getName() + " (" + (psr.getPsrCode() != null ? psr.getPsrCode() : "PSR-" + psr.getId())
+                                + ") is already fixed under Sales Officer " + existingSoName + existingSoCode
+                                + " and cannot be reassigned to another Sales Officer."
+                        ));
+                    }
+                }
             }
 
             int count = 0;
@@ -682,7 +788,20 @@ public class AccessRightsController {
             so.setSupplierId(finalPrimarySupId);
             so.setSupplierName(primarySupplier.getBusinessName());
             String joinedSupplierIds = supplierIds.stream().map(String::valueOf).collect(Collectors.joining(","));
+            // ASM allocation: assign SO under selected ASM
+            Long assignedAsmId = null;
+            if (req.containsKey("asm_id") && req.get("asm_id") != null && !req.get("asm_id").toString().trim().isEmpty()) {
+                assignedAsmId = Long.parseLong(req.get("asm_id").toString().trim());
+                so.setAsmId(assignedAsmId);
+                try {
+                    jdbcTemplate.update("UPDATE sales_officers SET asm_id = ? WHERE id = ?", assignedAsmId, so.getId());
+                } catch (Exception ignored) {}
+            }
+
             so.setAllocatedSupplierIds(joinedSupplierIds);
+            if (assignedAsmId != null) {
+                so.setAsmId(assignedAsmId);
+            }
             so.setUpdatedAt(LocalDateTime.now());
             salesOfficerRepository.save(so);
 
@@ -693,6 +812,38 @@ public class AccessRightsController {
                     try {
                         selectedPsrIds.add(Long.parseLong(idObj.toString().trim()));
                     } catch (Exception ignored) {}
+                }
+            }
+
+            // HIERARCHY CHAIN LOCK VALIDATION: Once a PSR is assigned to an SO, that PSR is fixed for that SO
+            // and cannot be assigned to another SO (under ASM -> SO -> Supplier, PSR).
+            for (Long psrId : selectedPsrIds) {
+                Optional<PreSalesOfficer> psrOpt = preSalesOfficerRepository.findById(psrId);
+                if (psrOpt.isPresent()) {
+                    PreSalesOfficer psr = psrOpt.get();
+                    if (psr.getSalesOfficerId() != null && !psr.getSalesOfficerId().equals(so.getId())) {
+                        String existingSoName = psr.getSalesOfficerName() != null ? psr.getSalesOfficerName() : ("SO-" + psr.getSalesOfficerId());
+                        String existingSoCode = psr.getSalesOfficerCode() != null ? (" (" + psr.getSalesOfficerCode() + ")") : "";
+                        return ResponseEntity.badRequest().body(ApiResponse.fail(
+                                "Hierarchy Chain Lock Conflict: PSR " + psr.getName() + " (" + (psr.getPsrCode() != null ? psr.getPsrCode() : "PSR-" + psr.getId())
+                                + ") is already fixed under Sales Officer " + existingSoName + existingSoCode
+                                + " in the hierarchy chain and cannot be assigned to another Sales Officer."
+                        ));
+                    }
+                }
+            }
+
+            // If any PSR previously assigned to THIS SO was unselected, release them so they become unassigned
+            List<PreSalesOfficer> currentPsrsForThisSo = preSalesOfficerRepository.findAll().stream()
+                    .filter(p -> so.getId().equals(p.getSalesOfficerId()))
+                    .collect(Collectors.toList());
+            for (PreSalesOfficer oldPsr : currentPsrsForThisSo) {
+                if (!selectedPsrIds.contains(oldPsr.getId())) {
+                    oldPsr.setSalesOfficerId(null);
+                    oldPsr.setSalesOfficerName(null);
+                    oldPsr.setSalesOfficerCode(null);
+                    oldPsr.setUpdatedAt(LocalDateTime.now());
+                    preSalesOfficerRepository.save(oldPsr);
                 }
             }
 

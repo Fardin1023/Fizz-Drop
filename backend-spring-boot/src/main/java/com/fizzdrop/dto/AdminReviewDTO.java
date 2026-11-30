@@ -13,6 +13,18 @@ public class AdminReviewDTO {
     @JsonAlias({"admin_remarks", "adminRemarks", "remarks"})
     private String adminRemarks;
 
+    @JsonProperty("free_product_id")
+    @JsonAlias({"free_product_id", "freeProductId"})
+    private Long freeProductId;
+
+    @JsonProperty("free_product_name")
+    @JsonAlias({"free_product_name", "freeProductName"})
+    private String freeProductName;
+
+    @JsonProperty("free_cases")
+    @JsonAlias({"free_cases", "freeCases", "free_quantity", "freeQuantity"})
+    private Integer freeCases;
+
     @JsonProperty("items")
     private List<ItemApproval> items;
 
@@ -37,6 +49,15 @@ public class AdminReviewDTO {
 
     public String getAdminRemarks() { return adminRemarks; }
     public void setAdminRemarks(String adminRemarks) { this.adminRemarks = adminRemarks; }
+
+    public Long getFreeProductId() { return freeProductId; }
+    public void setFreeProductId(Long freeProductId) { this.freeProductId = freeProductId; }
+
+    public String getFreeProductName() { return freeProductName; }
+    public void setFreeProductName(String freeProductName) { this.freeProductName = freeProductName; }
+
+    public Integer getFreeCases() { return freeCases; }
+    public void setFreeCases(Integer freeCases) { this.freeCases = freeCases; }
 
     public List<ItemApproval> getItems() { return items; }
     public void setItems(List<ItemApproval> items) { this.items = items; }

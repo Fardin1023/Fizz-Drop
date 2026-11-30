@@ -19,10 +19,19 @@ import {
   Truck,
   Sparkles,
   ChevronRight,
+  ChevronDown,
   Clock,
   Trash2,
   Edit2,
+  GitFork,
+  User,
+  ShieldCheck,
+  ArrowDownRight,
+  Award,
+  UserCheck,
+  Users,
 } from 'lucide-react';
+import { TradeOfferFreeProductsSection } from './TradeOfferFreeProductsSection';
 
 interface FreeStockAllocation {
   id: number;
@@ -59,6 +68,13 @@ interface FreeStockTransaction {
   outlet_name: string;
   supplier_id?: number;
   supplier_name?: string;
+  sales_officer_id?: number;
+  sales_officer_name?: string;
+  psr_id?: number;
+  psr_name?: string;
+  sub_route?: string;
+  remaining_cases?: number;
+  echelon_stage?: string;
   product_id: number;
   product_name: string;
   cases_supplied: number;
@@ -66,6 +82,80 @@ interface FreeStockTransaction {
   total_value: number;
   status: string;
   transaction_date: string;
+}
+
+interface ProductRemainingSummary {
+  product_id: number;
+  product_name: string;
+  sku: string;
+  category: string;
+  unit_value: number;
+  offered_cases: number;
+  supplied_cases: number;
+  remaining_cases: number;
+  remaining_value: number;
+}
+
+interface OutletHierarchyNode {
+  outlet_id: number;
+  outlet_name: string;
+  location_address?: string;
+  address?: string;
+  area?: string;
+  city?: string;
+  sub_route?: string;
+  phone?: string;
+  free_cases_received: number;
+  transactions?: any[];
+}
+
+interface PsrHierarchyNode {
+  psr_id: number;
+  psr_name: string;
+  psr_code: string;
+  phone: string;
+  sub_route: string;
+  assigned_area: string;
+  total_free_cases_handled: number;
+  outlets: OutletHierarchyNode[];
+}
+
+interface SalesOfficerHierarchyNode {
+  sales_officer_id: number;
+  sales_officer_name: string;
+  officer_code: string;
+  phone: string;
+  assigned_area: string;
+  city: string;
+  total_free_cases_allocated: number;
+  total_free_cases_distributed: number;
+  remaining_so_free_cases: number;
+  psrs: PsrHierarchyNode[];
+}
+
+interface SupplierHierarchyNode {
+  supplier_id: number;
+  supplier_name: string;
+  supplier_code: string;
+  depot_address: string;
+  division_name: string;
+  primary_district_id: number;
+  total_free_cases_allocated: number;
+  total_free_cases_supplied: number;
+  remaining_depot_free_cases: number;
+  sales_officers: SalesOfficerHierarchyNode[];
+}
+
+interface MultiEchelonTraceResponse {
+  total_free_stocks_allocated: number;
+  total_free_stocks_supplied: number;
+  total_remaining_free_stocks: number;
+  total_offered_value: number;
+  total_supplied_value: number;
+  total_remaining_value: number;
+  product_remaining_summary: ProductRemainingSummary[];
+  echelon_hierarchy: SupplierHierarchyNode[];
+  transactions: FreeStockTransaction[];
 }
 
 interface FreeStockMetrics {
@@ -118,8 +208,15 @@ export const SuperadminFreeStockManagement: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
-  // Active Sub-tab: 'allocations' vs 'transactions'
-  const [activeSubTab, setActiveSubTab] = useState<'allocations' | 'transactions'>('allocations');
+  // Active Sub-tab: 'trade-offer-products' vs 'multi-echelon-trace' vs 'allocations' vs 'transactions'
+  const [activeSubTab, setActiveSubTab] = useState<'trade-offer-products' | 'multi-echelon-trace' | 'allocations' | 'transactions'>('trade-offer-products');
+
+  // Multi-Echelon Trace & Hierarchy State
+  const [traceData, setTraceData] = useState<MultiEchelonTraceResponse | null>(null);
+  const [traceLoading, setTraceLoading] = useState(false);
+  const [expandedSuppliers, setExpandedSuppliers] = useState<Record<number, boolean>>({});
+  const [expandedSos, setExpandedSos] = useState<Record<number, boolean>>({});
+  const [expandedPsrs, setExpandedPsrs] = useState<Record<number, boolean>>({});
 
   // Filters
   const [selectedDistrict, setSelectedDistrict] = useState<string>('ALL');
@@ -137,8 +234,21 @@ export const SuperadminFreeStockManagement: React.FC = () => {
   const [formTitle, setFormTitle] = useState('');
   const [formNotes, setFormNotes] = useState('');
 
+  const toggleSupplier = (supId: number) => {
+    setExpandedSuppliers((prev) => ({ ...prev, [supId]: !prev[supId] }));
+  };
+
+  const toggleSo = (soId: number) => {
+    setExpandedSos((prev) => ({ ...prev, [soId]: !prev[soId] }));
+  };
+
+  const togglePsr = (psrId: number) => {
+    setExpandedPsrs((prev) => ({ ...prev, [psrId]: !prev[psrId] }));
+  };
+
   const fetchFreeStockData = async () => {
     setLoading(true);
+    setTraceLoading(true);
     setError(null);
     try {
       // 1. Fetch metrics
@@ -160,6 +270,29 @@ export const SuperadminFreeStockManagement: React.FC = () => {
       if (txRes.ok) {
         const txData = await txRes.json();
         setTransactions(txData);
+      }
+
+      // 3b. Fetch Multi-Echelon Trace & Hierarchy Data
+      const traceRes = await fetch('http://localhost:8080/api/v1/free-stocks/multi-echelon-trace');
+      if (traceRes.ok) {
+        const traceJson: MultiEchelonTraceResponse = await traceRes.json();
+        setTraceData(traceJson);
+        // Automatically expand the suppliers and SOs initially
+        const initSup: Record<number, boolean> = {};
+        const initSo: Record<number, boolean> = {};
+        const initPsr: Record<number, boolean> = {};
+        traceJson.echelon_hierarchy?.forEach((s, idx) => {
+          if (idx === 0) initSup[s.supplier_id] = true;
+          s.sales_officers?.forEach((so) => {
+            initSo[so.sales_officer_id] = true;
+            so.psrs?.forEach((p) => {
+              initPsr[p.psr_id] = true;
+            });
+          });
+        });
+        setExpandedSuppliers(initSup);
+        setExpandedSos(initSo);
+        setExpandedPsrs(initPsr);
       }
 
       // 4. Fetch districts
@@ -190,6 +323,7 @@ export const SuperadminFreeStockManagement: React.FC = () => {
       setError('Failed to load free stocks data.');
     } finally {
       setLoading(false);
+      setTraceLoading(false);
     }
   };
 
@@ -528,6 +662,30 @@ export const SuperadminFreeStockManagement: React.FC = () => {
         <div className="flex items-center justify-between border-b border-gray-100 pb-3 flex-wrap gap-2">
           <div className="flex items-center gap-2">
             <button
+              onClick={() => setActiveSubTab('trade-offer-products')}
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                activeSubTab === 'trade-offer-products'
+                  ? 'bg-[#324438] text-[#EBFFD8] shadow-sm'
+                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+              }`}
+            >
+              <Gift className="w-4 h-4" />
+              <span>🎁 Products on Trade Offers</span>
+            </button>
+
+            <button
+              onClick={() => setActiveSubTab('multi-echelon-trace')}
+              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                activeSubTab === 'multi-echelon-trace'
+                  ? 'bg-[#324438] text-[#EBFFD8] shadow-sm'
+                  : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
+              }`}
+            >
+              <GitFork className="w-4 h-4" />
+              <span>🔗 Multi-Echelon Chain & Traceability</span>
+            </button>
+
+            <button
               onClick={() => setActiveSubTab('allocations')}
               className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
                 activeSubTab === 'allocations'
@@ -536,7 +694,7 @@ export const SuperadminFreeStockManagement: React.FC = () => {
               }`}
             >
               <Boxes className="w-4 h-4" />
-              <span>Free Stock Allocations Pool ({allocations.length})</span>
+              <span>Allocations Pool ({allocations.length})</span>
             </button>
 
             <button
@@ -553,7 +711,11 @@ export const SuperadminFreeStockManagement: React.FC = () => {
           </div>
 
           <div className="text-xs text-gray-500 font-semibold">
-            {activeSubTab === 'allocations'
+            {activeSubTab === 'trade-offer-products'
+              ? 'All Products Offered Free under Trade Schemes'
+              : activeSubTab === 'multi-echelon-trace'
+              ? 'Multi-Echelon Trace: Supplier ➔ SO ➔ PSR ➔ Outlets & Remaining Balances'
+              : activeSubTab === 'allocations'
               ? `Showing ${filteredAllocations.length} of ${allocations.length} allocations`
               : `Showing ${filteredTransactions.length} of ${transactions.length} dispatches`}
           </div>
@@ -624,6 +786,478 @@ export const SuperadminFreeStockManagement: React.FC = () => {
           )}
         </div>
       </div>
+
+      {/* CONTENT AREA: SUB-TAB 0: PRODUCTS OFFERED FREE ON TRADE OFFERS */}
+      {activeSubTab === 'trade-offer-products' && (
+        <TradeOfferFreeProductsSection />
+      )}
+
+      {/* CONTENT AREA: SUB-TAB: MULTI-ECHELON DISTRIBUTION CHAIN & TRACEABILITY */}
+      {activeSubTab === 'multi-echelon-trace' && (
+        <div className="space-y-6">
+          {/* 1. CENTRAL REMAINING STOCKS BANNER & SKU-LEVEL MONITOR */}
+          <div className="p-5 rounded-2xl bg-[#F6F1E8] border border-[#D9CBB8] shadow-sm space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E5DECF] pb-3">
+              <div>
+                <div className="flex items-center gap-2">
+                  <span className="p-1.5 rounded-lg bg-[#324438] text-[#EBFFD8]">
+                    <Boxes className="w-4 h-4" />
+                  </span>
+                  <h3 className="text-sm font-black uppercase text-[#101B14] tracking-wider">
+                    Central Free Stock Reserves & Remaining Balances
+                  </h3>
+                </div>
+                <p className="text-xs text-[#7A6E5D] mt-0.5">
+                  Superadmin central reserve strictly earmarked for Trade Offers — segregated from commercial sale inventory.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <div className="text-right">
+                  <span className="text-[10px] font-bold uppercase text-[#7A6E5D] block">Total Free Stock Pool</span>
+                  <span className="text-lg font-black text-[#101B14] font-mono">
+                    {traceData?.total_remaining_free_stocks ?? metrics?.total_remaining_cases ?? 0}
+                    <span className="text-xs font-normal text-gray-500"> / {traceData?.total_free_stocks_allocated ?? metrics?.total_offered_cases ?? 0} Cases Remaining</span>
+                  </span>
+                </div>
+                <div className="h-8 w-px bg-[#D9CBB8]" />
+                <div className="text-right">
+                  <span className="text-[10px] font-bold uppercase text-[#7A6E5D] block">Remaining Valuation</span>
+                  <span className="text-lg font-black text-rose-800 font-mono">
+                    ৳{Number(traceData?.total_remaining_value ?? metrics?.total_remaining_value ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Product Breakdown Cards with Remaining Stock Badges */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              {(traceData?.product_remaining_summary || []).map((prod) => {
+                const remPct = prod.offered_cases > 0
+                  ? Math.min(100, Math.round((prod.remaining_cases / prod.offered_cases) * 100))
+                  : 0;
+                return (
+                  <div
+                    key={prod.product_id}
+                    className="p-3.5 rounded-xl bg-white border border-[#E5DECF] shadow-2xs space-y-2 hover:border-[#324438] transition-all"
+                  >
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800 border border-emerald-100 font-mono">
+                          {prod.sku}
+                        </span>
+                        <h4 className="text-xs font-bold text-[#101B14] mt-1 line-clamp-1">{prod.product_name}</h4>
+                      </div>
+                      <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-200">
+                        {remPct}% Left
+                      </span>
+                    </div>
+
+                    <div className="flex items-baseline justify-between text-xs">
+                      <div>
+                        <span className="text-[10px] text-[#7A6E5D] block font-medium">Remaining Free:</span>
+                        <span className="text-base font-black text-[#101B14] font-mono">
+                          {prod.remaining_cases} <span className="text-[10px] text-gray-500 font-bold">cases</span>
+                        </span>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-[10px] text-[#7A6E5D] block font-medium">Supplied / Total:</span>
+                        <span className="text-xs font-bold text-gray-700 font-mono">
+                          {prod.supplied_cases} / {prod.offered_cases} cs
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Visual Remaining Bar */}
+                    <div className="w-full bg-gray-100 h-1.5 rounded-full overflow-hidden">
+                      <div
+                        className="bg-emerald-600 h-full rounded-full"
+                        style={{ width: `${remPct}%` }}
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-between text-[10px] text-[#7A6E5D] pt-0.5 border-t border-gray-100 font-mono">
+                      <span>Rate: ৳{Number(prod.unit_value).toFixed(2)}</span>
+                      <span className="font-bold text-emerald-800">Val: ৳{Number(prod.remaining_value).toFixed(2)}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* 2. CASCADING MULTI-ECHELON TREE VIEW */}
+          <div className="p-5 rounded-2xl bg-white border border-[#E5DECF] shadow-xs space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 pb-3">
+              <div>
+                <h3 className="text-sm font-black uppercase text-[#101B14] flex items-center gap-2">
+                  <GitFork className="w-4 h-4 text-[#324438]" />
+                  Multi-Echelon Distribution Chain (Supplier ➔ SO ➔ PSR ➔ Outlets)
+                </h3>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Full lineage trace of trade offer free bonus stocks through the supply chain tiers.
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2 text-xs font-bold text-[#7A6E5D]">
+                <span className="flex items-center gap-1 bg-gray-100 px-2 py-1 rounded-md">
+                  <Truck className="w-3.5 h-3.5 text-blue-700" /> 1. Supplier
+                </span>
+                <span>➔</span>
+                <span className="flex items-center gap-1 bg-gray-100 px-2 py-1 rounded-md">
+                  <User className="w-3.5 h-3.5 text-purple-700" /> 2. Sales Officer (SO)
+                </span>
+                <span>➔</span>
+                <span className="flex items-center gap-1 bg-gray-100 px-2 py-1 rounded-md">
+                  <Layers className="w-3.5 h-3.5 text-amber-700" /> 3. PSR
+                </span>
+                <span>➔</span>
+                <span className="flex items-center gap-1 bg-gray-100 px-2 py-1 rounded-md">
+                  <Store className="w-3.5 h-3.5 text-emerald-700" /> 4. Outlet
+                </span>
+              </div>
+            </div>
+
+            {/* Tree Nodes List */}
+            {traceLoading ? (
+              <div className="text-center py-16">
+                <RefreshCw className="w-8 h-8 text-[#324438] animate-spin mx-auto mb-2" />
+                <p className="text-xs font-bold text-[#7A6E5D]">Building multi-echelon trace tree...</p>
+              </div>
+            ) : (!traceData?.echelon_hierarchy || traceData.echelon_hierarchy.length === 0) ? (
+              <div className="text-center py-12 border border-dashed border-[#D9CBB8] rounded-xl">
+                <Truck className="w-8 h-8 text-gray-300 mx-auto mb-2" />
+                <p className="text-xs font-bold text-gray-600">No active supplier dispatches recorded yet.</p>
+              </div>
+            ) : (
+              <div className="space-y-4">
+                {traceData.echelon_hierarchy.map((sup) => {
+                  const isSupExpanded = expandedSuppliers[sup.supplier_id] ?? true;
+                  return (
+                    <div
+                      key={sup.supplier_id}
+                      className="rounded-xl border border-[#D9CBB8] bg-[#FAF8F2] overflow-hidden transition-all shadow-2xs"
+                    >
+                      {/* LEVEL 1: SUPPLIER DEPOT HEADER */}
+                      <div
+                        onClick={() => toggleSupplier(sup.supplier_id)}
+                        className="p-4 bg-white flex flex-wrap items-center justify-between gap-3 cursor-pointer hover:bg-gray-50/80 transition-colors border-b border-[#E5DECF]"
+                      >
+                        <div className="flex items-center gap-3">
+                          <button className="p-1 rounded-md bg-gray-100 text-gray-600">
+                            {isSupExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+                          </button>
+                          <div className="p-2 rounded-xl bg-blue-50 text-blue-800 border border-blue-100">
+                            <Truck className="w-5 h-5" />
+                          </div>
+                          <div>
+                            <div className="flex items-center gap-2">
+                              <span className="text-[10px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-blue-100 text-blue-900 font-mono">
+                                LEVEL 1: SUPPLIER
+                              </span>
+                              <h4 className="text-sm font-black text-[#101B14]">{sup.supplier_name}</h4>
+                              <span className="text-[10px] font-bold text-gray-500 font-mono">({sup.supplier_code})</span>
+                            </div>
+                            <p className="text-xs text-gray-500 mt-0.5 flex items-center gap-2">
+                              <MapPin className="w-3.5 h-3.5 text-gray-400" />
+                              <span>{sup.depot_address || 'Regional Logistics Depot'} • Division: {sup.division_name}</span>
+                            </p>
+                          </div>
+                        </div>
+
+                        {/* Supplier Free Stock Metrics Badges */}
+                        <div className="flex items-center gap-3 text-xs">
+                          <div className="px-3 py-1.5 rounded-lg bg-blue-50 border border-blue-200 text-blue-900 text-center font-mono">
+                            <span className="text-[9px] uppercase font-bold block text-blue-700">Depot Allocated</span>
+                            <strong>{sup.total_free_cases_allocated} Cases</strong>
+                          </div>
+
+                          <div className="px-3 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-center font-mono">
+                            <span className="text-[9px] uppercase font-bold block text-emerald-700">Supplied to SO/Outlets</span>
+                            <strong>{sup.total_free_cases_supplied} Cases</strong>
+                          </div>
+
+                          <div className="px-3 py-1.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-center font-mono">
+                            <span className="text-[9px] uppercase font-bold block text-amber-700">Depot Buffer Remaining</span>
+                            <strong>{sup.remaining_depot_free_cases} Cases</strong>
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* LEVEL 2: SALES OFFICERS (SOs) */}
+                      {isSupExpanded && (
+                        <div className="p-4 space-y-3">
+                          {(!sup.sales_officers || sup.sales_officers.length === 0) ? (
+                            <p className="text-xs text-gray-400 italic pl-8">No Sales Officers registered under this supplier.</p>
+                          ) : (
+                            sup.sales_officers.map((so) => {
+                              const isSoExpanded = expandedSos[so.sales_officer_id] ?? true;
+                              return (
+                                <div
+                                  key={so.sales_officer_id}
+                                  className="ml-4 md:ml-8 rounded-xl border border-purple-200 bg-white overflow-hidden shadow-2xs"
+                                >
+                                  {/* SO HEADER */}
+                                  <div
+                                    onClick={() => toggleSo(so.sales_officer_id)}
+                                    className="p-3 bg-purple-50/40 flex flex-wrap items-center justify-between gap-3 cursor-pointer hover:bg-purple-50/70 transition-colors border-b border-purple-100"
+                                  >
+                                    <div className="flex items-center gap-2.5">
+                                      <button className="p-1 rounded-md bg-white text-gray-600 border border-gray-200">
+                                        {isSoExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                                      </button>
+                                      <div className="p-1.5 rounded-lg bg-purple-100 text-purple-800">
+                                        <User className="w-4 h-4" />
+                                      </div>
+                                      <div>
+                                        <div className="flex items-center gap-2">
+                                          <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.5 rounded bg-purple-200 text-purple-900 font-mono">
+                                            LEVEL 2: SO
+                                          </span>
+                                          <h5 className="text-xs font-black text-gray-900">{so.sales_officer_name}</h5>
+                                          <span className="text-[10px] font-mono text-gray-500">({so.officer_code})</span>
+                                        </div>
+                                        <p className="text-[11px] text-gray-500">
+                                          Assigned Area: <strong className="text-gray-700">{so.assigned_area}</strong> • Phone: {so.phone}
+                                        </p>
+                                      </div>
+                                    </div>
+
+                                    <div className="flex items-center gap-2 text-xs font-mono">
+                                      <span className="px-2 py-1 rounded bg-purple-100 text-purple-900 font-semibold text-[11px]">
+                                        SO Buffer: {so.total_free_cases_allocated} cs
+                                      </span>
+                                      <span className="px-2 py-1 rounded bg-emerald-100 text-emerald-900 font-semibold text-[11px]">
+                                        Distributed: {so.total_free_cases_distributed} cs
+                                      </span>
+                                      <span className="px-2 py-1 rounded bg-amber-100 text-amber-900 font-bold text-[11px]">
+                                        Buffer Remaining: {so.remaining_so_free_cases} cs
+                                      </span>
+                                    </div>
+                                  </div>
+
+                                  {/* LEVEL 3: PRE-SALES OFFICERS (PSRs) */}
+                                  {isSoExpanded && (
+                                    <div className="p-3 space-y-2.5 bg-gray-50/50">
+                                      {(!so.psrs || so.psrs.length === 0) ? (
+                                        <p className="text-xs text-gray-400 italic pl-6">No Pre-Sales Officers under this SO.</p>
+                                      ) : (
+                                        so.psrs.map((psr) => {
+                                          const isPsrExpanded = expandedPsrs[psr.psr_id] ?? true;
+                                          return (
+                                            <div
+                                              key={psr.psr_id}
+                                              className="ml-4 md:ml-6 rounded-lg border border-amber-200 bg-white overflow-hidden shadow-2xs"
+                                            >
+                                              {/* PSR HEADER */}
+                                              <div
+                                                onClick={() => togglePsr(psr.psr_id)}
+                                                className="p-2.5 bg-amber-50/40 flex flex-wrap items-center justify-between gap-2 cursor-pointer hover:bg-amber-50/70 border-b border-amber-100"
+                                              >
+                                                <div className="flex items-center gap-2">
+                                                  <button className="p-0.5 rounded bg-white text-gray-600 border border-gray-200">
+                                                    {isPsrExpanded ? <ChevronDown className="w-3 h-3" /> : <ChevronRight className="w-3 h-3" />}
+                                                  </button>
+                                                  <div className="p-1 rounded-md bg-amber-100 text-amber-900">
+                                                    <Layers className="w-3.5 h-3.5" />
+                                                  </div>
+                                                  <div>
+                                                    <div className="flex items-center gap-1.5">
+                                                      <span className="text-[9px] font-extrabold uppercase px-1.5 py-0.2 rounded bg-amber-200 text-amber-900 font-mono">
+                                                        LEVEL 3: PSR
+                                                      </span>
+                                                      <strong className="text-xs text-gray-900">{psr.psr_name}</strong>
+                                                      <span className="text-[10px] text-gray-500 font-mono">({psr.psr_code})</span>
+                                                    </div>
+                                                    <p className="text-[10px] text-gray-600">
+                                                      Sub-Route: <span className="font-semibold text-gray-900">{psr.sub_route}</span> • Phone: {psr.phone}
+                                                    </p>
+                                                  </div>
+                                                </div>
+
+                                                <div className="flex items-center gap-2 text-[11px] font-mono">
+                                                  <span className="px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-bold">
+                                                    Handled / Delivered: {psr.total_free_cases_handled} cs
+                                                  </span>
+                                                  <span className="text-gray-500 font-medium text-[10px]">
+                                                    {psr.outlets.length} Route Outlets
+                                                  </span>
+                                                </div>
+                                              </div>
+
+                                              {/* LEVEL 4: RETAIL OUTLETS */}
+                                              {isPsrExpanded && (
+                                                <div className="p-2.5 space-y-1.5 bg-white">
+                                                  {(!psr.outlets || psr.outlets.length === 0) ? (
+                                                    <p className="text-[11px] text-gray-400 italic pl-6">
+                                                      No retail outlets registered on this PSR's sub-route.
+                                                    </p>
+                                                  ) : (
+                                                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
+                                                      {psr.outlets.map((outlet) => (
+                                                        <div
+                                                          key={outlet.outlet_id}
+                                                          className="p-2.5 rounded-lg border border-emerald-200 bg-emerald-50/20 space-y-1 text-xs"
+                                                        >
+                                                          <div className="flex items-start justify-between">
+                                                            <div className="flex items-center gap-1.5">
+                                                              <Store className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                                                              <strong className="text-gray-900 text-[11px] line-clamp-1">
+                                                                {outlet.outlet_name}
+                                                              </strong>
+                                                            </div>
+                                                            <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 font-mono">
+                                                              +{outlet.free_cases_received} Free cs
+                                                            </span>
+                                                          </div>
+                                                          <p className="text-[10px] text-gray-500 truncate">
+                                                            {outlet.address || outlet.location_address || 'Outlet Address'}
+                                                          </p>
+                                                          <div className="flex items-center justify-between text-[10px] text-gray-500 font-mono pt-1 border-t border-emerald-100">
+                                                            <span>Phone: {outlet.phone || 'N/A'}</span>
+                                                            <span className="text-emerald-800 font-bold">Destination Active</span>
+                                                          </div>
+                                                        </div>
+                                                      ))}
+                                                    </div>
+                                                  )}
+                                                </div>
+                                              )}
+                                            </div>
+                                          );
+                                        })
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* 3. MULTI-ECHELON AUDIT TABLE */}
+          <div className="p-5 rounded-2xl bg-white border border-[#E5DECF] shadow-xs space-y-3">
+            <div className="flex items-center justify-between border-b border-gray-100 pb-2.5">
+              <div>
+                <h3 className="text-sm font-black uppercase text-[#101B14] flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-emerald-700" />
+                  End-to-End Free Stock Lineage Audit Log
+                </h3>
+                <p className="text-xs text-gray-500 mt-0.5">
+                  Complete chronological trace of all free stock movements across Supplier, SO, PSR, and Outlets.
+                </p>
+              </div>
+              <span className="text-xs font-bold font-mono text-gray-500">
+                {(traceData?.transactions || transactions).length} Recorded Distribution Events
+              </span>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#FAF8F2] text-[#7A6E5D] uppercase text-[10px] font-extrabold border-b border-[#E5DECF]">
+                  <tr>
+                    <th className="p-3">Ref Code</th>
+                    <th className="p-3">Echelon Stage</th>
+                    <th className="p-3">Supplier Depot</th>
+                    <th className="p-3">Sales Officer (SO)</th>
+                    <th className="p-3">Pre-Sales Officer (PSR)</th>
+                    <th className="p-3">Destination Outlet</th>
+                    <th className="p-3">Free Product</th>
+                    <th className="p-3 text-center">Free Cases</th>
+                    <th className="p-3 text-center">Remaining Stock</th>
+                    <th className="p-3 text-center">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-100 font-medium">
+                  {(traceData?.transactions || transactions).map((tx) => {
+                    const stageColor =
+                      tx.echelon_stage === 'SUPERADMIN_TO_SUPPLIER'
+                        ? 'bg-blue-100 text-blue-900 border-blue-200'
+                        : tx.echelon_stage === 'SUPPLIER_TO_SO'
+                        ? 'bg-purple-100 text-purple-900 border-purple-200'
+                        : 'bg-emerald-100 text-emerald-900 border-emerald-200';
+
+                    return (
+                      <tr key={tx.id} className="hover:bg-[#FAF8F2]/60 transition-colors">
+                        <td className="p-3 font-mono font-bold text-indigo-900">
+                          {tx.requisition_code}
+                          <p className="text-[10px] text-gray-400 font-normal">
+                            {new Date(tx.transaction_date).toLocaleDateString()}
+                          </p>
+                        </td>
+
+                        <td className="p-3">
+                          <span className={`px-2 py-0.5 rounded text-[9px] font-extrabold uppercase border font-mono ${stageColor}`}>
+                            {tx.echelon_stage || 'SUPPLIER_TO_SO'}
+                          </span>
+                        </td>
+
+                        <td className="p-3 text-gray-900 font-semibold">
+                          <span className="flex items-center gap-1">
+                            <Truck className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                            {tx.supplier_name || 'Central Beverage Depot'}
+                          </span>
+                        </td>
+
+                        <td className="p-3 text-gray-800">
+                          <span className="flex items-center gap-1 font-medium">
+                            <User className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                            {tx.sales_officer_name || 'Territory Sales Officer'}
+                          </span>
+                        </td>
+
+                        <td className="p-3 text-gray-800">
+                          <span className="flex items-center gap-1 font-medium">
+                            <Layers className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                            {tx.psr_name || 'Route PSR'}
+                          </span>
+                        </td>
+
+                        <td className="p-3">
+                          <strong className="text-gray-900 flex items-center gap-1">
+                            <Store className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                            {tx.outlet_name}
+                          </strong>
+                          <span className="text-[10px] text-gray-500 font-mono">
+                            {tx.sub_route || tx.district_name || 'Direct Route'}
+                          </span>
+                        </td>
+
+                        <td className="p-3 font-bold text-gray-900">
+                          {tx.product_name}
+                        </td>
+
+                        <td className="p-3 text-center font-extrabold text-emerald-800 font-mono">
+                          +{tx.cases_supplied} cs
+                        </td>
+
+                        <td className="p-3 text-center font-black text-amber-900 font-mono">
+                          {tx.remaining_cases !== undefined && tx.remaining_cases !== null
+                            ? `${tx.remaining_cases} cs Left`
+                            : 'In Pool'}
+                        </td>
+
+                        <td className="p-3 text-center">
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-100 text-emerald-800">
+                            {tx.status}
+                          </span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* CONTENT AREA: SUB-TAB 1: ALLOCATIONS POOL */}
       {activeSubTab === 'allocations' && (
@@ -768,9 +1402,10 @@ export const SuperadminFreeStockManagement: React.FC = () => {
                       <th className="p-3.5">Requisition Ticket</th>
                       <th className="p-3.5">Date & Time</th>
                       <th className="p-3.5">Recipient Outlet</th>
-                      <th className="p-3.5">Supplier Depot</th>
+                      <th className="p-3.5">Multi-Echelon Path (Supplier ➔ SO ➔ PSR)</th>
                       <th className="p-3.5">Free Product Supplied</th>
                       <th className="p-3.5 text-center">Cases Supplied</th>
+                      <th className="p-3.5 text-center">Pool Remaining</th>
                       <th className="p-3.5 text-right">Unit Value</th>
                       <th className="p-3.5 text-right">Total Subsidized Value</th>
                       <th className="p-3.5 text-center">Status</th>
@@ -799,16 +1434,26 @@ export const SuperadminFreeStockManagement: React.FC = () => {
                             <Store className="w-3.5 h-3.5 text-[#324438]" />
                             {tx.outlet_name}
                           </strong>
-                          <span className="text-[10px] text-gray-500">
-                            District: {tx.district_name || 'N/A'}
+                          <span className="text-[10px] text-gray-500 block">
+                            District: {tx.district_name || 'N/A'} {tx.sub_route ? `• ${tx.sub_route}` : ''}
                           </span>
                         </td>
 
                         <td className="p-3.5 text-gray-700">
-                          <span className="flex items-center gap-1 font-semibold">
-                            <Truck className="w-3.5 h-3.5 text-emerald-700" />
-                            {tx.supplier_name || 'Central Logistics Hub'}
-                          </span>
+                          <div className="flex flex-col gap-1 text-[11px]">
+                            <span className="flex items-center gap-1 font-semibold text-emerald-800">
+                              <Truck className="w-3 h-3 text-emerald-700" />
+                              {tx.supplier_name || 'Supplier Depot'}
+                            </span>
+                            <span className="flex items-center gap-1 text-[#324438] pl-2 border-l border-emerald-300">
+                              <UserCheck className="w-3 h-3 text-blue-600" />
+                              SO: <span className="font-semibold">{tx.sales_officer_name || 'Assigned SO'}</span>
+                            </span>
+                            <span className="flex items-center gap-1 text-purple-900 pl-4 border-l border-blue-300">
+                              <Users className="w-3 h-3 text-purple-600" />
+                              PSR: <span className="font-semibold">{tx.psr_name || 'Assigned PSR'}</span>
+                            </span>
+                          </div>
                         </td>
 
                         <td className="p-3.5 font-bold text-gray-900">
@@ -817,6 +1462,10 @@ export const SuperadminFreeStockManagement: React.FC = () => {
 
                         <td className="p-3.5 text-center font-extrabold text-emerald-800">
                           {tx.cases_supplied} Cases FREE
+                        </td>
+
+                        <td className="p-3.5 text-center font-mono font-bold text-amber-800 bg-amber-50/60 rounded">
+                          {tx.remaining_cases != null ? `${tx.remaining_cases} cs` : '—'}
                         </td>
 
                         <td className="p-3.5 text-right font-mono text-gray-600">

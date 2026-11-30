@@ -21,6 +21,7 @@ import {
   DollarSign,
   HelpCircle,
   ShieldCheck,
+  Gift,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { broadcastRealtimeEvent } from '../../utils/broadcast';
@@ -83,6 +84,9 @@ interface RequisitionTicket {
   total_amount?: number;
   fulfilled_amount?: number;
   refund_amount?: number;
+  free_product_id?: number;
+  free_product_name?: string;
+  free_quantity?: number;
 }
 
 interface DistrictOption {
@@ -116,6 +120,12 @@ export const SuperadminRequisitionsHub: React.FC = () => {
   const [pendingActionType, setPendingActionType] = useState<'APPROVE_FULL' | 'APPROVE_PARTIAL' | 'REJECT' | null>(null);
   const [centralInventory, setCentralInventory] = useState<any[]>([]);
   const [showCentralPool, setShowCentralPool] = useState<boolean>(true);
+
+  // Trade Offer Free Stock Grant states
+  const [freeProductsList, setFreeProductsList] = useState<any[]>([]);
+  const [grantFreeStock, setGrantFreeStock] = useState<boolean>(false);
+  const [selectedFreeProductId, setSelectedFreeProductId] = useState<number | null>(null);
+  const [freeCasesToGrant, setFreeCasesToGrant] = useState<number>(5);
 
   // Return claims review states
   const [activeHubTab, setActiveHubTab] = useState<'requisitions' | 'returns'>('requisitions');
@@ -170,11 +180,12 @@ export const SuperadminRequisitionsHub: React.FC = () => {
   const fetchDistrictsAndTickets = async () => {
     setLoading(true);
     try {
-      const [distRes, reqRes, centralRes, returnsRes] = await Promise.all([
+      const [distRes, reqRes, centralRes, returnsRes, freeRes] = await Promise.all([
         fetch('http://localhost:8080/api/v1/districts'),
         fetch('http://localhost:8080/api/v1/admin/requisitions'),
         fetch('http://localhost:8080/api/v1/admin/central-inventory'),
         fetch('http://localhost:8080/api/v1/admin/returns'),
+        fetch('http://localhost:8080/api/v1/free-stocks/trade-offer-products'),
       ]);
 
       if (distRes.ok) {
@@ -195,6 +206,15 @@ export const SuperadminRequisitionsHub: React.FC = () => {
       if (returnsRes && returnsRes.ok) {
         const returnsData = await returnsRes.json();
         setReturnRequests(Array.isArray(returnsData) ? returnsData : []);
+      }
+
+      if (freeRes && freeRes.ok) {
+        const freeData = await freeRes.json();
+        const list = Array.isArray(freeData) ? freeData : [];
+        setFreeProductsList(list);
+        if (list.length > 0 && !selectedFreeProductId) {
+          setSelectedFreeProductId(list[0].product_id);
+        }
       }
     } catch (err) {
       console.error('Error fetching admin requisitions:', err);
@@ -226,6 +246,18 @@ export const SuperadminRequisitionsHub: React.FC = () => {
     setIsEditingProcessed(false);
     setConfirmModalOpen(false);
     setPendingActionType(null);
+
+    if (ticket.free_quantity && ticket.free_quantity > 0) {
+      setGrantFreeStock(true);
+      setSelectedFreeProductId(ticket.free_product_id || null);
+      setFreeCasesToGrant(ticket.free_quantity);
+    } else {
+      setGrantFreeStock(false);
+      if (freeProductsList.length > 0 && !selectedFreeProductId) {
+        setSelectedFreeProductId(freeProductsList[0].product_id);
+      }
+      setFreeCasesToGrant(5);
+    }
 
     try {
       const res = await fetch(`http://localhost:8080/api/v1/admin/requisitions/${ticket.id}/stock-overview`);
@@ -378,11 +410,18 @@ export const SuperadminRequisitionsHub: React.FC = () => {
         ? (adminRemarks.trim() || `Approved ${totalApprovedQty} of ${totalReqQty} cases requested. Leftover payment refund processed.`)
         : adminRemarks.trim();
 
-      const payload = {
+      const payload: any = {
         action: effectiveAction,
         admin_remarks: defaultRemarks,
         items: itemsPayload,
       };
+
+      if (grantFreeStock && selectedFreeProductId && freeCasesToGrant > 0 && effectiveAction !== 'REJECT') {
+        const selectedProd = freeProductsList.find((p) => p.product_id === selectedFreeProductId);
+        payload.free_product_id = selectedFreeProductId;
+        payload.free_product_name = selectedProd?.product_name || 'Trade Offer Free Stock';
+        payload.free_cases = freeCasesToGrant;
+      }
 
       const res = await fetch(`http://localhost:8080/api/v1/admin/requisitions/${activeReconciliation.id}/action`, {
         method: 'POST',
@@ -1448,6 +1487,107 @@ export const SuperadminRequisitionsHub: React.FC = () => {
               </div>
             </div>
 
+            {/* Trade Offer Free Stock Grant Allotment */}
+            <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-50/70 via-[#FAF8F5] to-emerald-50/40 border border-emerald-200/80 shadow-2xs space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="p-2 rounded-xl bg-emerald-700 text-white shadow-2xs">
+                    <Gift className="w-4 h-4 text-[#EBFFD8]" />
+                  </div>
+                  <div>
+                    <h4 className="text-xs font-black text-emerald-950 uppercase tracking-wide">
+                      Trade Offer Free Stock Grant
+                    </h4>
+                    <p className="text-[11px] text-emerald-800">
+                      Allot free promotional product cases to supplier exclusively for trade bonus schemes.
+                    </p>
+                  </div>
+                </div>
+
+                <label className="flex items-center gap-2 cursor-pointer self-start sm:self-auto bg-white px-3 py-1.5 rounded-xl border border-emerald-200 shadow-2xs">
+                  <input
+                    type="checkbox"
+                    disabled={activeReconciliation.status !== 'PENDING' && !isEditingProcessed}
+                    checked={grantFreeStock}
+                    onChange={(e) => {
+                      setGrantFreeStock(e.target.checked);
+                      if (e.target.checked && !selectedFreeProductId && freeProductsList.length > 0) {
+                        setSelectedFreeProductId(freeProductsList[0].product_id);
+                        setFreeCasesToGrant(5);
+                      }
+                    }}
+                    className="w-4 h-4 text-emerald-700 rounded border-gray-300 focus:ring-emerald-500 cursor-pointer"
+                  />
+                  <span className="text-xs font-bold text-emerald-900">
+                    Grant Free Promotional Stock
+                  </span>
+                </label>
+              </div>
+
+              {/* Strict Isolation Notice */}
+              <div className="flex items-center gap-2 text-[10px] text-emerald-800 bg-emerald-100/60 p-2 rounded-xl border border-emerald-200">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                <span>
+                  <strong>Strict Stock Isolation:</strong> Free products granted are cut <u>strictly from the Free Products Stock pool</u> (FREE_STOCKS table). Commercial warehouse stocks are NOT deducted.
+                </span>
+              </div>
+
+              {grantFreeStock && (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-emerald-200/60 animate-fade-in">
+                  <div>
+                    <label className="block text-[11px] font-bold text-zinc-800 mb-1">
+                      Select Free Product (From Active Trade Offer Pool)
+                    </label>
+                    <select
+                      disabled={activeReconciliation.status !== 'PENDING' && !isEditingProcessed}
+                      value={selectedFreeProductId || ''}
+                      onChange={(e) => setSelectedFreeProductId(Number(e.target.value))}
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-emerald-300 text-xs text-zinc-900 font-semibold focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                    >
+                      {freeProductsList.map((fp) => (
+                        <option key={fp.product_id} value={fp.product_id}>
+                          {fp.product_name} ({fp.remaining_cases} cases available in free pool)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-zinc-800 mb-1">
+                      Free Bonus Cases to Allot
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <input
+                        type="number"
+                        min="1"
+                        max="500"
+                        disabled={activeReconciliation.status !== 'PENDING' && !isEditingProcessed}
+                        value={freeCasesToGrant}
+                        onChange={(e) => setFreeCasesToGrant(Math.max(1, parseInt(e.target.value) || 0))}
+                        className="w-28 px-3 py-2 rounded-xl bg-white border border-emerald-300 text-xs font-mono font-bold text-zinc-900 focus:outline-none focus:ring-1 focus:ring-emerald-600"
+                      />
+                      <span className="text-xs text-emerald-900 font-semibold">
+                        Cases (Free of Charge)
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Already granted display for processed requisitions */}
+              {activeReconciliation.free_quantity && activeReconciliation.free_quantity > 0 && !grantFreeStock && (
+                <div className="p-2.5 rounded-xl bg-white border border-emerald-200 text-xs text-emerald-950 font-medium flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 font-bold">
+                    <Gift className="w-4 h-4 text-emerald-700" />
+                    Granted Free Stock: +{activeReconciliation.free_quantity} cases of {activeReconciliation.free_product_name || 'Bonus Product'}
+                  </span>
+                  <span className="text-[10px] bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded-md font-mono font-bold">
+                    Trade Offer Allotted
+                  </span>
+                </div>
+              )}
+            </div>
+
             {/* Admin Remarks Input */}
             <div className="space-y-1">
               <label className="block text-xs font-bold uppercase tracking-wider text-zinc-700">
@@ -1611,6 +1751,15 @@ export const SuperadminRequisitionsHub: React.FC = () => {
                     : 'PARTIAL STOCK + LEFTOVER REFUND'}
                 </span>
               </div>
+
+              {grantFreeStock && selectedFreeProductId && freeCasesToGrant > 0 && pendingActionType !== 'REJECT' && (
+                <div className="flex items-center justify-between text-emerald-800 bg-emerald-100/60 p-2 rounded-xl border border-emerald-200">
+                  <span className="font-bold font-mono">🎁 Trade Offer Free Stock Grant:</span>
+                  <span className="font-mono font-black">
+                    +{freeCasesToGrant} Cases ({freeProductsList.find(p => p.product_id === selectedFreeProductId)?.product_name || 'Bonus Product'})
+                  </span>
+                </div>
+              )}
             </div>
 
             {/* Line Items Allowance Summary */}

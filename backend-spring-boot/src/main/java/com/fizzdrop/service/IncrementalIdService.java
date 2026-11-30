@@ -124,26 +124,45 @@ public class IncrementalIdService {
             jdbcTemplate.execute("UPDATE area_sales_managers SET code = 'ASM-' || TO_CHAR(1000 + id)");
         } catch (Exception ignored) {}
 
-        // Remove previous dependent transactions and logs
+        // 1. Remove all product, cash, order, dispatch and requisition transactions
+        try { jdbcTemplate.execute("DELETE FROM stock_requisition_items"); } catch (Exception ignored) {}
+        try { jdbcTemplate.execute("DELETE FROM stock_requisitions"); } catch (Exception ignored) {}
+        try { jdbcTemplate.execute("DELETE FROM stock_return_items"); } catch (Exception ignored) {}
+        try { jdbcTemplate.execute("DELETE FROM stock_return_requests"); } catch (Exception ignored) {}
         try { jdbcTemplate.execute("DELETE FROM psr_orders"); } catch (Exception ignored) {}
         try { jdbcTemplate.execute("DELETE FROM psr_refund_requests"); } catch (Exception ignored) {}
         try { jdbcTemplate.execute("DELETE FROM psr_visit_logs"); } catch (Exception ignored) {}
+        try { jdbcTemplate.execute("DELETE FROM psr_allocation_requests"); } catch (Exception ignored) {}
         try { jdbcTemplate.execute("DELETE FROM sales_officer_distributions"); } catch (Exception ignored) {}
         try { jdbcTemplate.execute("DELETE FROM sales_officer_inventory"); } catch (Exception ignored) {}
-        try { jdbcTemplate.execute("DELETE FROM supplier_delivery_dispatches"); } catch (Exception ignored) {}
-        try { jdbcTemplate.execute("DELETE FROM supplier_delivery_teams"); } catch (Exception ignored) {}
+        try { jdbcTemplate.execute("DELETE FROM outlet_sales"); } catch (Exception ignored) {}
+        try { jdbcTemplate.execute("DELETE FROM outlet_requisitions"); } catch (Exception ignored) {}
+        try { jdbcTemplate.execute("DELETE FROM outlet_disclosed_offers"); } catch (Exception ignored) {}
+        try { jdbcTemplate.execute("DELETE FROM free_stock_transactions"); } catch (Exception ignored) {}
+        try { jdbcTemplate.execute("DELETE FROM sales_manager_reports"); } catch (Exception ignored) {}
         try { jdbcTemplate.execute("DELETE FROM supplier_transactions"); } catch (Exception ignored) {}
         try { jdbcTemplate.execute("DELETE FROM supplier_stock_transactions"); } catch (Exception ignored) {}
-        try { jdbcTemplate.execute("DELETE FROM requisitions WHERE so_id IS NOT NULL OR supplier_id IS NOT NULL"); } catch (Exception ignored) {}
+        try { jdbcTemplate.execute("DELETE FROM supplier_delivery_dispatches"); } catch (Exception ignored) {}
+        try { jdbcTemplate.execute("DELETE FROM supplier_delivery_teams"); } catch (Exception ignored) {}
+        try { jdbcTemplate.execute("DELETE FROM shop_inventory"); } catch (Exception ignored) {}
+        try { jdbcTemplate.execute("DELETE FROM app_notifications"); } catch (Exception ignored) {}
 
-        // Delete all PSRs, SOs, Suppliers
+        // Reset inventory buffer stocks and free stock allocations
+        try {
+            jdbcTemplate.execute("UPDATE free_stocks SET allocated_units = 0, remaining_units = total_units");
+        } catch (Exception ignored) {}
+        try {
+            jdbcTemplate.execute("UPDATE district_inventory SET current_stock = 0, reserved_stock = 0, buffer_stock = 0, transit_stock = 0");
+        } catch (Exception ignored) {}
+
+        // 2. Delete all PSRs, SOs, Suppliers
         try { jdbcTemplate.execute("DELETE FROM pre_sales_officers"); } catch (Exception ignored) {}
         try { jdbcTemplate.execute("DELETE FROM sales_officers"); } catch (Exception ignored) {}
         try { jdbcTemplate.execute("DELETE FROM supplier_profiles"); } catch (Exception ignored) {}
 
-        // Delete non-admin users for old suppliers, SOs, PSRs (role_id 3, 6, 7)
+        // 3. Delete non-admin users for old suppliers, SOs, PSRs, delivery teams (role_id 3, 6, 7, 8)
         try {
-            jdbcTemplate.execute("DELETE FROM users WHERE role_id IN (3, 6, 7) AND email != 'superadmin@fizzdrop.com'");
+            jdbcTemplate.execute("DELETE FROM users WHERE role_id IN (3, 6, 7, 8) AND email != 'superadmin@fizzdrop.com'");
         } catch (Exception ignored) {}
     }
 

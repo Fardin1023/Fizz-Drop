@@ -89,9 +89,44 @@ public class FreeStockTransaction {
     @JsonAlias({"total_value", "totalValue"})
     private BigDecimal totalValue = BigDecimal.ZERO;
 
-    @Column(name = "status", length = 30)
+    @Column(name = "status", length = 100)
     @JsonProperty("status")
-    private String status = "DISPATCHED"; // PENDING, DISPATCHED, DELIVERED
+    private String status = "DISPATCHED"; // PENDING, DISPATCHED, DELIVERED, SUPPLIER_TRADE_GRANT, APPLIED_TO_SO_ORDER
+
+    @Column(name = "sales_officer_id")
+    @JsonProperty("sales_officer_id")
+    @JsonAlias({"sales_officer_id", "salesOfficerId"})
+    private Long salesOfficerId;
+
+    @Column(name = "sales_officer_name", length = 150)
+    @JsonProperty("sales_officer_name")
+    @JsonAlias({"sales_officer_name", "salesOfficerName"})
+    private String salesOfficerName;
+
+    @Column(name = "psr_id")
+    @JsonProperty("psr_id")
+    @JsonAlias({"psr_id", "psrId"})
+    private Long psrId;
+
+    @Column(name = "psr_name", length = 150)
+    @JsonProperty("psr_name")
+    @JsonAlias({"psr_name", "psrName"})
+    private String psrName;
+
+    @Column(name = "sub_route", length = 200)
+    @JsonProperty("sub_route")
+    @JsonAlias({"sub_route", "subRoute"})
+    private String subRoute;
+
+    @Column(name = "remaining_cases")
+    @JsonProperty("remaining_cases")
+    @JsonAlias({"remaining_cases", "remainingCases"})
+    private Integer remainingCases;
+
+    @Column(name = "echelon_stage", length = 50)
+    @JsonProperty("echelon_stage")
+    @JsonAlias({"echelon_stage", "echelonStage"})
+    private String echelonStage; // SUPERADMIN_TO_SUPPLIER, SUPPLIER_TO_SO, SO_TO_PSR, PSR_TO_OUTLET
 
     @Column(name = "transaction_date", nullable = false)
     @JsonProperty("transaction_date")
@@ -176,4 +211,25 @@ public class FreeStockTransaction {
 
     public LocalDateTime getTransactionDate() { return transactionDate; }
     public void setTransactionDate(LocalDateTime transactionDate) { this.transactionDate = transactionDate; }
+
+    public Long getSalesOfficerId() { return salesOfficerId; }
+    public void setSalesOfficerId(Long salesOfficerId) { this.salesOfficerId = salesOfficerId; }
+
+    public String getSalesOfficerName() { return salesOfficerName; }
+    public void setSalesOfficerName(String salesOfficerName) { this.salesOfficerName = salesOfficerName; }
+
+    public Long getPsrId() { return psrId; }
+    public void setPsrId(Long psrId) { this.psrId = psrId; }
+
+    public String getPsrName() { return psrName; }
+    public void setPsrName(String psrName) { this.psrName = psrName; }
+
+    public String getSubRoute() { return subRoute; }
+    public void setSubRoute(String subRoute) { this.subRoute = subRoute; }
+
+    public Integer getRemainingCases() { return remainingCases; }
+    public void setRemainingCases(Integer remainingCases) { this.remainingCases = remainingCases; }
+
+    public String getEchelonStage() { return echelonStage; }
+    public void setEchelonStage(String echelonStage) { this.echelonStage = echelonStage; }
 }

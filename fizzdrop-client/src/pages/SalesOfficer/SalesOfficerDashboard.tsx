@@ -45,6 +45,7 @@ import { NotificationPopup } from '../../components/Notifications/NotificationPo
 import DeliveryFleetMap, { type VehicleDispatch } from '../../components/Map/DeliveryFleetMap';
 import salesOfficerLogo from '../../assets/img/sales-officer-logo.jpg';
 import { SalesOfficerSidebarNav } from './SalesOfficerSidebarNav';
+import { SalesOfficerPsrFleetSection } from './SalesOfficerPsrFleetSection';
 
 interface TerritoryOutlet {
   outlet_id: number;
@@ -182,7 +183,7 @@ export const SalesOfficerDashboard: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const validTabs = ['overview', 'orders-tracking', 'network', 'fleet-tracking', 'profit-ledger', 'distributions', 'outlets', 'demands', 'psr-team', 'supplier-link', 'offers'];
   const rawTab = searchParams.get('tab');
-  const initialTab = (rawTab === 'psr-team' || rawTab === 'supplier-link') ? 'network' : ((rawTab as any) || 'overview');
+  const initialTab = rawTab === 'supplier-link' ? 'network' : ((rawTab as any) || 'overview');
   const [activeTab, setActiveTab] = useState<'overview' | 'orders-tracking' | 'network' | 'fleet-tracking' | 'profit-ledger' | 'distributions' | 'outlets' | 'demands' | 'psr-team' | 'supplier-link' | 'offers'>(
     validTabs.includes(initialTab) ? initialTab : 'overview'
   );
@@ -193,7 +194,7 @@ export const SalesOfficerDashboard: React.FC = () => {
 
   useEffect(() => {
     const t = searchParams.get('tab') as any;
-    const effTab = (t === 'psr-team' || t === 'supplier-link') ? 'network' : t;
+    const effTab = t === 'supplier-link' ? 'network' : t;
     if (effTab && validTabs.includes(effTab) && effTab !== activeTab) {
       setActiveTab(effTab);
     }
@@ -243,6 +244,34 @@ export const SalesOfficerDashboard: React.FC = () => {
   const [psrOrders, setPsrOrders] = useState<any[]>([]);
   const [psrRefunds, setPsrRefunds] = useState<any[]>([]);
   const [psrSummary, setPsrSummary] = useState<any | null>(null);
+
+  // Vacant Routes & ASM Requisition State
+  const [vacantRoutes, setVacantRoutes] = useState<any[]>([]);
+  const [psrRequests, setPsrRequests] = useState<any[]>([]);
+
+  const fetchVacantRoutes = async (officerId: number) => {
+    try {
+      const res = await fetch(`http://localhost:8080/api/v1/sales-officer/${officerId}/vacant-routes`);
+      if (res.ok) {
+        const data = await res.json();
+        setVacantRoutes(Array.isArray(data) ? data : []);
+      }
+    } catch (e) {
+      console.error('Error fetching vacant routes:', e);
+    }
+  };
+
+  const fetchPsrRequests = async (officerId: number) => {
+    try {
+      const res = await fetch(`http://localhost:8080/api/v1/sales-officer/${officerId}/psr-requests`);
+      if (res.ok) {
+        const data = await res.json();
+        setPsrRequests(Array.isArray(data) ? data : []);
+      }
+    } catch (e) {
+      console.error('Error fetching PSR requests:', e);
+    }
+  };
 
   // Real-time Notifications for Sales Officer
   const soUserId = officer?.user_id || (officer?.id ? 100 + officer.id : (user?.user_id || (user?.sales_officer?.id ? 100 + user.sales_officer.id : 101)));
@@ -392,6 +421,8 @@ export const SalesOfficerDashboard: React.FC = () => {
         if (data.sales_officer?.id) {
           fetchPsrData(data.sales_officer.id, activeSupId);
           fetchFleetDispatches(data.sales_officer.id);
+          fetchVacantRoutes(data.sales_officer.id);
+          fetchPsrRequests(data.sales_officer.id);
         }
       }
 
@@ -1109,6 +1140,8 @@ export const SalesOfficerDashboard: React.FC = () => {
           offersCount={tradeOffers.length}
           fleetCount={fleetDispatches.length}
           outletsCount={outlets.length}
+          psrCount={psrs.length}
+          vacantRoutesCount={vacantRoutes.length}
           onOpenRequestStockModal={() => setIsRequestModalOpen(true)}
           onLogout={logout}
         />
@@ -2185,8 +2218,26 @@ export const SalesOfficerDashboard: React.FC = () => {
           </div>
         )}
 
+        {/* TAB: DEDICATED PSR FLEET & ROUTE VACANCY MANAGEMENT */}
+        {activeTab === 'psr-team' && (
+          <SalesOfficerPsrFleetSection
+            officer={officer}
+            psrs={psrs}
+            vacantRoutes={vacantRoutes}
+            psrRequests={psrRequests}
+            onRefresh={() => {
+              if (officer?.id) {
+                fetchPsrData(officer.id, selectedSupplierId);
+                fetchVacantRoutes(officer.id);
+                fetchPsrRequests(officer.id);
+              }
+            }}
+            onOpenAllotModal={openAllotModal}
+          />
+        )}
+
         {/* TAB: ALLOCATED SUPPLIERS & DEDICATED PSR NETWORK */}
-        {(activeTab === 'network' || activeTab === 'psr-team' || activeTab === 'supplier-link') && (
+        {(activeTab === 'network' || activeTab === 'supplier-link') && (
           <div className="space-y-6 animate-fade-in">
             {/* Operational Hierarchy Info Banner */}
             <div className="rounded-3xl bg-gradient-to-r from-orange-600 via-amber-600 to-yellow-600 text-white p-6 shadow-md flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -2211,6 +2262,14 @@ export const SalesOfficerDashboard: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleTabChange('psr-team')}
+                  className="px-3.5 py-2.5 rounded-xl bg-black/25 hover:bg-black/35 text-white font-bold text-xs border border-white/25 shadow-md transition flex items-center gap-1.5 cursor-pointer active:scale-95"
+                >
+                  <UserCheck className="w-4 h-4" />
+                  <span>PSR Fleet & Vacancies →</span>
+                </button>
                 <button
                   type="button"
                   onClick={() => {

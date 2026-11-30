@@ -62,6 +62,11 @@ public class SalesOfficer {
     @JsonAlias({"user_id", "userId"})
     private Long userId;
 
+    @Column(name = "asm_id")
+    @JsonProperty("asm_id")
+    @JsonAlias({"asm_id", "asmId"})
+    private Long asmId;
+
     @Column(name = "password_hash")
     @JsonProperty("password_hash")
     private String passwordHash = "Officer123!";
@@ -164,6 +169,9 @@ public class SalesOfficer {
 
     public Long getUserId() { return userId; }
     public void setUserId(Long userId) { this.userId = userId; }
+
+    public Long getAsmId() { return asmId; }
+    public void setAsmId(Long asmId) { this.asmId = asmId; }
 
     public String getPasswordHash() { return passwordHash; }
     public void setPasswordHash(String passwordHash) { this.passwordHash = passwordHash; }

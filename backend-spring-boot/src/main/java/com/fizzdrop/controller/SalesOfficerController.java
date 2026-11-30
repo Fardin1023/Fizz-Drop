@@ -5,9 +5,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fizzdrop.dto.ApiResponse;
 import com.fizzdrop.entity.*;
 import com.fizzdrop.repository.*;
+import jakarta.annotation.PostConstruct;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
@@ -28,6 +30,12 @@ public class SalesOfficerController {
     private final ShopInventoryRepository shopInventoryRepository;
     private final DistrictInventoryRepository districtInventoryRepository;
     private final DistrictProductPricingRepository districtProductPricingRepository;
+    private final TradeOfferRepository tradeOfferRepository;
+    private final FreeStockRepository freeStockRepository;
+    private final FreeStockTransactionRepository transactionRepository;
+    private final PreSalesOfficerRepository psrRepository;
+    private final AreaSalesManagerRepository asmRepository;
+    private final PsrAllocationRequestRepository psrAllocationRequestRepository;
     private final JdbcTemplate jdbcTemplate;
     private final AppNotificationRepository notificationRepository;
     private final com.fizzdrop.service.IncrementalIdService incrementalIdService;
@@ -42,6 +50,12 @@ public class SalesOfficerController {
                                   ShopInventoryRepository shopInventoryRepository,
                                   DistrictInventoryRepository districtInventoryRepository,
                                   DistrictProductPricingRepository districtProductPricingRepository,
+                                  TradeOfferRepository tradeOfferRepository,
+                                  FreeStockRepository freeStockRepository,
+                                  FreeStockTransactionRepository transactionRepository,
+                                  PreSalesOfficerRepository psrRepository,
+                                  AreaSalesManagerRepository asmRepository,
+                                  PsrAllocationRequestRepository psrAllocationRequestRepository,
                                   JdbcTemplate jdbcTemplate,
                                   AppNotificationRepository notificationRepository,
                                   com.fizzdrop.service.IncrementalIdService incrementalIdService) {
@@ -55,8 +69,54 @@ public class SalesOfficerController {
         this.shopInventoryRepository = shopInventoryRepository;
         this.districtInventoryRepository = districtInventoryRepository;
         this.districtProductPricingRepository = districtProductPricingRepository;
+        this.tradeOfferRepository = tradeOfferRepository;
+        this.freeStockRepository = freeStockRepository;
+        this.transactionRepository = transactionRepository;
+        this.psrRepository = psrRepository;
+        this.asmRepository = asmRepository;
+        this.psrAllocationRequestRepository = psrAllocationRequestRepository;
         this.jdbcTemplate = jdbcTemplate;
         this.incrementalIdService = incrementalIdService;
+    }
+
+    @PostConstruct
+    public void initDatabaseTablesAndColumns() {
+        try {
+            boolean isOracle = com.fizzdrop.config.DatabaseConfig.activeDbEngine != null && com.fizzdrop.config.DatabaseConfig.activeDbEngine.toLowerCase().contains("oracle");
+            if (!isOracle) {
+                jdbcTemplate.execute(
+                    "CREATE TABLE IF NOT EXISTS psr_allocation_requests (" +
+                    "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
+                    "request_code VARCHAR(60) NOT NULL UNIQUE, " +
+                    "sales_officer_id BIGINT NOT NULL, " +
+                    "sales_officer_name VARCHAR(150) NOT NULL, " +
+                    "sales_officer_code VARCHAR(60) NULL, " +
+                    "district_id BIGINT NULL, " +
+                    "district_name VARCHAR(100) NULL, " +
+                    "city VARCHAR(100) NULL, " +
+                    "assigned_area VARCHAR(150) NULL, " +
+                    "sub_route VARCHAR(255) NOT NULL, " +
+                    "vacated_psr_id BIGINT NULL, " +
+                    "vacated_psr_name VARCHAR(150) NULL, " +
+                    "asm_id BIGINT NULL, " +
+                    "asm_name VARCHAR(150) NULL, " +
+                    "urgency VARCHAR(30) NOT NULL DEFAULT 'NORMAL', " +
+                    "so_notes TEXT NULL, " +
+                    "asm_notes TEXT NULL, " +
+                    "status VARCHAR(30) NOT NULL DEFAULT 'PENDING', " +
+                    "allocated_psr_id BIGINT NULL, " +
+                    "allocated_psr_name VARCHAR(150) NULL, " +
+                    "created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+                    "updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+                    "INDEX idx_psr_req_so (sales_officer_id), " +
+                    "INDEX idx_psr_req_asm (asm_id), " +
+                    "INDEX idx_psr_req_status (status)" +
+                    ")"
+                );
+            }
+        } catch (Exception e) {
+            System.err.println("[SalesOfficerController] Table init note: " + e.getMessage());
+        }
     }
 
     /**
@@ -982,15 +1042,95 @@ public class SalesOfficerController {
             // Sales Officer buffer stock purchase is separate and not assigned to any outlet yet
             String area = officer.getAssignedArea() != null ? officer.getAssignedArea() : "Territory";
 
+            // Trade Offer Check: Check if an active trade offer applies to this product
+            List<TradeOffer> offers = tradeOfferRepository.findByBuyProductIdAndStatus(productId, "ACTIVE");
+            TradeOffer matchedOffer = null;
+            if (offers != null && !offers.isEmpty()) {
+                for (TradeOffer o : offers) {
+                    if (o.getDistrictId() != null && o.getDistrictId().equals(targetDistrictId)) {
+                        matchedOffer = o;
+                        break;
+                    }
+                }
+                if (matchedOffer == null) {
+                    matchedOffer = offers.get(0);
+                }
+            }
+
+            Long freeProductId = null;
+            String freeProductName = null;
+            int freeBonusQty = 0;
+            boolean isTradePackage = false;
+            Long tradeOfferId = null;
+
+            if (matchedOffer != null) {
+                int buyThreshold = (matchedOffer.getBuyQuantityCases() != null && matchedOffer.getBuyQuantityCases() > 0)
+                        ? matchedOffer.getBuyQuantityCases() : 10;
+                int freePerTier = (matchedOffer.getFreeQuantityCases() != null && matchedOffer.getFreeQuantityCases() > 0)
+                        ? matchedOffer.getFreeQuantityCases() : 1;
+
+                if (quantity >= buyThreshold) {
+                    int bundles = quantity / buyThreshold;
+                    freeBonusQty = bundles * freePerTier;
+                    if (freeBonusQty > 0) {
+                        freeProductId = matchedOffer.getFreeProductId();
+                        freeProductName = matchedOffer.getFreeProductName();
+                        isTradePackage = true;
+                        tradeOfferId = matchedOffer.getId();
+                    }
+                }
+            }
+
+            String remarks = "Sales Officer Buffer Purchase [" + officer.getName() + " - " + area + " via " + supplier.getBusinessName() + "]: " + notes;
+            if (freeBonusQty > 0 && freeProductName != null) {
+                remarks += " | 🎁 Trade Offer Applied: +" + freeBonusQty + " FREE Cases of " + freeProductName;
+            }
+
             // Save requisition with outlet_id = null and supplier_id so it is held separate as SO purchased buffer stock from that supplier
             jdbcTemplate.update(
-                "INSERT INTO outlet_requisitions (requisition_code, outlet_id, product_id, product_name, quantity, unit_price, total_amount, urgency, status, outlet_remarks, sales_officer_id, supplier_id, created_date, updated_date) " +
-                "VALUES (?, NULL, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, NOW(), NOW())",
-                reqCode, productId, product.getBrand() + " " + product.getFlavorVariant(),
+                "INSERT INTO outlet_requisitions (requisition_code, outlet_id, product_id, product_name, quantity, unit_price, total_amount, urgency, status, outlet_remarks, sales_officer_id, supplier_id, free_product_id, free_product_name, free_quantity, is_trade_package, trade_offer_id, created_date, updated_date) " +
+                "VALUES (?, NULL, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                reqCode, productId, product.getBrand() + " " + product.getFlavorVariant() + (freeBonusQty > 0 ? " [🎁 +" + freeBonusQty + " Free " + freeProductName + "]" : ""),
                 quantity, unitPrice, totalAmount, urgency,
-                "Sales Officer Buffer Purchase [" + officer.getName() + " - " + area + " via " + supplier.getBusinessName() + "]: " + notes,
-                officer.getId(), supplier.getId()
+                remarks,
+                officer.getId(), supplier.getId(),
+                freeProductId, freeProductName, freeBonusQty, isTradePackage ? 1 : 0, tradeOfferId
             );
+
+            // Record transaction in FreeStockTransaction ledger for complete visibility
+            if (freeBonusQty > 0 && freeProductId != null) {
+                try {
+                    FreeStockTransaction fst = new FreeStockTransaction();
+                    fst.setOfferId(tradeOfferId);
+                    fst.setOfferTitle(matchedOffer.getTitle());
+                    fst.setRequisitionCode(reqCode);
+                    fst.setDistrictId(targetDistrictId);
+                    fst.setDistrictName(supplier.getDivisionName() != null ? supplier.getDivisionName() : "Dhaka");
+                    fst.setOutletId(0L);
+                    fst.setOutletName("Sales Officer Buffer [" + officer.getName() + "]");
+                    fst.setSupplierId(supplier.getId());
+                    fst.setSupplierName(supplier.getBusinessName());
+                    fst.setProductId(freeProductId);
+                    fst.setProductName(freeProductName);
+                    fst.setCasesSupplied(freeBonusQty);
+                    fst.setSalesOfficerId(officer.getId());
+                    fst.setSalesOfficerName(officer.getName());
+                    fst.setSubRoute(area != null ? area : "Territory Corridor");
+                    fst.setEchelonStage("SUPPLIER_TO_SO");
+                    fst.setStatus("APPLIED_TO_SO_ORDER");
+                    Optional<FreeStock> fsOpt = freeStockRepository.findByOfferId(tradeOfferId);
+                    if (fsOpt.isEmpty()) {
+                        fsOpt = freeStockRepository.findByDistrictIdAndProductId(targetDistrictId, freeProductId);
+                    }
+                    if (fsOpt.isPresent()) {
+                        fst.setRemainingCases(fsOpt.get().getRemainingCases());
+                    }
+                    fst.setTransactionDate(LocalDateTime.now());
+                    transactionRepository.save(fst);
+                } catch (Exception ex) {
+                    System.err.println("[SalesOfficerController] Free stock transaction log note: " + ex.getMessage());
+                }
+            }
 
             // Create notification for Supplier
             try {
@@ -998,25 +1138,235 @@ public class SalesOfficerController {
                 notif.setRecipientRole("SUPPLIER");
                 notif.setRecipientUserId(supplier.getUserId());
                 notif.setTitle("New Product Request from Sales Officer " + officer.getName());
-                notif.setMessage("Sales Officer " + officer.getName() + " (" + area + " zone) requested " + quantity + " cases of " + product.getBrand() + " " + product.getFlavorVariant() + " (" + urgency + " priority).");
+                notif.setMessage("Sales Officer " + officer.getName() + " (" + area + " zone) requested " + quantity + " cases of " + product.getBrand() + " " + product.getFlavorVariant() + " (" + urgency + " priority)." + (freeBonusQty > 0 ? " Included Trade Scheme Bonus: +" + freeBonusQty + " Free Cases of " + freeProductName + "." : ""));
                 notif.setType("SALES_OFFICER_REQUISITION");
                 notif.setReferenceCode(reqCode);
                 notificationRepository.save(notif);
             } catch (Exception ignored) {}
 
-            return ResponseEntity.ok(Map.of(
-                "success", true,
-                "message", "Requisition " + reqCode + " successfully submitted to Supplier " + supplier.getBusinessName() + "!",
-                "requisition_code", reqCode,
-                "sales_officer", officer.getName(),
-                "product_name", product.getBrand() + " " + product.getFlavorVariant(),
-                "quantity", quantity,
-                "supplier_user_id", supplier.getUserId()
-            ));
+            Map<String, Object> resp = new LinkedHashMap<>();
+            resp.put("success", true);
+            resp.put("message", "Requisition " + reqCode + " successfully submitted to Supplier " + supplier.getBusinessName() + "!" + (freeBonusQty > 0 ? " Includes +" + freeBonusQty + " FREE cases of " + freeProductName + " on Trade Scheme!" : ""));
+            resp.put("requisition_code", reqCode);
+            resp.put("sales_officer", officer.getName());
+            resp.put("product_name", product.getBrand() + " " + product.getFlavorVariant());
+            resp.put("quantity", quantity);
+            resp.put("free_product_id", freeProductId != null ? freeProductId : 0L);
+            resp.put("free_product_name", freeProductName != null ? freeProductName : "");
+            resp.put("free_quantity", freeBonusQty);
+            resp.put("trade_offer_applied", matchedOffer != null ? matchedOffer.getTitle() : "NONE");
+            resp.put("is_trade_package", isTradePackage);
+            resp.put("supplier_user_id", supplier.getUserId());
+
+            return ResponseEntity.ok(resp);
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
                     .body(ApiResponse.fail("Stock request failed: " + e.getMessage()));
         }
+    }
+
+    /**
+     * Deactivate a Pre-Sales Officer (PSR) under this Sales Officer.
+     * When deactivated, their post and allocated sub-route become empty/vacant.
+     */
+    @PostMapping("/api/v1/sales-officer/{soId}/psr/{psrId}/deactivate")
+    @Transactional
+    public ResponseEntity<?> deactivatePsr(@PathVariable Long soId, @PathVariable Long psrId, @RequestBody(required = false) Map<String, Object> req) {
+        Optional<SalesOfficer> soOpt = salesOfficerRepository.findById(soId);
+        if (soOpt.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Sales Officer not found: " + soId));
+        }
+        Optional<PreSalesOfficer> psrOpt = psrRepository.findById(psrId);
+        if (psrOpt.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "PSR not found: " + psrId));
+        }
+        PreSalesOfficer psr = psrOpt.get();
+        if (psr.getSalesOfficerId() != null && !psr.getSalesOfficerId().equals(soId)) {
+            return ResponseEntity.badRequest().body(Map.of("error", "PSR does not belong to this Sales Officer."));
+        }
+
+        String reason = req != null && req.containsKey("reason") && req.get("reason") != null
+                ? req.get("reason").toString() : "Deactivated by Sales Officer " + soOpt.get().getName();
+
+        psr.setStatus("INACTIVE");
+        psr.setNotes((psr.getNotes() != null ? psr.getNotes() + " | " : "") + "[DEACTIVATED on " + LocalDateTime.now() + ": " + reason + "]");
+        psrRepository.save(psr);
+
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "message", "PSR " + psr.getName() + " (" + psr.getPsrCode() + ") deactivated successfully. Allocated sub-route '" + psr.getSubRoute() + "' is now vacant and ready for ASM requisition.",
+                "psr", psr,
+                "vacant_sub_route", psr.getSubRoute()
+        ));
+    }
+
+    /**
+     * Reactivate a Pre-Sales Officer (PSR).
+     */
+    @PostMapping("/api/v1/sales-officer/{soId}/psr/{psrId}/activate")
+    @Transactional
+    public ResponseEntity<?> activatePsr(@PathVariable Long soId, @PathVariable Long psrId) {
+        Optional<PreSalesOfficer> psrOpt = psrRepository.findById(psrId);
+        if (psrOpt.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "PSR not found: " + psrId));
+        }
+        PreSalesOfficer psr = psrOpt.get();
+        psr.setStatus("ACTIVE");
+        psrRepository.save(psr);
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "message", "PSR " + psr.getName() + " reactivated successfully.",
+                "psr", psr
+        ));
+    }
+
+    /**
+     * Get vacant routes under this Sales Officer (routes where PSR is inactive or unassigned).
+     */
+    @GetMapping("/api/v1/sales-officer/{soId}/vacant-routes")
+    public ResponseEntity<?> getVacantRoutes(@PathVariable Long soId) {
+        Optional<SalesOfficer> soOpt = salesOfficerRepository.findById(soId);
+        if (soOpt.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Sales Officer not found: " + soId));
+        }
+        SalesOfficer so = soOpt.get();
+
+        List<PreSalesOfficer> allPsrs = psrRepository.findBySalesOfficerId(soId);
+        List<Map<String, Object>> vacantRoutes = new ArrayList<>();
+
+        for (PreSalesOfficer p : allPsrs) {
+            if (!"ACTIVE".equalsIgnoreCase(p.getStatus())) {
+                String route = p.getSubRoute();
+                int outletCount = 0;
+                try {
+                    Integer count = jdbcTemplate.queryForObject(
+                            "SELECT COUNT(*) FROM outlets WHERE sub_route = ? OR assigned_psr_id = ?",
+                            Integer.class, route, p.getId()
+                    );
+                    outletCount = count != null ? count : 0;
+                } catch (Exception ignored) {}
+
+                vacantRoutes.add(Map.of(
+                        "sub_route", route != null ? route : "Unassigned Sub-Route",
+                        "assigned_area", p.getAssignedArea() != null ? p.getAssignedArea() : so.getAssignedArea(),
+                        "city", so.getCity(),
+                        "vacated_psr_id", p.getId(),
+                        "vacated_psr_name", p.getName(),
+                        "vacated_psr_code", p.getPsrCode(),
+                        "outlets_count", outletCount,
+                        "status", "VACANT"
+                ));
+            }
+        }
+
+        return ResponseEntity.ok(vacantRoutes);
+    }
+
+    /**
+     * Sales Officer submits request to ASM for a replacement / new PSR on a vacant route.
+     */
+    @PostMapping("/api/v1/sales-officer/{soId}/request-psr")
+    @Transactional
+    public ResponseEntity<?> requestPsrFromAsm(@PathVariable Long soId, @RequestBody Map<String, Object> req) {
+        Optional<SalesOfficer> soOpt = salesOfficerRepository.findById(soId);
+        if (soOpt.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Sales Officer not found: " + soId));
+        }
+        SalesOfficer so = soOpt.get();
+
+        String subRoute = req.containsKey("sub_route") && req.get("sub_route") != null
+                ? req.get("sub_route").toString().trim() : null;
+        if (subRoute == null || subRoute.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Sub-route is required."));
+        }
+
+        Long vacatedPsrId = req.containsKey("vacated_psr_id") && req.get("vacated_psr_id") != null
+                ? Long.parseLong(req.get("vacated_psr_id").toString()) : null;
+        String vacatedPsrName = req.containsKey("vacated_psr_name") && req.get("vacated_psr_name") != null
+                ? req.get("vacated_psr_name").toString() : null;
+
+        if (vacatedPsrId != null && (vacatedPsrName == null || vacatedPsrName.isEmpty())) {
+            psrRepository.findById(vacatedPsrId).ifPresent(p -> {});
+        }
+
+        String urgency = req.containsKey("urgency") && req.get("urgency") != null
+                ? req.get("urgency").toString().toUpperCase() : "NORMAL";
+        String soNotes = req.containsKey("so_notes") && req.get("so_notes") != null
+                ? req.get("so_notes").toString().trim() : "";
+
+        // Resolve target Area Sales Manager (ASM) for this district
+        AreaSalesManager targetAsm = null;
+        if (req.containsKey("asm_id") && req.get("asm_id") != null) {
+            targetAsm = asmRepository.findById(Long.parseLong(req.get("asm_id").toString())).orElse(null);
+        }
+        if (targetAsm == null && so.getDistrictId() != null) {
+            Optional<AreaSalesManager> distAsm = asmRepository.findByDistrictId(so.getDistrictId());
+            if (distAsm.isPresent()) {
+                targetAsm = distAsm.get();
+            }
+        }
+        if (targetAsm == null) {
+            List<AreaSalesManager> all = asmRepository.findAll();
+            if (!all.isEmpty()) targetAsm = all.get(0);
+        }
+
+        String requestCode = "PSR-REQ-" + (int)(1000 + Math.random() * 9000);
+
+        PsrAllocationRequest pReq = new PsrAllocationRequest();
+        pReq.setRequestCode(requestCode);
+        pReq.setSalesOfficerId(so.getId());
+        pReq.setSalesOfficerName(so.getName());
+        pReq.setSalesOfficerCode(so.getOfficerCode());
+        pReq.setDistrictId(so.getDistrictId());
+        pReq.setDistrictName(targetAsm != null ? targetAsm.getDistrictName() : "Dhaka");
+        pReq.setCity(so.getCity());
+        pReq.setAssignedArea(so.getAssignedArea());
+        pReq.setSubRoute(subRoute);
+        pReq.setVacatedPsrId(vacatedPsrId);
+        pReq.setVacatedPsrName(vacatedPsrName);
+        if (targetAsm != null) {
+            pReq.setAsmId(targetAsm.getId());
+            pReq.setAsmName(targetAsm.getName());
+        }
+        pReq.setUrgency(urgency);
+        pReq.setSoNotes(soNotes);
+        pReq.setStatus("PENDING");
+        pReq.setCreatedAt(LocalDateTime.now());
+        pReq.setUpdatedAt(LocalDateTime.now());
+
+        PsrAllocationRequest saved = psrAllocationRequestRepository.save(pReq);
+
+        // Notify ASM
+        if (targetAsm != null) {
+            try {
+                AppNotification notif = new AppNotification();
+                notif.setRecipientRole("ASM");
+                notif.setRecipientUserId(targetAsm.getId());
+                notif.setReferenceId(saved.getId());
+                notif.setReferenceCode(saved.getRequestCode());
+                notif.setType("PSR_REQUISITION");
+                notif.setTitle("PSR Route Allocation Requisition: " + subRoute);
+                notif.setMessage("Sales Officer " + so.getName() + " requested a replacement PSR for vacant route '" + subRoute + "' in " + so.getAssignedArea() + " (Urgency: " + urgency + ").");
+                notif.setIsRead(false);
+                notif.setCreatedAt(LocalDateTime.now());
+                notificationRepository.save(notif);
+            } catch (Exception ignored) {}
+        }
+
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "message", "Requisition " + saved.getRequestCode() + " transmitted to Area Sales Manager (" + (targetAsm != null ? targetAsm.getName() : "Regional ASM") + ") successfully.",
+                "request", saved
+        ));
+    }
+
+    /**
+     * Get PSR allocation requests submitted by this Sales Officer.
+     */
+    @GetMapping("/api/v1/sales-officer/{soId}/psr-requests")
+    public ResponseEntity<?> getSoPsrRequests(@PathVariable Long soId) {
+        List<PsrAllocationRequest> list = psrAllocationRequestRepository.findBySalesOfficerIdOrderByCreatedAtDesc(soId);
+        return ResponseEntity.ok(list);
     }
 
 }

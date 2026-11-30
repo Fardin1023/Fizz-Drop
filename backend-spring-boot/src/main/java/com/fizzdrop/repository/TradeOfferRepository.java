@@ -18,4 +18,8 @@ public interface TradeOfferRepository extends JpaRepository<TradeOffer, Long> {
     List<TradeOffer> findByStatusOrderByCreatedAtDesc(String status);
 
     List<TradeOffer> findByDistrictIdInAndStatus(List<Long> districtIds, String status);
+
+    List<TradeOffer> findByBuyProductIdAndStatus(Long buyProductId, String status);
+
+    List<TradeOffer> findByBuyProductId(Long buyProductId);
 }

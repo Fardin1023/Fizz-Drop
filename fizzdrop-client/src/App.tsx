@@ -30,7 +30,8 @@ function App() {
     location.pathname.startsWith('/psr') ||
     location.pathname.startsWith('/delivery-team') ||
     location.pathname.startsWith('/rsm') ||
-    location.pathname.startsWith('/asm');
+    location.pathname.startsWith('/asm') ||
+    location.pathname.startsWith('/sales-management');
 
   useEffect(() => {
     const fetchOutlets = async () => {
@@ -175,6 +176,22 @@ function App() {
             <Route
               path="/asm/*"
               element={<AsmDashboard />}
+            />
+            <Route
+              path="/sales-management/asm"
+              element={<AsmDashboard />}
+            />
+            <Route
+              path="/sales-management/asm/*"
+              element={<AsmDashboard />}
+            />
+            <Route
+              path="/sales-management/rsm"
+              element={<RsmDashboard />}
+            />
+            <Route
+              path="/sales-management/rsm/*"
+              element={<RsmDashboard />}
             />
           </Routes>
         </main>

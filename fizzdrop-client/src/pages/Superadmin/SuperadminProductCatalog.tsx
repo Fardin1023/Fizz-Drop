@@ -13,11 +13,13 @@ import {
   Coins,
   MapPin,
   TableProperties,
+  Gift,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { ProductFormModal } from '../Admin/ProductFormModal';
 import { DistrictPricingStudio } from './DistrictPricingStudio';
 import { SuperadminPriceBoard } from './SuperadminPriceBoard';
+import { TradeOfferFreeProductsSection } from './TradeOfferFreeProductsSection';
 
 interface ProductRecord {
   product_id: number;
@@ -46,7 +48,7 @@ export const SuperadminProductCatalog: React.FC = () => {
   const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
   const [editingProduct, setEditingProduct] = useState<ProductRecord | null>(null);
   const [actionMsg, setActionMsg] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
-  const [viewMode, setViewMode] = useState<'catalog' | 'district-pricing' | 'price-board'>('catalog');
+  const [viewMode, setViewMode] = useState<'catalog' | 'district-pricing' | 'price-board' | 'free-products'>('catalog');
   const [studioDistrictId, setStudioDistrictId] = useState<number>(1);
 
   const fetchCatalogAndBranches = async () => {
@@ -222,9 +224,29 @@ export const SuperadminProductCatalog: React.FC = () => {
             64 Districts
           </span>
         </button>
+
+        <button
+          type="button"
+          onClick={() => setViewMode('free-products')}
+          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+            viewMode === 'free-products'
+              ? 'bg-[#B8CBBE] text-[#101B14] shadow-xs border border-[#9EB4A4]'
+              : 'text-[#535E56] hover:text-[#101B14]'
+          }`}
+        >
+          <Gift className="w-3.5 h-3.5" />
+          <span>🎁 Free Products on Trade Offers</span>
+          <span className={`text-[9px] px-1.5 py-0.2 rounded-md font-mono ${
+            viewMode === 'free-products' ? 'bg-[#FFF9F0] text-[#101B14]' : 'bg-[#CFE0D2] text-[#122018]'
+          }`}>
+            Trade Scheme Pool
+          </span>
+        </button>
       </div>
 
-      {viewMode === 'price-board' ? (
+      {viewMode === 'free-products' ? (
+        <TradeOfferFreeProductsSection />
+      ) : viewMode === 'price-board' ? (
         <SuperadminPriceBoard
           catalogProducts={products}
           onOpenPricingStudio={(distId) => {

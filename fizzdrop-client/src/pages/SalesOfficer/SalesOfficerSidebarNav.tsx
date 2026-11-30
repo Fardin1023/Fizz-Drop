@@ -19,6 +19,7 @@ import {
   Boxes,
   Building2,
   Store,
+  UserCheck,
 } from 'lucide-react';
 import salesOfficerLogo from '../../assets/img/sales-officer-logo.jpg';
 
@@ -49,6 +50,8 @@ interface SalesOfficerSidebarNavProps {
   offersCount?: number;
   fleetCount?: number;
   outletsCount?: number;
+  psrCount?: number;
+  vacantRoutesCount?: number;
   onOpenRequestStockModal?: () => void;
   onLogout?: () => void;
 }
@@ -67,6 +70,8 @@ export const SalesOfficerSidebarNav: React.FC<SalesOfficerSidebarNavProps> = ({
   offersCount = 0,
   fleetCount = 0,
   outletsCount = 0,
+  psrCount = 0,
+  vacantRoutesCount = 0,
   onOpenRequestStockModal,
   onLogout,
 }) => {
@@ -86,6 +91,14 @@ export const SalesOfficerSidebarNav: React.FC<SalesOfficerSidebarNavProps> = ({
       sublabel: `Track Orders (${ordersCount})`,
       icon: TrendingUp,
       badge: ordersCount > 0 ? String(ordersCount) : undefined,
+    },
+    {
+      id: 'psr-team',
+      label: 'PSR Fleet & Routes',
+      sublabel: `Team & Vacancies${psrCount > 0 ? ` (${psrCount})` : ''}`,
+      icon: UserCheck,
+      badge: vacantRoutesCount > 0 ? `${vacantRoutesCount} Vacant` : undefined,
+      badgeHighlight: vacantRoutesCount > 0 ? true : false,
     },
     {
       id: 'network',
@@ -215,7 +228,8 @@ export const SalesOfficerSidebarNav: React.FC<SalesOfficerSidebarNavProps> = ({
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="Search"
-                    className="w-full bg-transparent text-xs text-[#0F172A] placeholder-slate-400 focus:outline-none font-medium"
+                    className="w-full bg-transparent text-xs text-[#0F172A] placeholder-slate-400 border-none outline-none focus:outline-none focus:ring-0 font-medium"
+                    style={{ border: 'none', outline: 'none', boxShadow: 'none' }}
                   />
                   {searchQuery && (
                     <button
@@ -262,7 +276,7 @@ export const SalesOfficerSidebarNav: React.FC<SalesOfficerSidebarNavProps> = ({
               const Icon = item.icon;
               const isActive =
                 activeTab === item.id ||
-                (item.id === 'network' && (activeTab === 'psr-team' || activeTab === 'supplier-link'));
+                (item.id === 'network' && activeTab === 'supplier-link');
 
               if (isCollapsed) {
                 return (
@@ -290,19 +304,28 @@ export const SalesOfficerSidebarNav: React.FC<SalesOfficerSidebarNavProps> = ({
                   key={item.id}
                   type="button"
                   onClick={() => onTabChange(item.id)}
+                  style={
+                    isActive
+                      ? { backgroundColor: '#E6EBF1', color: '#0F172A' }
+                      : { color: '#334155' }
+                  }
                   className={`w-full px-3 py-2 rounded-2xl flex items-center justify-between text-xs font-semibold transition-all cursor-pointer group ${
                     isActive
                       ? 'bg-[#E6EBF1] text-[#0F172A] font-bold shadow-2xs'
-                      : 'text-slate-600 hover:bg-[#F4F6F8] hover:text-[#0F172A]'
+                      : 'text-slate-700 hover:bg-[#F4F6F8] hover:text-[#0F172A]'
                   }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <Icon
-                      className={`w-4 h-4 shrink-0 transition-colors ${
-                        isActive ? 'text-[#0F172A]' : 'text-slate-500 group-hover:text-[#0F172A]'
-                      }`}
+                      className="w-4 h-4 shrink-0 transition-colors"
+                      style={{ color: isActive ? '#0F172A' : '#64748B' }}
                     />
-                    <span className="truncate">{item.label}</span>
+                    <span
+                      className="truncate font-semibold"
+                      style={{ color: isActive ? '#0F172A' : '#334155' }}
+                    >
+                      {item.label}
+                    </span>
                   </div>
 
                   {item.badge && (
