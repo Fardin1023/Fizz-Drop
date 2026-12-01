@@ -23,7 +23,7 @@ import {
   ChevronDown,
   Layers,
 } from 'lucide-react';
-import { parseAllocatedAreas } from '../../constants/cityAreas';
+import { CITY_AREAS_MAP, getAvailableAreasForCity, parseAllocatedAreas } from '../../constants/cityAreas';
 
 export interface SalesOfficerItem {
   id: number;
@@ -145,17 +145,19 @@ export const SuperadminSalesOfficerManagement: React.FC = () => {
     return parseAllocatedAreas(selectedSupplierObj?.allocated_areas);
   }, [selectedSupplierObj]);
 
-  const standardCities = ['Dhaka', 'Chittagong', 'Sylhet', 'Rajshahi', 'Khulna', 'Barisal', 'Rangpur', 'Mymensingh'];
-  const standardAreas = ['Gulshan', 'Banani', 'Dhanmondi', 'Mirpur', 'Uttara', 'Motijheel', 'Mohakhali', 'Badda', 'Tejgaon', 'Mohammadpur', 'Central'];
-
   const allocatedCities = useMemo(() => {
-    const keys = Object.keys(allocatedMap);
-    return keys.length > 0 ? keys : standardCities;
+    const allDistricts = Object.keys(CITY_AREAS_MAP);
+    const extraKeys = Object.keys(allocatedMap).filter(
+      (k) => !allDistricts.some((d) => d.toLowerCase() === k.toLowerCase())
+    );
+    return [...allDistricts, ...extraKeys].sort((a, b) => a.localeCompare(b));
   }, [allocatedMap]);
 
   const availableAreasForSelectedCity = useMemo(() => {
-    const areas = allocatedMap[formCity] || [];
-    return areas.length > 0 ? areas : standardAreas;
+    const cityAreas = getAvailableAreasForCity(formCity);
+    const supplierAreas = allocatedMap[formCity] || [];
+    const merged = Array.from(new Set([...supplierAreas, ...cityAreas]));
+    return merged.length > 0 ? merged : cityAreas;
   }, [allocatedMap, formCity]);
 
   // When formSupplierId changes, update formCity and formArea
@@ -167,15 +169,19 @@ export const SuperadminSalesOfficerManagement: React.FC = () => {
       const cities = Object.keys(map);
       const firstCity = cities.length > 0 ? cities[0] : (sup.district_name || 'Dhaka');
       setFormCity(firstCity);
-      const areas = map[firstCity] || [];
-      setFormArea(areas.length > 0 ? areas[0] : 'Gulshan');
+      const supplierAreas = map[firstCity] || [];
+      const cityAreas = getAvailableAreasForCity(firstCity);
+      const areas = Array.from(new Set([...supplierAreas, ...cityAreas]));
+      setFormArea(areas.length > 0 ? areas[0] : 'Central');
     }
   };
 
   // When formCity changes, update formArea
   const handleCityChange = (newCity: string) => {
     setFormCity(newCity);
-    const areas = allocatedMap[newCity] || standardAreas;
+    const supplierAreas = allocatedMap[newCity] || [];
+    const cityAreas = getAvailableAreasForCity(newCity);
+    const areas = Array.from(new Set([...supplierAreas, ...cityAreas]));
     setFormArea(areas.length > 0 ? areas[0] : 'Central');
   };
 

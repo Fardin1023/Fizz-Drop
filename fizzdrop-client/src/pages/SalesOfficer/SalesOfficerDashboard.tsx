@@ -181,12 +181,13 @@ export const SalesOfficerDashboard: React.FC = () => {
   const { user, isAuthenticated, logout, loginAsSalesOfficer, isSalesOfficer, isSuperadmin } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const validTabs = ['overview', 'orders-tracking', 'network', 'fleet-tracking', 'profit-ledger', 'distributions', 'outlets', 'demands', 'psr-team', 'supplier-link', 'offers'];
+  const validTabs = ['overview', 'requests', 'orders-tracking', 'network', 'fleet-tracking', 'profit-ledger', 'distributions', 'outlets', 'demands', 'psr-team', 'supplier-link', 'offers'];
   const rawTab = searchParams.get('tab');
   const initialTab = rawTab === 'supplier-link' ? 'network' : ((rawTab as any) || 'overview');
-  const [activeTab, setActiveTab] = useState<'overview' | 'orders-tracking' | 'network' | 'fleet-tracking' | 'profit-ledger' | 'distributions' | 'outlets' | 'demands' | 'psr-team' | 'supplier-link' | 'offers'>(
+  const [activeTab, setActiveTab] = useState<'overview' | 'requests' | 'orders-tracking' | 'network' | 'fleet-tracking' | 'profit-ledger' | 'distributions' | 'outlets' | 'demands' | 'psr-team' | 'supplier-link' | 'offers'>(
     validTabs.includes(initialTab) ? initialTab : 'overview'
   );
+  const [requestsFilter, setRequestsFilter] = useState<'pending' | 'all'>('pending');
 
   // Trade Offers State
   const [tradeOffers, setTradeOffers] = useState<any[]>([]);
@@ -1135,6 +1136,7 @@ export const SalesOfficerDashboard: React.FC = () => {
           assignedArea={officer?.assigned_area}
           city={officer?.city}
           unreadCount={unreadCount}
+          pendingRequestsCount={psrOrders.filter((ord) => ord.status === 'SUBMITTED_TO_SO' || ord.status === 'PENDING' || ord.status === 'PENDING_SO_APPROVAL').length}
           ordersCount={psrOrders.length}
           demandsCount={requisitions.length}
           offersCount={tradeOffers.length}
@@ -1649,6 +1651,157 @@ export const SalesOfficerDashboard: React.FC = () => {
           </div>
           </div>
         )}
+
+        {/* TAB: PSR REQUESTS TO TELL SUPPLIER */}
+        {activeTab === 'requests' && (() => {
+          const isOrderPendingSo = (ord: any) =>
+            ord.status === 'SUBMITTED_TO_SO' || ord.status === 'PENDING' || ord.status === 'PENDING_SO_APPROVAL';
+          const pendingRequests = psrOrders.filter(isOrderPendingSo);
+          const displayedRequests = requestsFilter === 'pending' ? pendingRequests : psrOrders;
+
+          return (
+            <div className="space-y-5 animate-fade-in">
+              <div className="rounded-3xl bg-white border border-slate-200/90 p-5 sm:p-6 shadow-xs space-y-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
+                  <div className="flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-700 flex items-center justify-center shrink-0">
+                      <Boxes className="w-5 h-5" />
+                    </div>
+                    <div>
+                      <h3 className="font-oswald text-lg font-bold uppercase tracking-wide text-slate-900">
+                        Requests ({pendingRequests.length} Pending)
+                      </h3>
+                      <p className="text-xs text-slate-500">
+                        PSR retail outlet requests awaiting your action to notify the designated supplier.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setRequestsFilter('pending')}
+                      style={
+                        requestsFilter === 'pending'
+                          ? { backgroundColor: '#0F172A', color: '#FFFFFF', borderColor: '#020617' }
+                          : { backgroundColor: '#F8FAFC', color: '#334155', borderColor: '#CBD5E1' }
+                      }
+                      className="px-3.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer whitespace-nowrap"
+                    >
+                      Pending Action ({pendingRequests.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setRequestsFilter('all')}
+                      style={
+                        requestsFilter === 'all'
+                          ? { backgroundColor: '#0F172A', color: '#FFFFFF', borderColor: '#020617' }
+                          : { backgroundColor: '#F8FAFC', color: '#334155', borderColor: '#CBD5E1' }
+                      }
+                      className="px-3.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer whitespace-nowrap"
+                    >
+                      All Requests ({psrOrders.length})
+                    </button>
+                  </div>
+                </div>
+
+                {displayedRequests.length === 0 ? (
+                  <div className="p-8 text-center rounded-2xl bg-slate-50 border border-dashed border-slate-200 text-slate-500 text-xs">
+                    {requestsFilter === 'pending'
+                      ? 'No pending PSR requests awaiting supplier notification right now.'
+                      : 'No PSR requests recorded yet.'}
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto rounded-2xl border border-slate-200">
+                    <table className="w-full text-left text-[11px]">
+                      <thead className="bg-slate-50 text-slate-500 uppercase font-bold text-[10px] tracking-wider border-b border-slate-200">
+                        <tr>
+                          <th className="px-2.5 py-2.5">Order / Date</th>
+                          <th className="px-2.5 py-2.5">PSR</th>
+                          <th className="px-2.5 py-2.5">Supplier</th>
+                          <th className="px-2.5 py-2.5">Retail Outlet</th>
+                          <th className="px-2.5 py-2.5">Product</th>
+                          <th className="px-2.5 py-2.5 text-right">Qty</th>
+                          <th className="px-2.5 py-2.5 text-right">Amount</th>
+                          <th className="px-2.5 py-2.5 text-center">Status</th>
+                          <th className="px-2.5 py-2.5 text-right">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {displayedRequests.map((ord) => {
+                          const psr = psrs.find((p) => p.id === ord.psr_id || p.name === ord.psr_name);
+                          const supId = psr?.supplier_id || ord.supplier_id;
+                          const supObj = suppliers.find((s) => Number(s.id) === Number(supId));
+                          const supName = supObj?.business_name || psr?.supplier_name || ord.supplier_name || 'Assigned Supplier';
+                          const isPending = isOrderPendingSo(ord);
+
+                          return (
+                            <tr key={ord.id} className="hover:bg-slate-50/70 transition">
+                              <td className="px-2.5 py-2.5 whitespace-nowrap">
+                                <div className="font-mono font-bold text-slate-900">{ord.order_code || `ORD-${ord.id}`}</div>
+                                <div className="text-[10px] text-slate-400">{ord.created_at ? new Date(ord.created_at).toLocaleDateString() : 'Today'}</div>
+                              </td>
+                              <td className="px-2.5 py-2.5 whitespace-nowrap">
+                                <div className="font-bold text-slate-800">{psr?.name || ord.psr_name || 'Field PSR'}</div>
+                                <div className="text-[10px] font-mono text-orange-700 font-semibold">{psr?.psr_code || ord.psr_code || 'PSR'}</div>
+                              </td>
+                              <td className="px-2.5 py-2.5">
+                                <div className="font-semibold text-slate-800 truncate max-w-[125px]" title={supName}>{supName}</div>
+                              </td>
+                              <td className="px-2.5 py-2.5">
+                                <div className="font-bold text-slate-900 truncate max-w-[140px]" title={ord.outlet_name}>{ord.outlet_name || 'Retail Outlet'}</div>
+                                <div className="text-[10px] text-slate-500 truncate max-w-[140px]">{ord.outlet_address || ord.sub_route}</div>
+                              </td>
+                              <td className="px-2.5 py-2.5">
+                                <div className="font-semibold text-slate-800 truncate max-w-[110px]" title={ord.product_name}>{ord.product_name}</div>
+                                <div className="text-[10px] text-slate-400 font-mono">{ord.sku || ord.urgency}</div>
+                              </td>
+                              <td className="px-2.5 py-2.5 text-right font-black font-mono text-slate-900 whitespace-nowrap">
+                                {ord.quantity} cs
+                              </td>
+                              <td className="px-2.5 py-2.5 text-right font-bold text-indigo-700 font-mono whitespace-nowrap">
+                                ৳{Number(ord.total_amount || ord.total_price || 0).toLocaleString()}
+                              </td>
+                              <td className="px-2.5 py-2.5 text-center whitespace-nowrap">
+                                <span
+                                  className={`text-[9.5px] font-bold px-2 py-0.5 rounded-full uppercase ${
+                                    ord.status === 'DELIVERED' || ord.status === 'ORDER_CONFIRMED' || ord.status === 'DISPATCHED'
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : isPending
+                                      ? 'bg-amber-100 text-amber-800'
+                                      : 'bg-blue-100 text-blue-800'
+                                  }`}
+                                >
+                                  {ord.status || 'PENDING'}
+                                </span>
+                              </td>
+                              <td className="px-2.5 py-2.5 text-right whitespace-nowrap">
+                                {isPending ? (
+                                  <button
+                                    type="button"
+                                    disabled={loadingActionId === ord.id}
+                                    onClick={() => handleTellSupplier(ord)}
+                                    className="px-2.5 py-1.5 rounded-lg bg-[#1E293B] hover:bg-[#0F172A] text-white font-bold text-[11px] shadow-xs cursor-pointer transition inline-flex items-center gap-1 active:scale-95 whitespace-nowrap ml-auto disabled:opacity-50"
+                                    title={`Notify ${supName} that stock is needed`}
+                                  >
+                                    <Send className="w-3 h-3 text-white" />
+                                    <span className="text-white">Tell Supplier</span>
+                                  </button>
+                                ) : (
+                                  <span className="text-[11px] text-slate-400 italic font-medium">Forwarded</span>
+                                )}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          );
+        })()}
 
         {/* TAB: LIVE DELIVERY FLEET & OPENSTREETMAP TELEMETRY */}
         {activeTab === 'fleet-tracking' && (

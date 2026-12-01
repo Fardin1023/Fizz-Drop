@@ -20,11 +20,13 @@ import {
   Building2,
   Store,
   UserCheck,
+  Send,
 } from 'lucide-react';
 import salesOfficerLogo from '../../assets/img/sales-officer-logo.jpg';
 
 export type SalesOfficerTab =
   | 'overview'
+  | 'requests'
   | 'orders-tracking'
   | 'network'
   | 'fleet-tracking'
@@ -45,6 +47,7 @@ interface SalesOfficerSidebarNavProps {
   assignedArea?: string;
   city?: string;
   unreadCount?: number;
+  pendingRequestsCount?: number;
   ordersCount?: number;
   demandsCount?: number;
   offersCount?: number;
@@ -65,6 +68,7 @@ export const SalesOfficerSidebarNav: React.FC<SalesOfficerSidebarNavProps> = ({
   assignedArea = 'Gulshan & Banani Zone',
   city = 'Dhaka',
   unreadCount = 0,
+  pendingRequestsCount = 0,
   ordersCount = 0,
   demandsCount = 0,
   offersCount = 0,
@@ -84,6 +88,14 @@ export const SalesOfficerSidebarNav: React.FC<SalesOfficerSidebarNavProps> = ({
       label: 'Home',
       sublabel: 'Territory Hub',
       icon: Home,
+    },
+    {
+      id: 'requests',
+      label: 'Requests',
+      sublabel: `Tell Supplier (${pendingRequestsCount})`,
+      icon: Send,
+      badge: pendingRequestsCount > 0 ? String(pendingRequestsCount) : undefined,
+      badgeHighlight: pendingRequestsCount > 0,
     },
     {
       id: 'orders-tracking',

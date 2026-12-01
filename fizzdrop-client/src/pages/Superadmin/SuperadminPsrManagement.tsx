@@ -1112,36 +1112,6 @@ export const SuperadminPsrManagement: React.FC = () => {
                 </div>
               </div>
 
-              {/* Territory Area & Designated Sub-Route */}
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    Territory Area
-                  </label>
-                  <input
-                    type="text"
-                    placeholder="e.g. Gulshan"
-                    value={formArea}
-                    onChange={(e) => setFormArea(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#0284c7] font-medium"
-                  />
-                </div>
-
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">
-                    Designated Sub-Route *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g. Gulshan 2 - Circle North Sub-Route"
-                    value={formSubRoute}
-                    onChange={(e) => setFormSubRoute(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#0284c7] font-medium"
-                  />
-                </div>
-              </div>
-
               {/* Notes */}
               <div>
                 <label className="block font-bold text-slate-700 mb-1">
