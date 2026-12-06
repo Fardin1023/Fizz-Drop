@@ -1,3 +1,4 @@
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useState, useEffect } from 'react';
 import {
   Users,
@@ -688,13 +689,7 @@ export const SuperadminSupplierManagement: React.FC = () => {
               <option key={div} value={div}>{div}</option>
             ))}
           </select>
-          <button
-            onClick={fetchData}
-            title="Refresh Supplier List"
-            className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-600 transition-colors cursor-pointer"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-          </button>
+          <LoadingIndicator loading={Boolean(loading)} iconClassName="w-3.5 h-3.5" />
         </div>
       </div>
 

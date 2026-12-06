@@ -323,7 +323,7 @@ export const AdminDashboard: React.FC = () => {
                 Regional Supplier & Logistics Portal
               </span>
 
-              <span className="rounded-full font-mono font-bold text-[9px] px-2 py-0.5 bg-[#C8F1E8] text-[#15221C] border border-[#BFC8C5] uppercase tracking-wider shrink-0">
+              <span className="hidden sm:inline-flex rounded-full font-mono font-bold text-[9px] px-2 py-0.5 bg-[#C8F1E8] text-[#15221C] border border-[#BFC8C5] uppercase tracking-wider shrink-0">
                 {isSuperadmin ? 'Role 4: Superadmin' : 'Role 3: Supplier'}
               </span>
             </div>

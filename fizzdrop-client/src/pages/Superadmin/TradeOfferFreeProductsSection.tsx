@@ -1,3 +1,4 @@
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useState, useEffect } from 'react';
 import {
   Gift,
@@ -361,14 +362,7 @@ export const TradeOfferFreeProductsSection: React.FC = () => {
             <span>Choose & Add Product to Free Stocks</span>
           </button>
 
-          <button
-            type="button"
-            onClick={fetchFreeProducts}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-[#FAF8F5] text-[#101B14] border border-[#D9CBB8] text-xs font-bold transition-all shadow-2xs cursor-pointer shrink-0"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-[#324438]' : ''}`} />
-            <span>Refresh Pool</span>
-          </button>
+          <LoadingIndicator loading={Boolean(loading)} iconClassName="w-3.5 h-3.5" />
         </div>
       </div>
 

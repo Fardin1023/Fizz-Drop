@@ -1007,19 +1007,36 @@ public class SalesOfficerController {
      * Sales Officer requests products from their linked Supplier
      */
     @PostMapping("/api/v1/sales-officer/request-stock")
+    @Transactional
     public ResponseEntity<?> requestStockFromSupplier(@RequestBody Map<String, Object> payload) {
         try {
             Long officerId = Long.parseLong(payload.get("sales_officer_id").toString());
-            Long productId = Long.parseLong(payload.get("product_id").toString());
-            int quantity = Integer.parseInt(payload.get("quantity").toString());
             String urgency = payload.getOrDefault("urgency", "NORMAL").toString();
             String notes = payload.getOrDefault("notes", "Territory demand request by Sales Officer").toString();
 
+            // Support both multi-product bulk "items" array and single { product_id, quantity }
+            List<Map<String, Object>> rawItems = new ArrayList<>();
+            if (payload.get("items") instanceof List<?>) {
+                for (Object obj : (List<?>) payload.get("items")) {
+                    if (obj instanceof Map<?, ?>) {
+                        @SuppressWarnings("unchecked")
+                        Map<String, Object> m = (Map<String, Object>) obj;
+                        rawItems.add(m);
+                    }
+                }
+            }
+            if (rawItems.isEmpty() && payload.get("product_id") != null && payload.get("quantity") != null) {
+                Map<String, Object> single = new HashMap<>();
+                single.put("product_id", payload.get("product_id"));
+                single.put("quantity", payload.get("quantity"));
+                rawItems.add(single);
+            }
+            if (rawItems.isEmpty()) {
+                return ResponseEntity.badRequest().body(ApiResponse.fail("Please provide at least one product and quantity."));
+            }
+
             SalesOfficer officer = salesOfficerRepository.findById(officerId)
                     .orElseThrow(() -> new IllegalArgumentException("Sales Officer not found"));
-
-            Product product = productRepository.findById(productId)
-                    .orElseThrow(() -> new IllegalArgumentException("Product not found"));
 
             Long targetSupplierId = null;
             if (payload.containsKey("supplier_id") && payload.get("supplier_id") != null) {
@@ -1032,130 +1049,169 @@ public class SalesOfficerController {
             SupplierProfile supplier = supplierProfileRepository.findById(finalSupplierId)
                     .orElseThrow(() -> new IllegalArgumentException("Target Supplier not found with ID: " + finalSupplierId));
 
-            String reqCode = "SO-REQ-" + (100000 + new Random().nextInt(900000));
+            String baseReqCode = "SO-REQ-" + (100000 + new Random().nextInt(900000));
             Long targetDistrictId = supplier.getPrimaryDistrictId() != null ? supplier.getPrimaryDistrictId() : 1L;
-            BigDecimal unitPrice = districtProductPricingRepository.findByDistrictIdAndProductId(targetDistrictId, productId)
-                    .map(DistrictProductPricing::getOutletPrice)
-                    .orElse(product.getOutletPrice() != null ? product.getOutletPrice() : (product.getBasePrice() != null ? product.getBasePrice() : BigDecimal.ZERO));
-            BigDecimal totalAmount = unitPrice.multiply(BigDecimal.valueOf(quantity));
-
-            // Sales Officer buffer stock purchase is separate and not assigned to any outlet yet
             String area = officer.getAssignedArea() != null ? officer.getAssignedArea() : "Territory";
 
-            // Trade Offer Check: Check if an active trade offer applies to this product
-            List<TradeOffer> offers = tradeOfferRepository.findByBuyProductIdAndStatus(productId, "ACTIVE");
-            TradeOffer matchedOffer = null;
-            if (offers != null && !offers.isEmpty()) {
-                for (TradeOffer o : offers) {
-                    if (o.getDistrictId() != null && o.getDistrictId().equals(targetDistrictId)) {
-                        matchedOffer = o;
-                        break;
+            int totalQuantitySum = 0;
+            int totalFreeBonusSum = 0;
+            List<String> itemSummaryList = new ArrayList<>();
+            Long lastFreeProductId = 0L;
+            String lastFreeProductName = "";
+            String lastTradeOfferTitle = "NONE";
+            boolean anyTradePackage = false;
+
+            for (int idx = 0; idx < rawItems.size(); idx++) {
+                Map<String, Object> item = rawItems.get(idx);
+                Long productId = Long.parseLong(item.get("product_id").toString());
+                int quantity = Integer.parseInt(item.get("quantity").toString());
+                if (quantity <= 0) continue;
+
+                Product product = productRepository.findById(productId)
+                        .orElseThrow(() -> new IllegalArgumentException("Product not found: " + productId));
+
+                String reqCode = rawItems.size() == 1 ? baseReqCode : (baseReqCode + "-" + (idx + 1));
+
+                BigDecimal unitPrice = districtProductPricingRepository.findByDistrictIdAndProductId(targetDistrictId, productId)
+                        .map(DistrictProductPricing::getOutletPrice)
+                        .orElse(product.getOutletPrice() != null ? product.getOutletPrice() : (product.getBasePrice() != null ? product.getBasePrice() : BigDecimal.ZERO));
+                BigDecimal totalAmount = unitPrice.multiply(BigDecimal.valueOf(quantity));
+
+                // Trade Offer Check: Check if an active trade offer applies to this product
+                List<TradeOffer> offers = tradeOfferRepository.findByBuyProductIdAndStatus(productId, "ACTIVE");
+                TradeOffer matchedOffer = null;
+                if (offers != null && !offers.isEmpty()) {
+                    for (TradeOffer o : offers) {
+                        if (o.getDistrictId() != null && o.getDistrictId().equals(targetDistrictId)) {
+                            matchedOffer = o;
+                            break;
+                        }
+                    }
+                    if (matchedOffer == null) {
+                        matchedOffer = offers.get(0);
                     }
                 }
-                if (matchedOffer == null) {
-                    matchedOffer = offers.get(0);
-                }
-            }
 
-            Long freeProductId = null;
-            String freeProductName = null;
-            int freeBonusQty = 0;
-            boolean isTradePackage = false;
-            Long tradeOfferId = null;
+                Long freeProductId = null;
+                String freeProductName = null;
+                int freeBonusQty = 0;
+                boolean isTradePackage = false;
+                Long tradeOfferId = null;
 
-            if (matchedOffer != null) {
-                int buyThreshold = (matchedOffer.getBuyQuantityCases() != null && matchedOffer.getBuyQuantityCases() > 0)
-                        ? matchedOffer.getBuyQuantityCases() : 10;
-                int freePerTier = (matchedOffer.getFreeQuantityCases() != null && matchedOffer.getFreeQuantityCases() > 0)
-                        ? matchedOffer.getFreeQuantityCases() : 1;
+                if (matchedOffer != null) {
+                    int buyThreshold = (matchedOffer.getBuyQuantityCases() != null && matchedOffer.getBuyQuantityCases() > 0)
+                            ? matchedOffer.getBuyQuantityCases() : 10;
+                    int freePerTier = (matchedOffer.getFreeQuantityCases() != null && matchedOffer.getFreeQuantityCases() > 0)
+                            ? matchedOffer.getFreeQuantityCases() : 1;
 
-                if (quantity >= buyThreshold) {
-                    int bundles = quantity / buyThreshold;
-                    freeBonusQty = bundles * freePerTier;
-                    if (freeBonusQty > 0) {
-                        freeProductId = matchedOffer.getFreeProductId();
-                        freeProductName = matchedOffer.getFreeProductName();
-                        isTradePackage = true;
-                        tradeOfferId = matchedOffer.getId();
+                    if (quantity >= buyThreshold) {
+                        int bundles = quantity / buyThreshold;
+                        freeBonusQty = bundles * freePerTier;
+                        if (freeBonusQty > 0) {
+                            freeProductId = matchedOffer.getFreeProductId();
+                            freeProductName = matchedOffer.getFreeProductName();
+                            isTradePackage = true;
+                            tradeOfferId = matchedOffer.getId();
+                            anyTradePackage = true;
+                            lastFreeProductId = freeProductId;
+                            lastFreeProductName = freeProductName;
+                            lastTradeOfferTitle = matchedOffer.getTitle();
+                        }
                     }
                 }
-            }
 
-            String remarks = "Sales Officer Buffer Purchase [" + officer.getName() + " - " + area + " via " + supplier.getBusinessName() + "]: " + notes;
-            if (freeBonusQty > 0 && freeProductName != null) {
-                remarks += " | 🎁 Trade Offer Applied: +" + freeBonusQty + " FREE Cases of " + freeProductName;
-            }
-
-            // Save requisition with outlet_id = null and supplier_id so it is held separate as SO purchased buffer stock from that supplier
-            jdbcTemplate.update(
-                "INSERT INTO outlet_requisitions (requisition_code, outlet_id, product_id, product_name, quantity, unit_price, total_amount, urgency, status, outlet_remarks, sales_officer_id, supplier_id, free_product_id, free_product_name, free_quantity, is_trade_package, trade_offer_id, created_date, updated_date) " +
-                "VALUES (?, NULL, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
-                reqCode, productId, product.getBrand() + " " + product.getFlavorVariant() + (freeBonusQty > 0 ? " [🎁 +" + freeBonusQty + " Free " + freeProductName + "]" : ""),
-                quantity, unitPrice, totalAmount, urgency,
-                remarks,
-                officer.getId(), supplier.getId(),
-                freeProductId, freeProductName, freeBonusQty, isTradePackage ? 1 : 0, tradeOfferId
-            );
-
-            // Record transaction in FreeStockTransaction ledger for complete visibility
-            if (freeBonusQty > 0 && freeProductId != null) {
-                try {
-                    FreeStockTransaction fst = new FreeStockTransaction();
-                    fst.setOfferId(tradeOfferId);
-                    fst.setOfferTitle(matchedOffer.getTitle());
-                    fst.setRequisitionCode(reqCode);
-                    fst.setDistrictId(targetDistrictId);
-                    fst.setDistrictName(supplier.getDivisionName() != null ? supplier.getDivisionName() : "Dhaka");
-                    fst.setOutletId(0L);
-                    fst.setOutletName("Sales Officer Buffer [" + officer.getName() + "]");
-                    fst.setSupplierId(supplier.getId());
-                    fst.setSupplierName(supplier.getBusinessName());
-                    fst.setProductId(freeProductId);
-                    fst.setProductName(freeProductName);
-                    fst.setCasesSupplied(freeBonusQty);
-                    fst.setSalesOfficerId(officer.getId());
-                    fst.setSalesOfficerName(officer.getName());
-                    fst.setSubRoute(area != null ? area : "Territory Corridor");
-                    fst.setEchelonStage("SUPPLIER_TO_SO");
-                    fst.setStatus("APPLIED_TO_SO_ORDER");
-                    Optional<FreeStock> fsOpt = freeStockRepository.findByOfferId(tradeOfferId);
-                    if (fsOpt.isEmpty()) {
-                        fsOpt = freeStockRepository.findByDistrictIdAndProductId(targetDistrictId, freeProductId);
-                    }
-                    if (fsOpt.isPresent()) {
-                        fst.setRemainingCases(fsOpt.get().getRemainingCases());
-                    }
-                    fst.setTransactionDate(LocalDateTime.now());
-                    transactionRepository.save(fst);
-                } catch (Exception ex) {
-                    System.err.println("[SalesOfficerController] Free stock transaction log note: " + ex.getMessage());
+                String remarks = "Sales Officer Buffer Purchase [" + officer.getName() + " - " + area + " via " + supplier.getBusinessName() + "]: " + notes;
+                if (freeBonusQty > 0 && freeProductName != null) {
+                    remarks += " | 🎁 Trade Offer Applied: +" + freeBonusQty + " FREE Cases of " + freeProductName;
                 }
+
+                String fullProductName = product.getBrand() + " " + product.getFlavorVariant();
+                // Save requisition with outlet_id = null and supplier_id so it is held separate as SO purchased buffer stock from that supplier
+                jdbcTemplate.update(
+                    "INSERT INTO outlet_requisitions (requisition_code, outlet_id, product_id, product_name, quantity, unit_price, total_amount, urgency, status, outlet_remarks, sales_officer_id, supplier_id, free_product_id, free_product_name, free_quantity, is_trade_package, trade_offer_id, created_date, updated_date) " +
+                    "VALUES (?, NULL, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                    reqCode, productId, fullProductName + (freeBonusQty > 0 ? " [🎁 +" + freeBonusQty + " Free " + freeProductName + "]" : ""),
+                    quantity, unitPrice, totalAmount, urgency,
+                    remarks,
+                    officer.getId(), supplier.getId(),
+                    freeProductId, freeProductName, freeBonusQty, isTradePackage ? 1 : 0, tradeOfferId
+                );
+
+                // Record transaction in FreeStockTransaction ledger for complete visibility
+                if (freeBonusQty > 0 && freeProductId != null) {
+                    try {
+                        FreeStockTransaction fst = new FreeStockTransaction();
+                        fst.setOfferId(tradeOfferId);
+                        fst.setOfferTitle(matchedOffer.getTitle());
+                        fst.setRequisitionCode(reqCode);
+                        fst.setDistrictId(targetDistrictId);
+                        fst.setDistrictName(supplier.getDivisionName() != null ? supplier.getDivisionName() : "Dhaka");
+                        fst.setOutletId(0L);
+                        fst.setOutletName("Sales Officer Buffer [" + officer.getName() + "]");
+                        fst.setSupplierId(supplier.getId());
+                        fst.setSupplierName(supplier.getBusinessName());
+                        fst.setProductId(freeProductId);
+                        fst.setProductName(freeProductName);
+                        fst.setCasesSupplied(freeBonusQty);
+                        fst.setSalesOfficerId(officer.getId());
+                        fst.setSalesOfficerName(officer.getName());
+                        fst.setSubRoute(area != null ? area : "Territory Corridor");
+                        fst.setEchelonStage("SUPPLIER_TO_SO");
+                        fst.setStatus("APPLIED_TO_SO_ORDER");
+                        Optional<FreeStock> fsOpt = freeStockRepository.findByOfferId(tradeOfferId);
+                        if (fsOpt.isEmpty()) {
+                            fsOpt = freeStockRepository.findByDistrictIdAndProductId(targetDistrictId, freeProductId);
+                        }
+                        if (fsOpt.isPresent()) {
+                            fst.setRemainingCases(fsOpt.get().getRemainingCases());
+                        }
+                        fst.setTransactionDate(LocalDateTime.now());
+                        transactionRepository.save(fst);
+                    } catch (Exception ex) {
+                        System.err.println("[SalesOfficerController] Free stock transaction log note: " + ex.getMessage());
+                    }
+                }
+
+                totalQuantitySum += quantity;
+                totalFreeBonusSum += freeBonusQty;
+                itemSummaryList.add(fullProductName + " ×" + quantity);
             }
 
-            // Create notification for Supplier
+            if (totalQuantitySum <= 0) {
+                return ResponseEntity.badRequest().body(ApiResponse.fail("Please enter a valid quantity (> 0)."));
+            }
+
+            String joinedSummary = String.join(", ", itemSummaryList);
+
+            // Create ONE single notification for Supplier for the entire request
             try {
                 AppNotification notif = new AppNotification();
                 notif.setRecipientRole("SUPPLIER");
                 notif.setRecipientUserId(supplier.getUserId());
-                notif.setTitle("New Product Request from Sales Officer " + officer.getName());
-                notif.setMessage("Sales Officer " + officer.getName() + " (" + area + " zone) requested " + quantity + " cases of " + product.getBrand() + " " + product.getFlavorVariant() + " (" + urgency + " priority)." + (freeBonusQty > 0 ? " Included Trade Scheme Bonus: +" + freeBonusQty + " Free Cases of " + freeProductName + "." : ""));
+                notif.setTitle(rawItems.size() > 1
+                        ? "New Bulk Stock Request (" + rawItems.size() + " Products) from Sales Officer " + officer.getName()
+                        : "New Product Request from Sales Officer " + officer.getName());
+                notif.setMessage("Sales Officer " + officer.getName() + " (" + area + " zone) requested " + totalQuantitySum + " cases (" + joinedSummary + ") [" + urgency + " priority]."
+                        + (totalFreeBonusSum > 0 ? " Included Trade Scheme Bonus: +" + totalFreeBonusSum + " Free Cases." : ""));
                 notif.setType("SALES_OFFICER_REQUISITION");
-                notif.setReferenceCode(reqCode);
+                notif.setReferenceCode(baseReqCode);
                 notificationRepository.save(notif);
             } catch (Exception ignored) {}
 
             Map<String, Object> resp = new LinkedHashMap<>();
             resp.put("success", true);
-            resp.put("message", "Requisition " + reqCode + " successfully submitted to Supplier " + supplier.getBusinessName() + "!" + (freeBonusQty > 0 ? " Includes +" + freeBonusQty + " FREE cases of " + freeProductName + " on Trade Scheme!" : ""));
-            resp.put("requisition_code", reqCode);
+            resp.put("message", "Requisition " + baseReqCode + " (" + itemSummaryList.size() + " product(s), " + totalQuantitySum + " cases) successfully submitted to Supplier " + supplier.getBusinessName() + "!"
+                    + (totalFreeBonusSum > 0 ? " Includes +" + totalFreeBonusSum + " FREE bonus cases on Trade Scheme!" : ""));
+            resp.put("requisition_code", baseReqCode);
             resp.put("sales_officer", officer.getName());
-            resp.put("product_name", product.getBrand() + " " + product.getFlavorVariant());
-            resp.put("quantity", quantity);
-            resp.put("free_product_id", freeProductId != null ? freeProductId : 0L);
-            resp.put("free_product_name", freeProductName != null ? freeProductName : "");
-            resp.put("free_quantity", freeBonusQty);
-            resp.put("trade_offer_applied", matchedOffer != null ? matchedOffer.getTitle() : "NONE");
-            resp.put("is_trade_package", isTradePackage);
+            resp.put("product_name", joinedSummary);
+            resp.put("quantity", totalQuantitySum);
+            resp.put("items_count", itemSummaryList.size());
+            resp.put("free_product_id", lastFreeProductId);
+            resp.put("free_product_name", lastFreeProductName);
+            resp.put("free_quantity", totalFreeBonusSum);
+            resp.put("trade_offer_applied", lastTradeOfferTitle);
+            resp.put("is_trade_package", anyTradePackage);
             resp.put("supplier_user_id", supplier.getUserId());
 
             return ResponseEntity.ok(resp);

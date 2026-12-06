@@ -1,3 +1,4 @@
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useState, useEffect, useRef } from 'react';
 import {
   Truck,
@@ -31,8 +32,11 @@ import type { VehicleDispatch, DeliveryTeam } from '../Admin/SupplierDeliveryMan
 import { useNotifications } from '../../hooks/useNotifications';
 import { NotificationPopup } from '../../components/Notifications/NotificationPopup';
 import { cleanOutletDisplayName } from '../../utils/franchiseUtils';
+import { useAuth } from '../../context/AuthContext';
+import AdminLogin from '../Admin/AdminLogin';
 
 export const DeliveryTeamPortal: React.FC = () => {
+  const { isAuthenticated, isDelivery, isSupplier, isSuperadmin, isLoading, logout } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialRegNo = searchParams.get('regNo') || '';
 
@@ -619,12 +623,24 @@ export const DeliveryTeamPortal: React.FC = () => {
     return true;
   });
 
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-[#d8edf1] flex items-center justify-center">
+        <div className="w-10 h-10 border-3 border-teal-600/30 border-t-teal-700 rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  if (!isAuthenticated || (!isDelivery && !isSupplier && !isSuperadmin)) {
+    return <AdminLogin requiredRole="delivery" />;
+  }
+
   return (
     <div className="min-h-screen bg-[#d8edf1] text-[#0F172A] font-sans flex flex-col delivery-theme">
       {/* Top Mobile-Friendly Navigation */}
       <header className="sticky top-0 z-40 bg-[#8DBCC7] border-b border-[#73a7b3] px-4 py-3 shadow-xs">
-        <div className="max-w-4xl mx-auto flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
+        <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
             <Link
               to="/"
               className="p-2 rounded-xl bg-[#A4CCD9] hover:bg-[#C4E1E6] text-[#0F172A] border border-[#73a7b3] transition-colors cursor-pointer"
@@ -648,11 +664,11 @@ export const DeliveryTeamPortal: React.FC = () => {
           </div>
 
           {/* Quick Team / Vehicle Registration Selector */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
             <select
               value={regNo || team?.vehicle_registration_no || ''}
               onChange={(e) => handleSelectTeam(e.target.value)}
-              className="px-3 py-1.5 rounded-xl bg-white border border-[#73a7b3] text-xs text-[#0F172A] font-mono font-bold focus:ring-2 focus:ring-[#0F172A] cursor-pointer"
+              className="px-3 py-1.5 rounded-xl bg-white border border-[#73a7b3] text-xs text-[#0F172A] font-mono font-bold focus:ring-2 focus:ring-[#0F172A] cursor-pointer max-w-[240px] sm:max-w-xs truncate flex-1 sm:flex-none"
             >
               {allTeams.map((t) => (
                 <option key={t.id} value={t.vehicle_registration_no}>
@@ -661,14 +677,7 @@ export const DeliveryTeamPortal: React.FC = () => {
               ))}
             </select>
 
-            <button
-              onClick={() => fetchPortalData(currentRegNoRef.current)}
-              disabled={loading}
-              className="p-2 rounded-xl bg-[#A4CCD9] hover:bg-[#C4E1E6] text-[#0F172A] border border-[#73a7b3] transition-all cursor-pointer"
-              title="Refresh Portal Data"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            </button>
+            <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
           </div>
         </div>
       </header>
@@ -1569,8 +1578,8 @@ export const DeliveryTeamPortal: React.FC = () => {
 
       {/* MODAL: Offer Onboarded Stock to Nearby Outlets */}
       {isOfferModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in">
-          <div className="w-full max-w-lg bg-white rounded-3xl border border-[#8DBCC7] p-6 shadow-2xl space-y-4 text-left text-[#0F172A]">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-fade-in overflow-y-auto">
+          <div className="w-full max-w-lg bg-white rounded-3xl border border-[#8DBCC7] p-5 sm:p-6 shadow-2xl space-y-4 text-left text-[#0F172A] max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-3 border-b border-[#C4E1E6]">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-[#EBFFD8] border border-[#8DBCC7] text-[#0F172A] flex items-center justify-center font-bold">
@@ -1602,7 +1611,7 @@ export const DeliveryTeamPortal: React.FC = () => {
 
             <div className="space-y-3.5 text-xs">
               <div>
-                <div className="flex items-center justify-between mb-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 mb-1.5">
                   <label className="block text-[#0F172A] font-bold">
                     Select Recipient Outlet (Nearby / Area Stores):
                   </label>
@@ -1665,7 +1674,7 @@ export const DeliveryTeamPortal: React.FC = () => {
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-[#C4E1E6]">
+            <div className="flex flex-wrap items-center justify-end gap-2.5 pt-3 border-t border-[#C4E1E6]">
               <button
                 type="button"
                 onClick={() => setIsOfferModalOpen(false)}

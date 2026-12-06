@@ -33,6 +33,7 @@ export const OutletRequisitionModal: React.FC<OutletRequisitionModalProps> = ({
     initialProductId || (products.length > 0 ? products[0].product_id : '')
   );
   const [quantity, setQuantity] = useState<number>(50);
+  const [bulkItems, setBulkItems] = useState<{ product_id: number; quantity: number }[]>([]);
   const [urgency, setUrgency] = useState<'NORMAL' | 'HIGH' | 'CRITICAL'>('NORMAL');
   const [remarks, setRemarks] = useState<string>('');
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -51,20 +52,38 @@ export const OutletRequisitionModal: React.FC<OutletRequisitionModalProps> = ({
 
   const currentProduct = products.find((p) => String(p.product_id) === String(selectedProductId));
 
+  const handleAddBulkItem = () => {
+    const qty = Number(quantity);
+    if (!selectedProductId || isNaN(qty) || qty <= 0) return;
+    const pid = Number(selectedProductId);
+    setBulkItems((prev) => {
+      const existing = prev.find((i) => i.product_id === pid);
+      if (existing) {
+        return prev.map((i) => (i.product_id === pid ? { ...i, quantity: i.quantity + qty } : i));
+      }
+      return [...prev, { product_id: pid, quantity: qty }];
+    });
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setSuccessMsg(null);
 
     const qty = Number(quantity);
-    if (!selectedProductId) {
-      setError('Please select a beverage product.');
+    const itemsToSend =
+      bulkItems.length > 0
+        ? bulkItems
+        : selectedProductId && !isNaN(qty) && qty > 0
+        ? [{ product_id: Number(selectedProductId), quantity: qty }]
+        : [];
+
+    if (itemsToSend.length === 0) {
+      setError('Please select at least one beverage product and valid order quantity.');
       return;
     }
-    if (isNaN(qty) || qty <= 0) {
-      setError('Please enter a valid order quantity.');
-      return;
-    }
+
+    const totalCases = itemsToSend.reduce((s, i) => s + i.quantity, 0);
 
     setSubmitting(true);
     try {
@@ -72,8 +91,9 @@ export const OutletRequisitionModal: React.FC<OutletRequisitionModalProps> = ({
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          product_id: Number(selectedProductId),
-          quantity: qty,
+          items: itemsToSend,
+          product_id: itemsToSend[0].product_id,
+          quantity: itemsToSend[0].quantity,
           urgency,
           remarks: remarks.trim() || undefined,
         }),
@@ -82,7 +102,7 @@ export const OutletRequisitionModal: React.FC<OutletRequisitionModalProps> = ({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to submit requisition');
 
-      // Realtime broadcast notification to Pre-Sales Officer (PSR)
+      // Realtime broadcast notification to Pre-Sales Officer (PSR) — single notification for entire order
       try {
         const bc = new BroadcastChannel('fizzdrop_realtime_events');
         const psrId = data.psr_id || preSalesOfficer?.id;
@@ -94,11 +114,14 @@ export const OutletRequisitionModal: React.FC<OutletRequisitionModalProps> = ({
           recipientUserId: psrUserId,
           referenceId: psrId,
           referenceCode: data.requisition_code,
-          title: `New Restock Order from ${outletName}`,
-          message: `Outlet ${outletName} placed an order for ${qty} cases of ${prodLabel} (${urgency} Priority).`,
+          title:
+            itemsToSend.length > 1
+              ? `New Bulk Restock Order (${itemsToSend.length} Products) from ${outletName}`
+              : `New Restock Order from ${outletName}`,
+          message: `Outlet ${outletName} placed an order for ${totalCases} cases (${prodLabel}) (${urgency} Priority).`,
           outlet_id: outletId,
           outlet_name: outletName,
-          quantity: qty,
+          quantity: totalCases,
           product_name: prodLabel,
           urgency,
         });
@@ -106,6 +129,7 @@ export const OutletRequisitionModal: React.FC<OutletRequisitionModalProps> = ({
       } catch (err) {}
 
       setSuccessMsg(data.message || 'Order placed with Route Pre-Sales Officer!');
+      setBulkItems([]);
       setTimeout(() => {
         if (onSubmitted) onSubmitted();
         onClose();
@@ -119,23 +143,23 @@ export const OutletRequisitionModal: React.FC<OutletRequisitionModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[115] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-md animate-fade-in"
+      className="fixed inset-0 z-[115] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-md animate-fade-in overflow-y-auto"
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="relative w-full max-w-lg bg-white rounded-3xl border border-[#E2C799] shadow-2xl overflow-hidden animate-scale-up"
+        className="relative w-full max-w-lg max-h-[92vh] flex flex-col bg-white rounded-3xl border border-[#E2C799] shadow-2xl overflow-hidden animate-scale-up my-auto"
       >
-        <div className="h-2.5 w-full bg-gradient-to-r from-[#FFD18D] via-[#FDECAD] to-[#F7E6C9]" />
+        <div className="h-2.5 w-full bg-gradient-to-r from-[#FFD18D] via-[#FDECAD] to-[#F7E6C9] shrink-0" />
 
         <button
           onClick={onClose}
-          className="absolute top-4 right-4 p-2 rounded-full bg-[#FAF4EB] hover:bg-[#F7E6C9] text-[#2D2319] transition-colors cursor-pointer"
+          className="absolute top-4 right-4 p-2 rounded-full bg-[#FAF4EB] hover:bg-[#F7E6C9] text-[#2D2319] transition-colors cursor-pointer z-10"
         >
           <X className="w-4 h-4" />
         </button>
 
-        <form onSubmit={handleSubmit} className="p-6 sm:p-7 space-y-4">
+        <form onSubmit={handleSubmit} className="p-6 sm:p-7 space-y-4 overflow-y-auto flex-1 min-h-0">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 rounded-2xl bg-[#FFD18D] text-[#2D2319] flex items-center justify-center shadow-md shadow-[#FFD18D]/30">
               <Truck className="w-6 h-6" />
@@ -202,18 +226,34 @@ export const OutletRequisitionModal: React.FC<OutletRequisitionModalProps> = ({
             </select>
           </div>
 
-          {/* Quantity */}
+          {/* Quantity & Add to Bulk Order */}
           <div className="space-y-1.5">
-            <label className="text-xs font-black uppercase tracking-wider text-[#6B5440]">
-              Units / Cases to Request
-            </label>
-            <input
-              type="number"
-              min="1"
-              value={quantity}
-              onChange={(e) => setQuantity(Math.max(1, parseInt(e.target.value) || 1))}
-              className="w-full py-2.5 px-4 font-mono font-black text-lg rounded-2xl border border-[#E2C799] bg-white text-[#2D2319] focus:outline-none focus:ring-2 focus:ring-[#FFD18D]"
-            />
+            <div className="flex items-center justify-between">
+              <label className="text-xs font-black uppercase tracking-wider text-[#6B5440]">
+                Units / Cases to Request
+              </label>
+              <span className="text-[10px] font-semibold text-[#78350F]">
+                {bulkItems.length > 0 ? `${bulkItems.length} product(s) in order` : 'Single or multi-product order'}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min="1"
+                value={quantity}
+                onChange={(e) => setQuantity(Math.max(1, parseInt(e.target.value) || 1))}
+                className="flex-1 py-2.5 px-4 font-mono font-black text-lg rounded-2xl border border-[#E2C799] bg-white text-[#2D2319] focus:outline-none focus:ring-2 focus:ring-[#FFD18D]"
+              />
+              <button
+                type="button"
+                onClick={handleAddBulkItem}
+                disabled={!selectedProductId || quantity <= 0}
+                className="py-2.5 px-4 rounded-2xl bg-[#FFD18D] hover:bg-[#f7c273] text-[#2D2319] font-black text-xs border border-[#E2C799] transition cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                title="Add this product to bulk order"
+              >
+                + Add Product
+              </button>
+            </div>
             <div className="flex items-center gap-1.5 pt-1">
               {[25, 50, 100, 200].map((amt) => (
                 <button
@@ -228,8 +268,73 @@ export const OutletRequisitionModal: React.FC<OutletRequisitionModalProps> = ({
             </div>
           </div>
 
+          {/* Queued Multi-Product List */}
+          {bulkItems.length > 0 && (
+            <div className="p-3 rounded-2xl bg-[#FAF4EB] border border-[#E2C799] space-y-2">
+              <div className="flex items-center justify-between text-[11px] font-black uppercase tracking-wider text-[#78350F]">
+                <span>Order Cart ({bulkItems.length} Products)</span>
+                <span className="font-mono">{bulkItems.reduce((s, i) => s + i.quantity, 0)} Cases</span>
+              </div>
+              <div className="space-y-1.5 max-h-36 overflow-y-auto">
+                {bulkItems.map((it) => {
+                  const prod = products.find((p) => Number(p.product_id) === it.product_id);
+                  const rate = Number((prod as any)?.outlet_price || (prod as any)?.base_price || 0);
+                  return (
+                    <div
+                      key={it.product_id}
+                      className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-white border border-[#E2C799]/70 text-xs"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-bold text-[#2D2319] truncate">
+                          {prod ? `${prod.brand} ${prod.flavor_variant}` : `Product #${it.product_id}`}
+                        </p>
+                        <p className="text-[10px] text-[#6B5440] font-mono">
+                          {it.quantity} × ৳{rate.toFixed(2)} = ৳{(rate * it.quantity).toLocaleString()}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setBulkItems((prev) => prev.filter((x) => x.product_id !== it.product_id))}
+                        className="text-rose-600 hover:text-rose-800 font-bold px-1.5 cursor-pointer shrink-0"
+                        title="Remove"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           {/* Wholesale Pricing Preview */}
-          {currentProduct && (
+          {bulkItems.length > 0 ? (
+            <div className="p-3 rounded-2xl bg-[#F5F1BB]/50 border border-[#D9D384] flex items-center justify-between text-xs">
+              <div>
+                <span className="text-[10px] uppercase font-bold text-[#78350F] block tracking-wider">
+                  Total Bulk Volume
+                </span>
+                <span className="font-mono text-sm font-bold text-[#2D2319]">
+                  {bulkItems.reduce((s, i) => s + i.quantity, 0)} cases ({bulkItems.length} products)
+                </span>
+              </div>
+              <div className="text-right">
+                <span className="text-[10px] uppercase font-bold text-[#78350F] block tracking-wider">
+                  Estimated Bulk Cost
+                </span>
+                <span className="font-mono text-sm font-bold text-[#2D2319]">
+                  ৳
+                  {bulkItems
+                    .reduce((sum, it) => {
+                      const prod = products.find((p) => Number(p.product_id) === it.product_id);
+                      const rate = Number((prod as any)?.outlet_price || (prod as any)?.base_price || 0);
+                      return sum + rate * it.quantity;
+                    }, 0)
+                    .toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                </span>
+              </div>
+            </div>
+          ) : currentProduct && (
             <div className="p-3 rounded-2xl bg-[#F5F1BB]/50 border border-[#D9D384] flex items-center justify-between text-xs">
               <div>
                 <span className="text-[10px] uppercase font-bold text-[#78350F] block tracking-wider">
@@ -312,7 +417,11 @@ export const OutletRequisitionModal: React.FC<OutletRequisitionModalProps> = ({
               ) : (
                 <>
                   <Check className="w-4 h-4 text-[#FFD18D]" />
-                  <span>Send Order to Pre-Sales Officer</span>
+                  <span>
+                    {bulkItems.length > 0
+                      ? `Send Single Order (${bulkItems.length} Products)`
+                      : 'Send Order to Pre-Sales Officer'}
+                  </span>
                 </>
               )}
             </button>

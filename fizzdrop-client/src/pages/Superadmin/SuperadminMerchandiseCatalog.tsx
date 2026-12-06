@@ -1,3 +1,4 @@
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useState, useEffect } from 'react';
 import {
   Sparkles,
@@ -143,14 +144,7 @@ export const SuperadminMerchandiseCatalog: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-3">
-          <button
-            onClick={fetchMerchandise}
-            disabled={loading}
-            className="p-3 rounded-2xl bg-[#FFF9F0] hover:bg-[#CFE0D2] border border-[#D9CBB8] text-[#19241D] transition-all cursor-pointer"
-            title="Refresh Catalog"
-          >
-            <RefreshCw className={`w-4 h-4 text-[#19241D] ${loading ? 'animate-spin' : ''}`} />
-          </button>
+          <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
           <button
             onClick={() => {
               setEditingItem(null);

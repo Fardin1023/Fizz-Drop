@@ -49,6 +49,25 @@ export interface User {
     active_orders_count?: number;
     pending_refunds_count?: number;
   };
+  rsm?: {
+    id: number;
+    code: string;
+    name: string;
+    email?: string;
+    phone?: string;
+    division?: string;
+  };
+  asm?: {
+    id: number;
+    code: string;
+    name: string;
+    email?: string;
+    phone?: string;
+    district_id?: number;
+    district_name?: string;
+    division?: string;
+    rsm_id?: number;
+  };
 }
 
 interface AuthContextType {
@@ -60,16 +79,22 @@ interface AuthContextType {
   isOutlet: boolean;
   isSalesOfficer: boolean;
   isPsr: boolean;
+  isRsm: boolean;
+  isAsm: boolean;
+  isDelivery: boolean;
   outlet: User['outlet'] | null;
   salesOfficer: User['sales_officer'] | null;
   psr: User['pre_sales_officer'] | null;
   isLoading: boolean;
-  login: (email: string, password?: string) => Promise<{ success: boolean; error?: string }>;
+  login: (email: string, password?: string) => Promise<{ success: boolean; error?: string; user?: User }>;
   loginAsSupplier: (email?: string) => Promise<{ success: boolean; error?: string }>;
   loginAsSuperadmin: () => Promise<{ success: boolean; error?: string }>;
   loginAsOutlet: (outletId?: number, email?: string, password?: string) => Promise<{ success: boolean; error?: string }>;
   loginAsSalesOfficer: (officerId?: number, email?: string, password?: string) => Promise<{ success: boolean; error?: string }>;
   loginAsPsr: (psrId?: number, email?: string, password?: string) => Promise<{ success: boolean; error?: string }>;
+  loginAsRsm: (rsmId?: number, email?: string) => Promise<{ success: boolean; error?: string }>;
+  loginAsAsm: (asmId?: number, email?: string) => Promise<{ success: boolean; error?: string }>;
+  loginAsDelivery: (email?: string) => Promise<{ success: boolean; error?: string }>;
   registerOutlet: (outletData: any) => Promise<{ success: boolean; error?: string }>;
   logout: () => void;
 }
@@ -117,14 +142,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         (u.email || '').toLowerCase().includes('superadmin')
       );
 
-      const isSalesOfficer = (
-        u.role_id === 6 ||
-        u.roleId === 6 ||
-        (u.role_name || u.role || '').toLowerCase().includes('officer') ||
-        (u.email || '').toLowerCase().includes('.so@') ||
-        Boolean(data.sales_officer || u.sales_officer)
-      );
-
       const isPsr = (
         u.role_id === 7 ||
         u.roleId === 7 ||
@@ -134,15 +151,56 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         Boolean(data.pre_sales_officer || data.psr || u.pre_sales_officer)
       );
 
+      const isSalesOfficer = (
+        !isPsr && (
+          u.role_id === 6 ||
+          u.roleId === 6 ||
+          ((u.role_name || u.role || '').toLowerCase().includes('officer') &&
+            !(u.role_name || u.role || '').toLowerCase().includes('presales')) ||
+          (u.email || '').toLowerCase().includes('.so@') ||
+          Boolean(data.sales_officer || u.sales_officer)
+        )
+      );
+
+      const isCustomer = (
+        !isPsr && !isSalesOfficer && (
+          u.role_id === 5 ||
+          u.roleId === 5 ||
+          (u.role_name || u.role || '').toLowerCase().includes('customer')
+        )
+      );
+
+      const isRsmRole = (
+        u.role_id === 8 ||
+        u.roleId === 8 ||
+        (u.role_name || u.role || '').toLowerCase() === 'rsm' ||
+        Boolean(data.rsm || u.rsm)
+      );
+
+      const isAsmRole = (
+        u.role_id === 9 ||
+        u.roleId === 9 ||
+        (u.role_name || u.role || '').toLowerCase() === 'asm' ||
+        Boolean(data.asm || u.asm)
+      );
+
+      const isDeliveryRole = (
+        u.role_id === 10 ||
+        u.roleId === 10 ||
+        (u.role_name || u.role || '').toLowerCase().includes('delivery')
+      );
+
       const isSupplier = (
-        u.role_id === 3 ||
-        u.roleId === 3 ||
-        (u.role_name || u.role || '').toLowerCase().includes('supplier') ||
-        (u.email || '').toLowerCase().includes('supplier')
+        !isRsmRole && !isAsmRole && !isDeliveryRole && (
+          u.role_id === 3 ||
+          u.roleId === 3 ||
+          (u.role_name || u.role || '').toLowerCase().includes('supplier') ||
+          (u.email || '').toLowerCase().includes('supplier')
+        )
       );
 
       const isOutlet = (
-        !isSupplier && !isSuper && !isSalesOfficer && !isPsr && (
+        !isSupplier && !isSuper && !isSalesOfficer && !isPsr && !isRsmRole && !isAsmRole && !isDeliveryRole && (
           u.role_id === 2 ||
           u.roleId === 2 ||
           (u.role_name || u.role || '').toLowerCase().includes('outlet') ||
@@ -151,14 +209,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       );
 
       const normalizedUser: User = {
-        user_id: u.user_id ?? u.userId ?? (isSuper ? 99 : (isSalesOfficer ? 6 : (isPsr ? 7 : (isOutlet ? 2 : 21)))),
+        user_id: u.user_id ?? u.userId ?? (isSuper ? 99 : (isPsr ? 7 : (isSalesOfficer ? 6 : (isRsmRole ? 8 : (isAsmRole ? 9 : (isDeliveryRole ? 10 : (isOutlet ? 2 : (isCustomer ? 5 : 21)))))))),
         email: u.email,
-        role_id: isSuper ? 4 : (isSalesOfficer ? 6 : (isPsr ? 7 : (isOutlet ? 2 : 3))),
-        role_name: isSuper ? 'Superadmin' : (isSalesOfficer ? 'SalesOfficer' : (isPsr ? 'PreSalesOfficer' : (isOutlet ? 'Outlet' : 'Supplier'))),
+        role_id: isSuper ? 4 : (isPsr ? 7 : (isSalesOfficer ? 6 : (isRsmRole ? 8 : (isAsmRole ? 9 : (isDeliveryRole ? 10 : (isOutlet ? 2 : (isCustomer ? 5 : 3))))))),
+        role_name: isSuper ? 'Superadmin' : (isPsr ? 'PreSalesOfficer' : (isSalesOfficer ? 'SalesOfficer' : (isRsmRole ? 'RSM' : (isAsmRole ? 'ASM' : (isDeliveryRole ? 'DeliveryTeam' : (isOutlet ? 'Outlet' : (isCustomer ? 'Customer' : 'Supplier'))))))),
         branch_id: isOutlet ? (u.branch_id ?? u.branchId ?? 2) : null,
         outlet: isOutlet ? (data.outlet || u.outlet) : undefined,
         sales_officer: data.sales_officer || u.sales_officer,
         pre_sales_officer: data.pre_sales_officer || data.psr || u.pre_sales_officer,
+        rsm: data.rsm || u.rsm,
+        asm: data.asm || u.asm,
       };
 
       setToken(data.token);
@@ -166,7 +226,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       localStorage.setItem('fizzdrop_token', data.token);
       localStorage.setItem('fizzdrop_user', JSON.stringify(normalizedUser));
 
-      return { success: true };
+      return { success: true, user: normalizedUser };
     } catch (err: any) {
       return { success: false, error: err.message || 'Server connection error' };
     }
@@ -320,6 +380,89 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     return login('superadmin@fizzdrop.com', 'Password123!');
   };
 
+  const loginAsRsm = async (rsmId?: number, email?: string) => {
+    try {
+      const res = await fetch('http://localhost:8080/api/auth/rsm/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ rsm_id: rsmId, email }),
+      });
+      const data = await res.json();
+      if (!res.ok) return { success: false, error: data.error || 'RSM login failed' };
+      const u = data.user;
+      const normalizedUser: User = {
+        user_id: u.user_id ?? 300,
+        email: u.email,
+        role_id: 8,
+        role_name: 'RSM',
+        branch_id: null,
+        rsm: data.rsm,
+      };
+      setToken(data.token);
+      setUser(normalizedUser);
+      localStorage.setItem('fizzdrop_token', data.token);
+      localStorage.setItem('fizzdrop_user', JSON.stringify(normalizedUser));
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Server connection error' };
+    }
+  };
+
+  const loginAsAsm = async (asmId?: number, email?: string) => {
+    try {
+      const res = await fetch('http://localhost:8080/api/auth/asm/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ asm_id: asmId, email }),
+      });
+      const data = await res.json();
+      if (!res.ok) return { success: false, error: data.error || 'ASM login failed' };
+      const u = data.user;
+      const normalizedUser: User = {
+        user_id: u.user_id ?? 400,
+        email: u.email,
+        role_id: 9,
+        role_name: 'ASM',
+        branch_id: null,
+        asm: data.asm,
+      };
+      setToken(data.token);
+      setUser(normalizedUser);
+      localStorage.setItem('fizzdrop_token', data.token);
+      localStorage.setItem('fizzdrop_user', JSON.stringify(normalizedUser));
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Server connection error' };
+    }
+  };
+
+  const loginAsDelivery = async (email?: string) => {
+    try {
+      const res = await fetch('http://localhost:8080/api/auth/delivery/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      const data = await res.json();
+      if (!res.ok) return { success: false, error: data.error || 'Delivery Team login failed' };
+      const u = data.user;
+      const normalizedUser: User = {
+        user_id: u.user_id ?? 500,
+        email: u.email,
+        role_id: 10,
+        role_name: 'DeliveryTeam',
+        branch_id: null,
+      };
+      setToken(data.token);
+      setUser(normalizedUser);
+      localStorage.setItem('fizzdrop_token', data.token);
+      localStorage.setItem('fizzdrop_user', JSON.stringify(normalizedUser));
+      return { success: true };
+    } catch (err: any) {
+      return { success: false, error: err.message || 'Server connection error' };
+    }
+  };
+
   const logout = () => {
     setUser(null);
     setToken(null);
@@ -334,13 +477,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       user?.email?.toLowerCase().includes('superadmin')
   );
 
-  const isSalesOfficer = Boolean(
-    user?.role_id === 6 ||
-      user?.role_name?.toLowerCase().includes('officer') ||
-      user?.email?.toLowerCase().includes('.so@') ||
-      Boolean(user?.sales_officer)
-  );
-
   const isPsr = Boolean(
     user?.role_id === 7 ||
       user?.role_name?.toLowerCase().includes('psr') ||
@@ -349,13 +485,43 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       Boolean(user?.pre_sales_officer)
   );
 
+  const isSalesOfficer = Boolean(
+    !isPsr && (
+      user?.role_id === 6 ||
+      (user?.role_name?.toLowerCase().includes('officer') &&
+        !user?.role_name?.toLowerCase().includes('presales')) ||
+      user?.email?.toLowerCase().includes('.so@') ||
+      Boolean(user?.sales_officer)
+    )
+  );
+
+  const isRsm = Boolean(
+    user?.role_id === 8 ||
+      user?.role_name?.toLowerCase() === 'rsm' ||
+      Boolean(user?.rsm)
+  );
+
+  const isAsm = Boolean(
+    user?.role_id === 9 ||
+      user?.role_name?.toLowerCase() === 'asm' ||
+      Boolean(user?.asm)
+  );
+
+  const isDelivery = Boolean(
+    user?.role_id === 10 ||
+      user?.role_name?.toLowerCase().includes('delivery')
+  );
+
   const isSupplier = Boolean(
     (user?.role_id === 3 ||
       user?.role_name?.toLowerCase().includes('supplier') ||
       user?.email?.toLowerCase().includes('supplier')) &&
       !isSalesOfficer &&
       !isSuperadmin &&
-      !isPsr
+      !isPsr &&
+      !isRsm &&
+      !isAsm &&
+      !isDelivery
   );
 
   const isOutlet = Boolean(
@@ -365,7 +531,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       !isSupplier &&
       !isSalesOfficer &&
       !isSuperadmin &&
-      !isPsr
+      !isPsr &&
+      !isRsm &&
+      !isAsm &&
+      !isDelivery
   );
 
   return (
@@ -379,6 +548,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         isOutlet,
         isSalesOfficer,
         isPsr,
+        isRsm,
+        isAsm,
+        isDelivery,
         outlet: user?.outlet || null,
         salesOfficer: user?.sales_officer || null,
         psr: user?.pre_sales_officer || null,
@@ -389,6 +561,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         loginAsOutlet,
         loginAsSalesOfficer,
         loginAsPsr,
+        loginAsRsm,
+        loginAsAsm,
+        loginAsDelivery,
         registerOutlet,
         logout,
       }}

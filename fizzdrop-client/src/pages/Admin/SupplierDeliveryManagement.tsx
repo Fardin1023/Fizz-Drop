@@ -1,3 +1,5 @@
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
+import { useAuth } from '../../context/AuthContext';
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import DeliveryFleetMap from '../../components/Map/DeliveryFleetMap';
@@ -132,6 +134,7 @@ export const SupplierDeliveryManagement: React.FC<SupplierDeliveryManagementProp
   userId = 4,
   supplierId,
 }) => {
+  const { isSuperadmin } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const urlSupplierId = searchParams.get('supplierId') ? Number(searchParams.get('supplierId')) : undefined;
   const [activeSupplierId, setActiveSupplierId] = useState<number | undefined>(supplierId || urlSupplierId || undefined);
@@ -508,8 +511,8 @@ export const SupplierDeliveryManagement: React.FC<SupplierDeliveryManagementProp
 
   return (
     <div className="space-y-6">
-      {/* 0. Dedicated Supplier Profile Switcher Bar */}
-      {allSuppliers.length > 0 && (
+      {/* 0. Dedicated Supplier Profile Switcher Bar (Superadmin only) */}
+      {isSuperadmin && allSuppliers.length > 0 && (
         <div className="bg-[#DEFDEF] border border-[#15221C]/20 rounded-2xl p-2 sm:p-2.5 shadow-xs">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="flex items-center gap-1.5 shrink-0">
@@ -580,14 +583,7 @@ export const SupplierDeliveryManagement: React.FC<SupplierDeliveryManagementProp
             <Send className="w-3.5 h-3.5" />
             <span>Dispatch Vehicle to Outlets</span>
           </button>
-          <button
-            onClick={() => fetchData()}
-            disabled={loading}
-            className="p-2.5 rounded-2xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-all cursor-pointer"
-            title="Refresh Deliveries"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
+          <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
         </div>
       </div>
 

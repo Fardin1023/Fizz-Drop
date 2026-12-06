@@ -1,3 +1,4 @@
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useState, useEffect } from 'react';
 import {
   DollarSign,
@@ -301,14 +302,7 @@ export const SupplierTransactionsView: React.FC = () => {
             <span>CSV</span>
           </button>
 
-          <button
-            onClick={fetchData}
-            disabled={loading}
-            className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 transition-all cursor-pointer"
-            title="Refresh Ledger"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
+          <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
         </div>
       </div>
 

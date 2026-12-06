@@ -1,3 +1,4 @@
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useState, useEffect } from 'react';
 import {
   Wallet,
@@ -365,14 +366,7 @@ export const SupplierWalletModal: React.FC<SupplierWalletModalProps> = ({
                 <span className="text-xs text-slate-300 font-sans">BDT Credit</span>
               </div>
             </div>
-            <button
-              onClick={fetchWallet}
-              disabled={loading}
-              title="Refresh Balance"
-              className="p-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 transition-colors"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-            </button>
+            <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
           </div>
 
           {/* Sub Navigation Tabs */}

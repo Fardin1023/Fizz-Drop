@@ -1,3 +1,4 @@
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useEffect, useState } from 'react';
 import {
   ShieldCheck,
@@ -352,14 +353,7 @@ export const SuperadminAccessRights: React.FC = () => {
               <Trash2 className="w-2.5 h-2.5 text-red-600" />
               {purging ? 'Purging...' : 'Purge Data'}
             </button>
-            <button
-              onClick={fetchOverview}
-              disabled={loading}
-              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold transition-all shadow-xs active:scale-95 text-slate-800 bg-[#BDC3C7] hover:bg-white cursor-pointer"
-            >
-              <RefreshCw className={`w-2.5 h-2.5 ${loading ? 'animate-spin' : ''}`} />
-              Refresh
-            </button>
+            <LoadingIndicator loading={Boolean(loading)} iconClassName="w-2.5 h-2.5" />
           </div>
         </div>
 
@@ -369,7 +363,7 @@ export const SuperadminAccessRights: React.FC = () => {
             <div className="bg-black/30 rounded-md px-2 py-1 border border-white/15 flex items-center justify-between gap-1">
               <div className="min-w-0 leading-tight">
                 <span className="text-[10px] font-semibold block truncate" style={{ color: '#E2E8F0' }}>ASMs</span>
-                <span className="text-[8px] font-mono text-emerald-300">ASM-1001+</span>
+                <span className="text-[8px] font-mono font-bold" style={{ color: '#6EE7B7' }}>ASM-1001+</span>
               </div>
               <span className="text-xs sm:text-sm font-black" style={{ color: '#FFFFFF' }}>{summary.total_asms}</span>
             </div>
@@ -377,7 +371,7 @@ export const SuperadminAccessRights: React.FC = () => {
             <div className="bg-black/30 rounded-md px-2 py-1 border border-white/15 flex items-center justify-between gap-1">
               <div className="min-w-0 leading-tight">
                 <span className="text-[10px] font-semibold block truncate" style={{ color: '#E2E8F0' }}>Sales Officers</span>
-                <span className="text-[8px] font-mono text-sky-300">SO-2001+</span>
+                <span className="text-[8px] font-mono font-bold" style={{ color: '#7DD3FC' }}>SO-2001+</span>
               </div>
               <span className="text-xs sm:text-sm font-black" style={{ color: '#FFFFFF' }}>{summary.total_sales_officers}</span>
             </div>
@@ -385,7 +379,7 @@ export const SuperadminAccessRights: React.FC = () => {
             <div className="bg-black/30 rounded-md px-2 py-1 border border-white/15 flex items-center justify-between gap-1">
               <div className="min-w-0 leading-tight">
                 <span className="text-[10px] font-semibold block truncate" style={{ color: '#E2E8F0' }}>Suppliers</span>
-                <span className="text-[8px] font-mono text-amber-300">Sup-3001+</span>
+                <span className="text-[8px] font-mono font-bold" style={{ color: '#FCD34D' }}>Sup-3001+</span>
               </div>
               <span className="text-xs sm:text-sm font-black" style={{ color: '#FFFFFF' }}>{summary.total_suppliers}</span>
             </div>
@@ -393,7 +387,7 @@ export const SuperadminAccessRights: React.FC = () => {
             <div className="bg-black/30 rounded-md px-2 py-1 border border-white/15 flex items-center justify-between gap-1">
               <div className="min-w-0 leading-tight">
                 <span className="text-[10px] font-semibold block truncate" style={{ color: '#E2E8F0' }}>PSRs</span>
-                <span className="text-[8px] font-mono text-purple-300">PSR-4001+</span>
+                <span className="text-[8px] font-mono font-bold" style={{ color: '#D8B4FE' }}>PSR-4001+</span>
               </div>
               <span className="text-xs sm:text-sm font-black" style={{ color: '#FFFFFF' }}>{summary.total_psrs}</span>
             </div>

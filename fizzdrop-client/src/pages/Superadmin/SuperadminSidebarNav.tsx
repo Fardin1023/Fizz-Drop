@@ -79,8 +79,10 @@ export const SuperadminSidebarNav: React.FC<SuperadminSidebarNavProps> = ({
   onOpenDbConfig,
   isDbConnected = true,
 }) => {
-  // Navigation expansion state (default: expanded on desktop, toggleable)
-  const [isExpanded, setIsExpanded] = useState<boolean>(true);
+  // Navigation expansion state (expanded on desktop >=1024px, collapsed icon rail on mobile)
+  const [isExpanded, setIsExpanded] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
+  );
   const [hoveredCategory, setHoveredCategory] = useState<string | null>(null);
   const [isProfileHovered, setIsProfileHovered] = useState<boolean>(false);
   const flyoutTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -157,12 +159,19 @@ export const SuperadminSidebarNav: React.FC<SuperadminSidebarNavProps> = ({
 
   return (
     <aside
-      className="relative z-40 shrink-0 select-none transition-all duration-300"
+      className="relative z-30 shrink-0 select-none transition-all duration-300"
       aria-label="Superadmin Primary Navigation"
     >
-      <div className="flex items-start">
+      {isExpanded && (
+        <div
+          className="lg:hidden fixed inset-0 bg-black/25 z-40"
+          onClick={() => setIsExpanded(false)}
+          aria-hidden="true"
+        />
+      )}
+      <div className="flex items-start relative z-50">
         {/* ================= 1. PALE MINT GREEN ICON CAPSULE RAIL ================= */}
-        <div className="w-16 sm:w-[70px] bg-[#A9C2AF] text-[#102618] rounded-[32px] p-3 py-4 shadow-xl border border-[#8FA996] flex flex-col items-center justify-between min-h-[580px] lg:min-h-[640px] shrink-0 relative transition-colors duration-300">
+        <div className="w-14 sm:w-[70px] bg-[#A9C2AF] text-[#102618] rounded-[28px] sm:rounded-[32px] p-2 sm:p-3 py-3 sm:py-4 shadow-xl border border-[#8FA996] flex flex-col items-center justify-between min-h-[480px] sm:min-h-[580px] lg:min-h-[640px] shrink-0 relative transition-colors duration-300">
           {/* Top Brand Logo with Deep Forest & Mint Glow Accent */}
           <div className="flex flex-col items-center gap-3">
             <div className="relative group cursor-pointer" title="Superadmin Operations Hub">
@@ -306,7 +315,7 @@ export const SuperadminSidebarNav: React.FC<SuperadminSidebarNavProps> = ({
 
         {/* ================= 2. EXPANDED CLEAN WARM-CREAM DRAWER ================= */}
         {isExpanded && (
-          <div className="w-64 sm:w-72 bg-[#FFFDF7] rounded-[32px] p-5 shadow-2xl border border-[#D9CBB8] flex flex-col justify-between min-h-[580px] lg:min-h-[640px] ml-2 animate-fade-in transition-all duration-300">
+          <div className="absolute left-[62px] top-0 z-50 lg:static w-[230px] sm:w-72 bg-[#FFFDF7] rounded-[28px] sm:rounded-[32px] p-4 sm:p-5 shadow-2xl border border-[#D9CBB8] flex flex-col justify-between min-h-[480px] sm:min-h-[580px] lg:min-h-[640px] lg:ml-2 animate-fade-in transition-all duration-300">
             <div>
               {/* Header: "Admin" with Status Indicator */}
               <div className="flex items-center justify-between pb-4 border-b border-[#E5DECF] mb-4">
@@ -335,7 +344,12 @@ export const SuperadminSidebarNav: React.FC<SuperadminSidebarNavProps> = ({
                         return (
                           <button
                             key={item.id}
-                            onClick={() => onTabChange(item.id)}
+                            onClick={() => {
+                              onTabChange(item.id);
+                              if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+                                setIsExpanded(false);
+                              }
+                            }}
                             className={`w-full text-left px-3 py-2 rounded-xl text-xs font-semibold flex items-center justify-between transition-all duration-150 cursor-pointer ${
                               isActive
                                 ? 'bg-[#CFE0D2] text-[#101B14] font-bold border-l-3 border-[#101B14] shadow-xs pl-2.5'
@@ -376,7 +390,7 @@ export const SuperadminSidebarNav: React.FC<SuperadminSidebarNavProps> = ({
               </button>
 
               {/* Tooltip on hover */}
-              <div className="absolute -bottom-8 left-1/2 -translate-x-1/2 bg-[#101B14] text-[#EBFFD8] border border-[#25332A] text-[10px] font-bold px-2.5 py-1 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap shadow-md">
+              <div className="hidden lg:block absolute -bottom-8 left-1/2 -translate-x-1/2 bg-[#101B14] text-[#EBFFD8] border border-[#25332A] text-[10px] font-bold px-2.5 py-1 rounded-lg opacity-0 group-hover:opacity-100 transition-opacity pointer-events-none whitespace-nowrap shadow-md">
                 Collapse Navigation
               </div>
             </div>
@@ -385,7 +399,7 @@ export const SuperadminSidebarNav: React.FC<SuperadminSidebarNavProps> = ({
 
         {/* Expand Navigation Button (When Drawer is Collapsed) */}
         {!isExpanded && (
-          <div className="ml-2 self-end mb-4">
+          <div className="hidden lg:block ml-2 self-end mb-4">
             <button
               onClick={() => setIsExpanded(true)}
               className="flex items-center gap-1.5 bg-[#A9C2AF] text-[#102618] hover:bg-[#9BB7A2] text-[11px] font-bold px-3 py-1.5 rounded-full shadow-lg border border-[#8FA996] transition-all cursor-pointer hover:scale-105"

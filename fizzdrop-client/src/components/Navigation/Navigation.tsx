@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Search, ShoppingBag, Heart, MapPin, ChevronDown, Menu, X, ShieldCheck, Crown, Store } from 'lucide-react';
+import { Search, ShoppingBag, Heart, MapPin, ChevronDown, Menu, X, ShieldCheck, Crown, Store, LogIn, LogOut } from 'lucide-react';
 import fizzdropLogo from '../../assets/img/fizzdrop-logo.png';
+import { useAuth } from '../../context/AuthContext';
 
 export interface Outlet {
   branchId: number | string;
@@ -22,23 +23,24 @@ const Navigation: React.FC<NavigationProps> = ({
   onSelectBranch,
 }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const { isAuthenticated, user, logout } = useAuth();
 
   return (
     <header className="sticky top-0 z-50 w-full bg-white/95 backdrop-blur-md border-b border-[#DCE8E9] shadow-xs">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="flex h-20 sm:h-24 items-center justify-between gap-4">
+        <div className="flex h-16 sm:h-20 items-center justify-between gap-2 sm:gap-4">
           
           {/* Brand Logo */}
           <Link to="/" className="flex items-center group transition-transform duration-200 hover:scale-105 shrink-0" title="FizzDrop Beverage Co.">
             <img
               src={fizzdropLogo}
               alt="FizzDrop Beverage Co."
-              className="h-14 sm:h-18 w-auto max-w-[220px] sm:max-w-[280px] object-contain rounded-2xl bg-white shadow-xs border border-[#DCE8E9] group-hover:border-[#FF6A00] group-hover:shadow-md transition-all p-1"
+              className="h-11 sm:h-16 w-auto max-w-[135px] sm:max-w-[240px] object-contain rounded-xl sm:rounded-2xl bg-white shadow-xs border border-[#DCE8E9] group-hover:border-[#FF6A00] group-hover:shadow-md transition-all p-1"
             />
           </Link>
 
           {/* Desktop Navigation Links */}
-          <nav className="hidden md:flex items-center gap-4 text-sm font-medium text-[#3D5558]">
+          <nav className="hidden xl:flex items-center gap-3 text-sm font-medium text-[#3D5558]">
             <Link to="/shop" className="hover:text-[#FF6A00] transition-colors font-bold">
               Shop
             </Link>
@@ -97,7 +99,7 @@ const Navigation: React.FC<NavigationProps> = ({
           </nav>
 
           {/* Search, Outlet Selector & User Actions */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-1 sm:gap-2.5 shrink-0">
             {/* Search Input */}
             <div className="hidden lg:flex items-center relative">
               <Search className="absolute left-3 w-4 h-4 text-[#6B8487]" />
@@ -155,6 +157,38 @@ const Navigation: React.FC<NavigationProps> = ({
               )}
             </Link>
 
+            {/* Account / Sign In or Logout */}
+            {isAuthenticated && user ? (
+              <div className="flex items-center gap-1.5">
+                <Link
+                  to="/login"
+                  className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#EDF7F7] border border-[#DCE8E9] text-[11px] font-bold text-[#163A3C] hover:bg-[#DCF1F2] transition"
+                  title={`Signed in as ${user.email} (${user.role_name})`}
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#0F766E]" />
+                  <span>{user.role_name}</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={logout}
+                  className="p-2 rounded-xl text-[#3D5558] hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                  aria-label="Sign Out"
+                  title="Sign Out"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              </div>
+            ) : (
+              <Link
+                to="/login"
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 sm:py-2 rounded-xl bg-[#0F172A] hover:bg-[#1E293B] text-white text-[11px] sm:text-xs font-bold shadow-xs transition cursor-pointer whitespace-nowrap"
+                title="Sign In to FizzDrop Portals"
+              >
+                <LogIn className="w-3.5 h-3.5" />
+                <span>Sign In</span>
+              </Link>
+            )}
+
             {/* Account / Admin Portal */}
             <Link
               to="/superadmin"
@@ -168,7 +202,7 @@ const Navigation: React.FC<NavigationProps> = ({
             {/* Mobile Menu Toggle */}
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="md:hidden p-2 rounded-xl text-[#3D5558] hover:text-[#FF6A00]"
+              className="xl:hidden p-2 rounded-xl text-[#3D5558] hover:text-[#FF6A00]"
               aria-label="Toggle menu"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -180,7 +214,7 @@ const Navigation: React.FC<NavigationProps> = ({
 
       {/* Mobile Navigation Drawer */}
       {mobileMenuOpen && (
-        <div className="md:hidden border-t border-zinc-200 dark:border-zinc-800 bg-white dark:bg-zinc-950 px-4 py-4 space-y-3">
+        <div className="xl:hidden border-t border-[#DCE8E9] bg-white px-4 py-4 space-y-3 shadow-lg">
           {/* Mobile Outlet Selector */}
           <div className="flex items-center gap-2 p-2 rounded-xl bg-zinc-100 dark:bg-zinc-900 text-xs text-zinc-700 dark:text-zinc-300">
             <MapPin className="w-4 h-4 text-indigo-600 shrink-0" />

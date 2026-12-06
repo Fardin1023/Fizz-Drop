@@ -1,3 +1,4 @@
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useState, useEffect } from 'react';
 import {
   MapPin,
@@ -454,14 +455,7 @@ export const SupplierProfileSettings: React.FC<SupplierProfileSettingsProps> = (
               Select your single operational division and choose multiple cities/districts covered within that division.
             </p>
           </div>
-          <button
-            type="button"
-            onClick={fetchData}
-            className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-500 transition-colors cursor-pointer"
-            title="Reload settings"
-          >
-            <RefreshCw className="w-4 h-4" />
-          </button>
+          <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
         </div>
 
         <div className="space-y-5">

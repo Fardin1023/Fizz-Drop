@@ -1,3 +1,5 @@
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
+import { useAuth } from '../../context/AuthContext';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   PackageCheck,
@@ -148,6 +150,7 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('ALL');
   const [viewTab, setViewTab] = useState<'superadmin-purchases' | 'products' | 'officers' | 'ledger'>('superadmin-purchases');
 
+  const { isSuperadmin } = useAuth();
   const [currentSupplier, setCurrentSupplier] = useState<any>(null);
   const [allSuppliers, setAllSuppliers] = useState<any[]>([]);
   const [selectedSupplierId, setSelectedSupplierId] = useState<number | undefined>(undefined);
@@ -272,7 +275,7 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0 ml-auto">
-            {allSuppliers && allSuppliers.length > 1 && (
+            {isSuperadmin && allSuppliers && allSuppliers.length > 1 && (
               <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-white/20 hover:bg-white/25 border border-white/25 text-[11px] font-bold transition-all">
                 <Warehouse className="w-3 h-3 text-blue-200" />
                 <select
@@ -293,15 +296,7 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
                 </select>
               </div>
             )}
-            <button
-              onClick={() => fetchData()}
-              disabled={loading}
-              className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white/15 hover:bg-white/25 active:scale-95 text-white text-[11px] font-bold transition-all border border-white/25 shadow-2xs cursor-pointer whitespace-nowrap"
-              title="Refresh tracking data"
-            >
-              <RefreshCw className={`w-3 h-3 ${loading ? 'animate-spin' : ''}`} />
-              <span>Refresh</span>
-            </button>
+            <LoadingIndicator loading={Boolean(loading)} iconClassName="w-3 h-3" />
             {onNavigateToRequisitions && (
               <button
                 onClick={onNavigateToRequisitions}

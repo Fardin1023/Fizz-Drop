@@ -127,12 +127,53 @@ export const SupplierSidebarNav: React.FC<SupplierSidebarNavProps> = ({
   ];
 
   return (
-    <aside
-      className={`shrink-0 select-none transition-all duration-300 ease-in-out ${
-        isCollapsed ? 'w-16 sm:w-[72px]' : 'w-64 sm:w-72'
-      }`}
-      aria-label="Supplier Primary Navigation"
-    >
+    <>
+      {/* Mobile Horizontal Pill Navigation */}
+      <nav
+        className="md:hidden w-full bg-[#DEFDEF]/95 backdrop-blur-xl rounded-2xl p-2 border border-[#BFC8C5] shadow-md flex items-center gap-1.5 overflow-x-auto no-scrollbar"
+        aria-label="Supplier Mobile Navigation"
+      >
+        {navItems.map((item: any) => {
+          const Icon = item.icon;
+          const isActive = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onTabChange(item.id)}
+              className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                isActive
+                  ? 'bg-[#15221C] text-[#DEFDEF] shadow-xs'
+                  : 'text-[#15221C] hover:bg-[#C8F1E8]'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <span>{item.shortLabel || item.label}</span>
+              {item.badge && (
+                <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-amber-400 text-slate-900 font-black">
+                  {item.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+        {onOpenWallet && (
+          <button
+            type="button"
+            onClick={onOpenWallet}
+            className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-[#FFE8BD] text-[#15221C] border border-[#BFC8C5] whitespace-nowrap cursor-pointer"
+          >
+            <span>Wallet: ৳{Math.round(walletBalance).toLocaleString('en-US')}</span>
+          </button>
+        )}
+      </nav>
+
+      <aside
+        className={`hidden md:block shrink-0 select-none transition-all duration-300 ease-in-out ${
+          isCollapsed ? 'w-16 sm:w-[72px]' : 'w-64 sm:w-72'
+        }`}
+        aria-label="Supplier Primary Navigation"
+      >
       <div className="bg-[#DEFDEF]/95 backdrop-blur-xl rounded-[32px] p-3 sm:p-4 border border-[#BFC8C5] shadow-xl sticky top-[58px] flex flex-col justify-between min-h-[640px] transition-all">
         {/* ================= TOP SECTION: TRAFFIC LIGHT DOTS & PROFILE CARD ================= */}
         <div>
@@ -313,5 +354,6 @@ export const SupplierSidebarNav: React.FC<SupplierSidebarNavProps> = ({
         </div>
       </div>
     </aside>
+    </>
   );
 };

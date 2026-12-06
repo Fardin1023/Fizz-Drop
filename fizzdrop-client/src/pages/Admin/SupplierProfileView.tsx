@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import {
   Building,
   MapPin,
@@ -173,13 +174,7 @@ export const SupplierProfileView: React.FC<SupplierProfileViewProps> = ({
             </p>
           </div>
 
-          <button
-            onClick={fetchProfile}
-            className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white/80 hover:text-white transition-colors cursor-pointer self-start sm:self-auto shrink-0"
-            title="Refresh profile details"
-          >
-            <RefreshCw className="w-4 h-4" />
-          </button>
+          <LoadingIndicator loading={loading} iconClassName="w-4 h-4 text-white" />
         </div>
 
         {/* Informational callout */}

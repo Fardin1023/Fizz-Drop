@@ -715,6 +715,20 @@ public class RequisitionProcessingService {
     public List<StockRequisition> getSupplierRequisitions(Long userId) {
         SupplierProfile profile = getSupplierProfile(userId);
         List<StockRequisition> list = requisitionRepository.findBySupplierIdOrderByCreatedAtDesc(profile.getId());
+        // Enforce strict LIFO ordering: PENDING requests first (newest createdAt/id first), then processed (newest first)
+        list.sort((a, b) -> {
+            boolean aPending = "PENDING".equalsIgnoreCase(a.getStatus());
+            boolean bPending = "PENDING".equalsIgnoreCase(b.getStatus());
+            if (aPending != bPending) {
+                return aPending ? -1 : 1;
+            }
+            if (a.getCreatedAt() != null && b.getCreatedAt() != null) {
+                int cmp = b.getCreatedAt().compareTo(a.getCreatedAt());
+                if (cmp != 0) return cmp;
+            }
+            return Long.compare(b.getId() != null ? b.getId() : 0L, a.getId() != null ? a.getId() : 0L);
+        });
+
         batchEnrichRequisitions(list);
         return list;
     }
@@ -731,6 +745,20 @@ public class RequisitionProcessingService {
             list = requisitionRepository.findAllByOrderByCreatedAtDesc();
         }
 
+        // Enforce strict LIFO ordering: PENDING requests first (newest createdAt/id first), then processed (newest first)
+        list.sort((a, b) -> {
+            boolean aPending = "PENDING".equalsIgnoreCase(a.getStatus());
+            boolean bPending = "PENDING".equalsIgnoreCase(b.getStatus());
+            if (aPending != bPending) {
+                return aPending ? -1 : 1;
+            }
+            if (a.getCreatedAt() != null && b.getCreatedAt() != null) {
+                int cmp = b.getCreatedAt().compareTo(a.getCreatedAt());
+                if (cmp != 0) return cmp;
+            }
+            return Long.compare(b.getId() != null ? b.getId() : 0L, a.getId() != null ? a.getId() : 0L);
+        });
+
         batchEnrichRequisitions(list);
         return list;
     }
@@ -739,6 +767,27 @@ public class RequisitionProcessingService {
         StockRequisition req = requisitionRepository.findById(requisitionId).orElseThrow(
                 () -> new IllegalArgumentException("Requisition with ID " + requisitionId + " not found.")
         );
+
+        // Enforce LIFO processing order across all pending supplier requests (including same-supplier repeat requests)
+        if ("PENDING".equalsIgnoreCase(req.getStatus())) {
+            List<StockRequisition> pendingList = requisitionRepository.findByStatusOrderByCreatedAtDesc("PENDING");
+            if (!pendingList.isEmpty()) {
+                pendingList.sort((a, b) -> {
+                    if (a.getCreatedAt() != null && b.getCreatedAt() != null) {
+                        int cmp = b.getCreatedAt().compareTo(a.getCreatedAt());
+                        if (cmp != 0) return cmp;
+                    }
+                    return Long.compare(b.getId() != null ? b.getId() : 0L, a.getId() != null ? a.getId() : 0L);
+                });
+                StockRequisition latestPending = pendingList.get(0);
+                if (!Objects.equals(latestPending.getId(), req.getId())) {
+                    throw new IllegalStateException(
+                            "LIFO Processing Policy: Please process the newest pending requisition (" +
+                            latestPending.getRequisitionCode() + ") before older pending requests."
+                    );
+                }
+            }
+        }
 
         SupplierProfile sp = supplierProfileRepository.findById(req.getSupplierId()).orElse(null);
         enrichRequisition(req, sp);
@@ -780,6 +829,27 @@ public class RequisitionProcessingService {
         StockRequisition req = requisitionRepository.findById(requisitionId).orElseThrow(
                 () -> new IllegalArgumentException("Requisition with ID " + requisitionId + " not found.")
         );
+
+        // Enforce LIFO processing order across all pending supplier requests (including same-supplier repeat requests)
+        if ("PENDING".equalsIgnoreCase(req.getStatus())) {
+            List<StockRequisition> pendingList = requisitionRepository.findByStatusOrderByCreatedAtDesc("PENDING");
+            if (!pendingList.isEmpty()) {
+                pendingList.sort((a, b) -> {
+                    if (a.getCreatedAt() != null && b.getCreatedAt() != null) {
+                        int cmp = b.getCreatedAt().compareTo(a.getCreatedAt());
+                        if (cmp != 0) return cmp;
+                    }
+                    return Long.compare(b.getId() != null ? b.getId() : 0L, a.getId() != null ? a.getId() : 0L);
+                });
+                StockRequisition latestPending = pendingList.get(0);
+                if (!Objects.equals(latestPending.getId(), req.getId())) {
+                    throw new IllegalStateException(
+                            "LIFO Processing Policy: Please process the newest pending requisition (" +
+                            latestPending.getRequisitionCode() + ") before older pending requests."
+                    );
+                }
+            }
+        }
 
         String action = reviewDto.getAction() != null ? reviewDto.getAction().toUpperCase() : "APPROVE_PARTIAL";
         List<StockRequisitionItem> items = requisitionItemRepository.findByRequisitionId(req.getId());

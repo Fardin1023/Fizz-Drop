@@ -238,17 +238,26 @@ export const StripePaymentModal: React.FC<StripePaymentModalProps> = ({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm animate-fadeIn">
-      <div className="relative w-full max-w-lg rounded-3xl bg-white dark:bg-zinc-950 border border-slate-200/90 dark:border-zinc-800 shadow-2xl overflow-hidden transition-all">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/75 backdrop-blur-sm animate-fadeIn overflow-y-auto">
+      <div className="relative w-full max-w-lg max-h-[92vh] flex flex-col rounded-3xl bg-white dark:bg-zinc-950 border border-slate-200/90 dark:border-zinc-800 shadow-2xl overflow-hidden transition-all my-auto">
         {/* Header Bar */}
-        <div className="p-5 sm:p-6 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white flex items-center justify-between border-b border-indigo-500/20">
+        <div className="p-5 sm:p-6 bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white flex items-center justify-between border-b border-indigo-500/20 shrink-0">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-2xl bg-indigo-500/20 border border-indigo-400/30 flex items-center justify-center text-indigo-400 shadow-inner">
               <CreditCard className="w-5 h-5 text-indigo-300" />
             </div>
             <div>
               <div className="flex items-center gap-1.5">
-                <span className="text-[10px] font-mono uppercase tracking-wider font-bold text-cyan-400 bg-cyan-950/80 px-2 py-0.5 rounded border border-cyan-800/60">
+                <span
+                  ref={(el) => {
+                    if (el) {
+                      el.style.setProperty('background-color', '#0F172A', 'important');
+                      el.style.setProperty('color', '#FFFFFF', 'important');
+                      el.style.setProperty('border-color', '#1E293B', 'important');
+                    }
+                  }}
+                  className="text-[10px] font-mono uppercase tracking-wider font-bold px-2.5 py-0.5 rounded-md border shadow-2xs"
+                >
                   STRIPE EMBEDDED CHECKOUT
                 </span>
               </div>
@@ -268,7 +277,7 @@ export const StripePaymentModal: React.FC<StripePaymentModalProps> = ({
         </div>
 
         {/* Modal Body */}
-        <div className="p-6 space-y-4">
+        <div className="p-5 sm:p-6 space-y-4 overflow-y-auto flex-1 min-h-0">
           {/* Order / Transaction Summary Header */}
           <div className="p-4 rounded-2xl bg-indigo-50/60 dark:bg-indigo-950/30 border border-indigo-100 dark:border-indigo-900/50 flex items-center justify-between">
             <div>

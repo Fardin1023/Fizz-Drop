@@ -111,6 +111,15 @@ interface DeliveryFleetMapProps {
   divisionName?: string;
   currentSupplier?: any;
   currentSalesOfficer?: any;
+  currentAsm?: {
+    id: number;
+    name?: string;
+    code?: string;
+    phone?: string;
+    district_id: number;
+    district_name: string;
+    division?: string;
+  } | null;
 }
 
 // Helper to resolve coordinates for a Sales Officer's assigned territory area
@@ -494,6 +503,22 @@ export function resolveOutletCoordinates(
       base = [23.7780, 90.4030]; // Mohakhali DOHS
     } else if (combined.includes('badda')) {
       base = [23.7845, 90.4260]; // Badda / Merul
+    } else if (combined.includes('bashundhara')) {
+      base = [23.8191, 90.4526]; // Bashundhara R/A
+    } else if (combined.includes('baridhara')) {
+      base = [23.8029, 90.4233]; // Baridhara
+    } else if (combined.includes('rampura')) {
+      base = [23.7615, 90.4207]; // Rampura
+    } else if (combined.includes('malibagh')) {
+      base = [23.7495, 90.4126]; // Malibagh
+    } else if (combined.includes('khilgaon')) {
+      base = [23.7511, 90.4272]; // Khilgaon
+    } else if (combined.includes('farmgate')) {
+      base = [23.7561, 90.3872]; // Farmgate
+    } else if (combined.includes('savar')) {
+      base = [23.8583, 90.2667]; // Savar
+    } else if (combined.includes('keraniganj')) {
+      base = [23.7000, 90.3500]; // Keraniganj
     } else if (combined.includes('motijheel') || combined.includes('paltan')) {
       base = [23.7330, 90.4172]; // Motijheel Commercial Area
     } else if (combined.includes('old dhaka') || combined.includes('lalbagh') || combined.includes('wari')) {
@@ -719,6 +744,7 @@ export const DeliveryFleetMap: React.FC<DeliveryFleetMapProps> = ({
   divisionName,
   currentSupplier,
   currentSalesOfficer,
+  currentAsm,
 }) => {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapInstanceRef = useRef<L.Map | null>(null);
@@ -726,10 +752,11 @@ export const DeliveryFleetMap: React.FC<DeliveryFleetMapProps> = ({
 
   // Scoped supplier for dedicated supplier portal map views
   const effectiveSupplier = useMemo(() => {
+    if (currentAsm) return null;
     if (currentSupplier) return currentSupplier;
     if (suppliers && suppliers.length === 1) return suppliers[0];
     return null;
-  }, [currentSupplier, suppliers]);
+  }, [currentAsm, currentSupplier, suppliers]);
 
   // Map of truck marker instances keyed by vehicle registration
   const truckMarkersMapRef = useRef<Map<string, L.Marker>>(new Map());
@@ -763,18 +790,19 @@ export const DeliveryFleetMap: React.FC<DeliveryFleetMapProps> = ({
   }, [selectedDistrictId]);
 
   const handleDistrictChange = (distId: number | null) => {
-    setInternalDistrictId(distId);
+    const resolvedDistId = currentAsm ? currentAsm.district_id : distId;
+    setInternalDistrictId(resolvedDistId);
     userInteractedRef.current = false;
     lastAutoFittedScopeRef.current = null;
-    if (distId !== null) {
+    if (resolvedDistId !== null) {
       setIsDepotCardMinimized(false);
-      const match = districtDepots.find((d) => d.districtId === distId);
+      const match = districtDepots.find((d) => d.districtId === resolvedDistId);
       if (match && mapInstanceRef.current) {
         mapInstanceRef.current.flyTo(match.coords, 14, { animate: true, duration: 1.0 });
       }
     }
     if (onSelectDistrict) {
-      onSelectDistrict(distId);
+      onSelectDistrict(resolvedDistId);
     }
   };
 
@@ -806,6 +834,120 @@ export const DeliveryFleetMap: React.FC<DeliveryFleetMapProps> = ({
         asmName: currentSalesOfficer.name,
         asmCode: `SO-${currentSalesOfficer.id}`,
       });
+      return list;
+    }
+
+    // Priority 1.5: Scoped to Area Sales Manager (ASM) — STRICTLY their assigned district only
+    if (currentAsm) {
+      const asmDistId = Number(currentAsm.district_id || 0);
+      const asmDistInfo = DISTRICT_ID_TO_NAME[asmDistId];
+      const asmDistName = currentAsm.district_name || asmDistInfo?.name || 'Dhaka';
+      const asmDistNameLower = asmDistName.trim().toLowerCase();
+      const asmDivision = currentAsm.division || asmDistInfo?.division || 'Dhaka';
+
+      const resolveSupCoords = (sup: any, idx: number): [number, number] => {
+        const sLat = Number(sup?.latitude ?? sup?.lat);
+        const sLng = Number(sup?.longitude ?? sup?.lng);
+        if (!isNaN(sLat) && !isNaN(sLng) && sLat > 20 && sLat < 27 && sLng > 88 && sLng < 93) {
+          return [sLat, sLng];
+        }
+        const addr = `${sup?.depot_address || ''} ${sup?.business_name || ''}`.toLowerCase();
+        let base: [number, number] | null = null;
+        if (asmDistNameLower === 'dhaka' || asmDistId === 1) {
+          if (addr.includes('tejgaon')) base = [23.7635, 90.3965];
+          else if (addr.includes('gulshan')) base = [23.7925, 90.4125];
+          else if (addr.includes('banani')) base = [23.7937, 90.4043];
+          else if (addr.includes('dhanmondi')) base = [23.7461, 90.3742];
+          else if (addr.includes('uttara')) base = [23.8759, 90.3995];
+          else if (addr.includes('mirpur')) base = [23.8067, 90.3644];
+          else if (addr.includes('mohakhali')) base = [23.7780, 90.4030];
+          else if (addr.includes('badda')) base = [23.7845, 90.4260];
+          else if (addr.includes('motijheel') || addr.includes('paltan')) base = [23.7330, 90.4172];
+          else if (addr.includes('savar')) base = [23.8583, 90.2667];
+          else if (addr.includes('keraniganj')) base = [23.7000, 90.3500];
+        } else if (asmDistNameLower === 'comilla' || asmDistNameLower === 'cumilla' || asmDistId === 16) {
+          if (addr.includes('kandirpar') || addr.includes('kotbari')) base = [23.4607, 91.1809];
+          else if (addr.includes('epz')) base = [23.4285, 91.1712];
+        } else if (asmDistNameLower === 'chittagong' || asmDistNameLower === 'chattogram' || asmDistId === 14) {
+          if (addr.includes('kalurghat')) base = [22.3850, 91.8750];
+          else if (addr.includes('agrabad')) base = [22.3275, 91.8122];
+          else if (addr.includes('gec') || addr.includes('nasirabad')) base = [22.3590, 91.8210];
+        }
+        if (!base) {
+          const baseGeo = BANGLADESH_DISTRICT_DEPOTS[asmDistName] || { lat: 23.7925, lng: 90.4125 };
+          base = [baseGeo.lat, baseGeo.lng];
+        }
+        if (idx > 0) {
+          const angle = ((idx * 137.5) % 360) * (Math.PI / 180);
+          return [base[0] + Math.cos(angle) * 0.004, base[1] + Math.sin(angle) * 0.004];
+        }
+        return base;
+      };
+
+      const matchedSuppliers = (suppliers || []).filter((s: any) => {
+        const pId = Number(s.primary_district_id || s.district_id || 0);
+        if (asmDistId > 0 && pId === asmDistId) return true;
+        const dName = (s.district_name || s.primary_district_name || '').trim().toLowerCase();
+        if (dName && dName === asmDistNameLower) return true;
+        if (typeof s.covered_district_ids === 'string') {
+          const ids = s.covered_district_ids.split(',').map((x: string) => Number(x.trim()));
+          if (asmDistId > 0 && ids.includes(asmDistId)) return true;
+        }
+        if (Array.isArray(s.assigned_districts)) {
+          const hit = s.assigned_districts.some(
+            (d: any) => Number(d.id || d) === asmDistId || (d.name || '').trim().toLowerCase() === asmDistNameLower
+          );
+          if (hit) return true;
+        }
+        return false;
+      });
+
+      if (matchedSuppliers.length > 0) {
+        matchedSuppliers.forEach((sup: any, idx: number) => {
+          const baseGeo = BANGLADESH_DISTRICT_DEPOTS[asmDistName];
+          list.push({
+            districtId: asmDistId || 1,
+            districtName: asmDistName,
+            division: sup.division_name || asmDivision,
+            supplierId: sup.id,
+            supplierName: sup.business_name || `${asmDistName} Supplier Depot`,
+            tradeLicense: sup.trade_license_number || `REG-SUP-${sup.id || idx + 1}`,
+            depotAddress: sup.depot_address || baseGeo?.defaultAddress || `${asmDistName} Logistics Depot`,
+            phone: sup.phone_number || sup.contact_phone || currentAsm.phone || '+880 1700-000000',
+            coords: resolveSupCoords(sup, idx),
+            isPrimaryHub: true,
+            isRegisteredSupplier: true,
+            coveredDistricts: Array.isArray(sup.assigned_districts)
+              ? sup.assigned_districts.map((d: any) => d.name || d)
+              : [asmDistName],
+            asmName: currentAsm.name,
+            asmCode: currentAsm.code,
+            asmPhone: currentAsm.phone,
+          });
+        });
+      } else {
+        const baseGeo = BANGLADESH_DISTRICT_DEPOTS[asmDistName] || {
+          lat: 23.7925,
+          lng: 90.4125,
+          defaultAddress: `${asmDistName} District Regional Beverage Yard, Bangladesh`,
+        };
+        list.push({
+          districtId: asmDistId || 1,
+          districtName: asmDistName,
+          division: asmDivision,
+          supplierName: `${asmDistName} District Hub (No Depot Registered Yet)`,
+          tradeLicense: `ASM-${asmDistName.toUpperCase().slice(0, 3)}-2026`,
+          depotAddress: baseGeo.defaultAddress,
+          phone: currentAsm.phone || '+880 1700-000000',
+          coords: [baseGeo.lat, baseGeo.lng],
+          isPrimaryHub: true,
+          isRegisteredSupplier: false,
+          coveredDistricts: [asmDistName],
+          asmName: currentAsm.name,
+          asmCode: currentAsm.code,
+          asmPhone: currentAsm.phone,
+        });
+      }
       return list;
     }
 
@@ -909,9 +1051,23 @@ export const DeliveryFleetMap: React.FC<DeliveryFleetMapProps> = ({
     });
 
     return list;
-  }, [availableDistricts, suppliers, effectiveSupplier, currentSalesOfficer]);
+  }, [availableDistricts, suppliers, effectiveSupplier, currentSalesOfficer, currentAsm]);
 
   const allDistrictsList: DistrictOption[] = useMemo(() => {
+    if (currentAsm) {
+      const id = Number(currentAsm.district_id || 0);
+      const info = DISTRICT_ID_TO_NAME[id];
+      return [
+        {
+          id,
+          name: currentAsm.district_name || info?.name || 'District',
+          division: currentAsm.division || info?.division || 'Dhaka',
+          asmName: currentAsm.name,
+          asmCode: currentAsm.code,
+          asmPhone: currentAsm.phone,
+        },
+      ];
+    }
     return Object.entries(DISTRICT_ID_TO_NAME).map(([idStr, info]) => {
       const id = Number(idStr);
       const asm = (availableDistricts || []).find((a) => a.id === id);
@@ -924,7 +1080,7 @@ export const DeliveryFleetMap: React.FC<DeliveryFleetMapProps> = ({
         asmPhone: asm?.asmPhone,
       };
     });
-  }, [availableDistricts]);
+  }, [availableDistricts, currentAsm]);
 
   const selectedDepot = useMemo(() => {
     if (internalDistrictId) {
@@ -973,6 +1129,19 @@ export const DeliveryFleetMap: React.FC<DeliveryFleetMapProps> = ({
 
   // Outlets to display when orders are completed or in standby
   const outletsToDisplay = useMemo(() => {
+    if (currentAsm) {
+      const asmDistId = Number(currentAsm.district_id || 0);
+      const asmDistName = (currentAsm.district_name || DISTRICT_ID_TO_NAME[asmDistId]?.name || '').trim().toLowerCase();
+      const source = allowedOutlets !== undefined ? allowedOutlets : registeredOutlets;
+      return (source || []).filter((o: any) => {
+        const oDistId = Number(o.district_id || o.DISTRICT_ID || 0);
+        if (asmDistId > 0 && oDistId > 0) return oDistId === asmDistId;
+        const oDistName = (o.district_name || o.DISTRICT_NAME || '').trim().toLowerCase();
+        const oCity = (o.city || o.CITY || '').trim().toLowerCase();
+        return (asmDistName && (oDistName === asmDistName || oCity === asmDistName));
+      });
+    }
+
     let list: any[] = [];
     if (allowedOutlets && allowedOutlets.length > 0) {
       list = allowedOutlets;
@@ -1085,7 +1254,7 @@ export const DeliveryFleetMap: React.FC<DeliveryFleetMapProps> = ({
     }
 
     return list;
-  }, [registeredOutlets, dispatches, allowedOutlets, effectiveSupplier, currentSalesOfficer, internalDistrictId]);
+  }, [registeredOutlets, dispatches, allowedOutlets, effectiveSupplier, currentSalesOfficer, currentAsm, internalDistrictId]);
 
   // 1. Group dispatches so all distinct active vehicles appear on the single map
   const activeVehicles = useMemo(() => {
@@ -1442,7 +1611,7 @@ export const DeliveryFleetMap: React.FC<DeliveryFleetMapProps> = ({
       // Auto-fit map to show selected depot or all depots & outlets
       try {
         const activeDistKey = internalDistrictId || (effectiveSupplier?.primary_district_id || districtDepots[0]?.districtId || 1);
-        const scopeKey = `${effectiveSupplier?.id ?? 'none'}_${activeDistKey}_${currentSalesOfficer?.id ?? 'none'}_standby_${outletsToDisplay.length}`;
+        const scopeKey = `${effectiveSupplier?.id ?? 'none'}_${activeDistKey}_${currentSalesOfficer?.id ?? 'none'}_${currentAsm?.id ?? 'none'}_standby_${outletsToDisplay.length}`;
         const isNewScope = lastAutoFittedScopeRef.current !== scopeKey;
 
         // ONLY auto-fit bounds when scope changes or initially; NEVER during background polling or after user zoomed/dragged

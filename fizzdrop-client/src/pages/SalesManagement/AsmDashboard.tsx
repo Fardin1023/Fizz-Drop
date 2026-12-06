@@ -1,3 +1,4 @@
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   TrendingUp,
@@ -35,9 +36,13 @@ import {
   XCircle,
   AlertTriangle,
   Activity,
+  Navigation,
 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import asmLogo from '../../assets/img/asm-logo.jpg';
+import DeliveryFleetMap, { type VehicleDispatch } from '../../components/Map/DeliveryFleetMap';
+import { useAuth } from '../../context/AuthContext';
+import AdminLogin from '../Admin/AdminLogin';
 
 interface AreaSalesManager {
   id: number;
@@ -137,6 +142,7 @@ interface SalesManagerReport {
 }
 
 export const AsmDashboard: React.FC = () => {
+  const { user, isAuthenticated, isAsm, isRsm, isSuperadmin, isLoading, logout } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -181,6 +187,14 @@ export const AsmDashboard: React.FC = () => {
   const [actionLoading, setActionLoading] = useState<boolean>(false);
   const [actionToast, setActionToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
+  // District Map & Live Delivery Fleet State (Scoped strictly to selected ASM's district)
+  const [fleetDispatches, setFleetDispatches] = useState<VehicleDispatch[]>([]);
+  const [fleetTeams, setFleetTeams] = useState<any[]>([]);
+  const [selectedFleetDispatch, setSelectedFleetDispatch] = useState<VehicleDispatch | null>(null);
+  const [loadingFleet, setLoadingFleet] = useState<boolean>(false);
+  const [allOutlets, setAllOutlets] = useState<any[]>([]);
+  const [allSuppliers, setAllSuppliers] = useState<any[]>([]);
+
   const rawTab = searchParams.get('tab') || 'officers';
   const activeTab = rawTab === 'so-team' ? 'officers' : rawTab;
 
@@ -200,7 +214,8 @@ export const AsmDashboard: React.FC = () => {
           if (data.asms && data.asms.length > 0) {
             setAllAsms(data.asms);
             const asmParam = searchParams.get('asmId');
-            const defaultId = asmParam ? Number(asmParam) : data.asms[0].id;
+            const authAsmId = isAsm && !isSuperadmin && user?.asm?.id ? user.asm.id : null;
+            const defaultId = authAsmId ?? (asmParam ? Number(asmParam) : data.asms[0].id);
             setSelectedAsmId(defaultId);
           }
         }
@@ -210,6 +225,111 @@ export const AsmDashboard: React.FC = () => {
     };
     fetchAsms();
   }, []);
+
+  useEffect(() => {
+    if (isAsm && !isSuperadmin && user?.asm?.id) {
+      setSelectedAsmId(user.asm.id);
+    }
+  }, [isAsm, isSuperadmin, user?.asm?.id]);
+
+  // Fetch all outlets & suppliers once, then strictly filter in-memory to selected ASM's district
+  useEffect(() => {
+    fetch('http://localhost:8080/api/outlets')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((data) => {
+        if (Array.isArray(data)) setAllOutlets(data);
+      })
+      .catch(() => {});
+
+    fetch('http://localhost:8080/api/v1/suppliers')
+      .then((r) => (r.ok ? r.json() : []))
+      .then((data) => {
+        if (Array.isArray(data)) setAllSuppliers(data);
+      })
+      .catch(() => {});
+  }, []);
+
+  const districtOutlets = useMemo(() => {
+    if (!selectedAsm) return [];
+    const asmDistId = Number(selectedAsm.district_id || 0);
+    const asmDistName = (selectedAsm.district_name || '').trim().toLowerCase();
+    return allOutlets.filter((o: any) => {
+      const oDistId = Number(o.district_id || o.DISTRICT_ID || 0);
+      if (asmDistId > 0 && oDistId > 0) return oDistId === asmDistId;
+      const oDistName = (o.district_name || o.DISTRICT_NAME || '').trim().toLowerCase();
+      const oCity = (o.city || o.CITY || '').trim().toLowerCase();
+      return asmDistName && (oDistName === asmDistName || oCity === asmDistName);
+    });
+  }, [allOutlets, selectedAsm]);
+
+  const districtSuppliers = useMemo(() => {
+    if (!selectedAsm) return [];
+    const asmDistId = Number(selectedAsm.district_id || 0);
+    const asmDistName = (selectedAsm.district_name || '').trim().toLowerCase();
+    return allSuppliers.filter((s: any) => {
+      const pId = Number(s.primary_district_id || s.district_id || 0);
+      if (asmDistId > 0 && pId === asmDistId) return true;
+      const dName = (s.district_name || s.primary_district_name || '').trim().toLowerCase();
+      if (dName && dName === asmDistName) return true;
+      if (typeof s.covered_district_ids === 'string') {
+        const ids = s.covered_district_ids.split(',').map((x: string) => Number(x.trim()));
+        if (asmDistId > 0 && ids.includes(asmDistId)) return true;
+      }
+      if (Array.isArray(s.assigned_districts)) {
+        return s.assigned_districts.some(
+          (d: any) => Number(d.id || d) === asmDistId || (d.name || '').trim().toLowerCase() === asmDistName
+        );
+      }
+      return false;
+    });
+  }, [allSuppliers, selectedAsm]);
+
+  const fetchAsmFleet = async (rsmId: number, asmId: number) => {
+    try {
+      setLoadingFleet(true);
+      const [dispRes, teamsRes] = await Promise.all([
+        fetch(`http://localhost:8080/api/v1/delivery/dispatches?rsmId=${rsmId}&asmId=${asmId}`),
+        fetch(`http://localhost:8080/api/v1/delivery/teams?rsmId=${rsmId}&asmId=${asmId}`),
+      ]);
+      if (dispRes.ok) {
+        const list: VehicleDispatch[] = await dispRes.json();
+        const safeList = Array.isArray(list) ? list : [];
+        setFleetDispatches(safeList);
+        if (safeList.length > 0) {
+          setSelectedFleetDispatch((prev) => (prev && safeList.find((d) => d.id === prev.id) ? prev : safeList[0]));
+        } else {
+          setSelectedFleetDispatch(null);
+        }
+      } else {
+        setFleetDispatches([]);
+      }
+      if (teamsRes.ok) {
+        const tData = await teamsRes.json();
+        setFleetTeams(Array.isArray(tData) ? tData : []);
+      } else {
+        setFleetTeams([]);
+      }
+    } catch (err) {
+      console.error('Failed to load ASM fleet data:', err);
+    } finally {
+      setLoadingFleet(false);
+    }
+  };
+
+  useEffect(() => {
+    if (selectedAsm?.rsm_id && selectedAsm?.id) {
+      fetchAsmFleet(selectedAsm.rsm_id, selectedAsm.id);
+    }
+  }, [selectedAsm?.id, selectedAsm?.rsm_id]);
+
+  useEffect(() => {
+    if (activeTab === 'fleet-map' && selectedAsm?.rsm_id && selectedAsm?.id) {
+      const interval = setInterval(() => {
+        fetchAsmFleet(selectedAsm.rsm_id, selectedAsm.id);
+      }, 5000);
+      return () => clearInterval(interval);
+    }
+  }, [activeTab, selectedAsm?.id, selectedAsm?.rsm_id]);
 
   // Fetch specific ASM Dashboard details
   const fetchAsmData = async (asmId: number) => {
@@ -404,6 +524,18 @@ export const AsmDashboard: React.FC = () => {
   const currentRevenue = summary.total_revenue ? Number(summary.total_revenue) : 0;
   const achievementPct = targetAmount > 0 ? Math.min(100, Math.round((currentRevenue * 100) / targetAmount)) : 0;
 
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-[#F0F5F2] flex items-center justify-center">
+        <div className="w-10 h-10 border-3 border-[#588367]/30 border-t-[#193824] rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  if (!isAuthenticated || (!isAsm && !isRsm && !isSuperadmin)) {
+    return <AdminLogin requiredRole="asm" />;
+  }
+
   return (
     <div className="min-h-screen bg-[#F0F5F2] text-[#102618] flex flex-col font-sans selection:bg-[#6B9479] selection:text-white asm-theme">
       {/* Top Floating App Bar */}
@@ -430,34 +562,14 @@ export const AsmDashboard: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-            {/* District / ASM Switcher grouped by Division */}
-            <div className="relative">
-              <select
-                value={selectedAsmId || ''}
-                onChange={(e) => setSelectedAsmId(Number(e.target.value))}
-                className="bg-white hover:bg-[#F5FAF7] text-[#193824] text-xs font-bold rounded-xl border border-[#C8DCD0] px-3.5 py-2 pr-8 focus:ring-2 focus:ring-[#6B9479] focus:outline-none transition appearance-none cursor-pointer shadow-xs"
-              >
-                {asmsByDivision.map(([division, list]) => (
-                  <optgroup key={division} label={`── ${division} Division (${list.length} Districts) ──`}>
-                    {list.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.district_name} District • {a.name} ({a.code})
-                      </option>
-                    ))}
-                  </optgroup>
-                ))}
-              </select>
-              <ChevronDown className="w-4 h-4 text-[#607C6B] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            </div>
+            {/* Logged-in District / ASM Identity */}
+            {selectedAsm && (
+              <div className="bg-white text-[#193824] text-xs font-bold rounded-xl border border-[#C8DCD0] px-3.5 py-2 shadow-xs">
+                {selectedAsm.district_name} District • {selectedAsm.name} ({selectedAsm.code})
+              </div>
+            )}
 
-            <button
-              type="button"
-              onClick={() => selectedAsmId && fetchAsmData(selectedAsmId)}
-              className="p-2 rounded-xl bg-white hover:bg-[#DEEAE1] text-[#193824] border border-[#C8DCD0] transition cursor-pointer shadow-xs"
-              title="Refresh District Data"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-[#588367]' : ''}`} />
-            </button>
+            <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
 
             <Link
               to={supervisingRsm ? `/rsm?rsmId=${supervisingRsm.id}` : '/rsm'}
@@ -736,6 +848,19 @@ export const AsmDashboard: React.FC = () => {
                 {pendingPsrCount} Pending
               </span>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('fleet-map')}
+            className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
+              activeTab === 'fleet-map'
+                ? 'bg-[#193824] text-[#F0F5F2] shadow-md'
+                : 'bg-white hover:bg-[#DEEAE1] text-[#365340] hover:text-[#193824] border border-[#C8DCD0] shadow-xs'
+            }`}
+          >
+            <Navigation className="w-4 h-4" />
+            <span>District Map & Fleet</span>
           </button>
         </div>
 
@@ -1108,16 +1233,7 @@ export const AsmDashboard: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-2 shrink-0">
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (selectedAsmId) fetchAsmData(selectedAsmId);
-                  }}
-                  className="px-4 py-2 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-xs transition cursor-pointer flex items-center gap-1.5 border border-white/25 shadow-xs"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Refresh Requisitions</span>
-                </button>
+                <LoadingIndicator loading={Boolean(loading)} iconClassName="w-3.5 h-3.5" />
               </div>
             </div>
 
@@ -1334,6 +1450,154 @@ export const AsmDashboard: React.FC = () => {
                 </div>
               );
             })()}
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* TAB 6: DISTRICT MAP & LIVE DELIVERY FLEET (STRICTLY SCOPED TO ASM DISTRICT) */}
+        {/* ========================================================================= */}
+        {activeTab === 'fleet-map' && (
+          <div className="space-y-6 animate-fade-in">
+            {/* 1. District Map Header */}
+            <div className="bg-white rounded-3xl border border-[#C8DCD0] p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-[#DEEAE1] border border-[#C8DCD0] text-[#193824] flex items-center justify-center shrink-0">
+                  <MapPin className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h4 className="font-bold text-[#102618] text-sm sm:text-base">
+                      {selectedAsm?.district_name} District — Supplier Depots, Outlets & Live Fleet Map
+                    </h4>
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-200">
+                      Scoped to {selectedAsm?.district_name} Only
+                    </span>
+                  </div>
+                  <p className="text-xs text-[#607C6B]">
+                    Viewing {districtSuppliers.length} supplier depot(s), {districtOutlets.length} retail outlet(s), and {fleetDispatches.length} active vehicle dispatch(es) in {selectedAsm?.district_name}.
+                  </p>
+                </div>
+              </div>
+
+              <LoadingIndicator loading={Boolean(loadingFleet)} iconClassName="w-3.5 h-3.5" />
+            </div>
+
+            {/* 2. Interactive Delivery Fleet Map */}
+            <div className="space-y-4">
+              <DeliveryFleetMap
+                dispatches={fleetDispatches}
+                selectedDispatchId={selectedFleetDispatch?.id}
+                onSelectDispatch={(disp) => setSelectedFleetDispatch(disp)}
+                allowedOutlets={districtOutlets}
+                selectedDistrictId={selectedAsm?.district_id ?? null}
+                availableDistricts={
+                  selectedAsm
+                    ? [
+                        {
+                          id: selectedAsm.district_id,
+                          name: selectedAsm.district_name,
+                          division: selectedAsm.division,
+                          asmName: selectedAsm.name,
+                          asmCode: selectedAsm.code,
+                          asmPhone: selectedAsm.phone,
+                        },
+                      ]
+                    : []
+                }
+                suppliers={districtSuppliers}
+                divisionName={selectedAsm?.division}
+                currentAsm={selectedAsm}
+                height="600px"
+              />
+            </div>
+
+            {/* 3. District Delivery Teams & Vehicles Roster */}
+            <div className="bg-white rounded-3xl border border-[#C8DCD0] p-5 shadow-xs space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#C8DCD0] pb-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-2xl bg-[#DEEAE1] text-[#193824] border border-[#C8DCD0] flex items-center justify-center font-bold text-lg shadow-xs">
+                    🚚
+                  </div>
+                  <div>
+                    <h4 className="font-bold text-[#102618] text-base">
+                      {selectedAsm?.district_name} District Delivery Teams & Vehicles
+                    </h4>
+                    <p className="text-xs text-[#607C6B]">
+                      {fleetTeams.length} delivery team(s) operating under suppliers & Sales Officers in {selectedAsm?.district_name}.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-3 text-xs font-mono">
+                  <span className="text-[#607C6B]">
+                    Active Trips: <strong className="text-[#102618]">{fleetDispatches.length} Dispatches</strong>
+                  </span>
+                  <span className="text-[#607C6B]">
+                    Stores in District: <strong className="text-emerald-700">{districtOutlets.length} Outlets</strong>
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+                {fleetTeams.map((team) => {
+                  const activeDisp = fleetDispatches.find(
+                    (d) => d.delivery_team_id === team.id || d.vehicle_registration_no === team.vehicle_registration_no
+                  );
+                  const isMoving = activeDisp && (activeDisp.status === 'IN_TRANSIT' || activeDisp.status === 'BOARDED');
+                  return (
+                    <div
+                      key={team.id}
+                      onClick={() => activeDisp && setSelectedFleetDispatch(activeDisp)}
+                      className={`p-4 rounded-2xl border transition-all cursor-pointer ${
+                        selectedFleetDispatch?.id === activeDisp?.id && activeDisp
+                          ? 'bg-white border-[#193824] shadow-sm ring-2 ring-[#193824]/25'
+                          : 'bg-[#F5FAF7] hover:bg-white border-[#C8DCD0] hover:border-[#365340]'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2 mb-2">
+                        <div>
+                          <span className="text-[10px] uppercase font-bold tracking-wider text-[#607C6B] block">
+                            {team.vehicle_type || 'Delivery Truck'}
+                          </span>
+                          <h5 className="font-black font-mono text-sm text-[#102618]">
+                            {team.vehicle_registration_no || team.team_name}
+                          </h5>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${
+                            isMoving
+                              ? 'bg-emerald-600 text-white animate-pulse'
+                              : activeDisp
+                              ? 'bg-amber-100 text-amber-800 border border-amber-200'
+                              : 'bg-slate-100 text-slate-600 border border-slate-200'
+                          }`}
+                        >
+                          {activeDisp ? activeDisp.status : 'Standby'}
+                        </span>
+                      </div>
+
+                      <div className="space-y-1 text-xs text-[#365340]">
+                        <p className="flex justify-between">
+                          <span>Driver:</span>
+                          <strong className="text-[#102618]">{team.driver_name || 'Assigned Driver'}</strong>
+                        </p>
+                        <p className="flex justify-between">
+                          <span>Sub-Route:</span>
+                          <strong className="text-[#102618] truncate max-w-[140px]">
+                            {activeDisp?.sub_route || team.assigned_sub_route || 'District Network'}
+                          </strong>
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+                {fleetTeams.length === 0 && (
+                  <div className="col-span-full p-8 text-center bg-[#F5FAF7] rounded-2xl border border-dashed border-[#C8DCD0] text-[#607C6B] text-xs">
+                    No delivery fleet teams registered for {selectedAsm?.district_name} District yet.
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         )}
       </main>

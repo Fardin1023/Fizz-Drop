@@ -1,3 +1,4 @@
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
@@ -681,9 +682,9 @@ export const OutletDashboard: React.FC = () => {
     <div className="min-h-screen bg-[#FAF4EB] text-[#2D2319] flex flex-col outlet-theme selection:bg-[#FFD18D]/40 selection:text-[#2D2319]">
       {/* TOP HEADER HUD */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-[#E8DFD5] shadow-xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-17 flex items-center justify-between gap-4">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 min-h-17 py-2 flex items-center justify-between gap-2 sm:gap-4">
           {/* Logo & Outlet Identity */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
             <Link to="/" className="flex items-center gap-2 group shrink-0" title="FizzDrop Home">
               <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-[#FFF9EE] to-[#FDECAD] p-1.5 border border-[#DFBC87] flex items-center justify-center shadow-xs group-hover:scale-105 transition-all">
                 <img src={logoImg} alt="FizzDrop" className="w-full h-full object-contain" />
@@ -701,7 +702,7 @@ export const OutletDashboard: React.FC = () => {
                 title="Click to switch outlet branch"
               >
                 <div className="flex items-center gap-2 flex-wrap">
-                  <div className="flex items-center gap-1.5 text-sm sm:text-base font-extrabold text-[#2D2319] tracking-tight group-hover/branch:text-[#B45309] transition-colors">
+                  <div className="flex items-center gap-1.5 text-xs sm:text-base font-extrabold text-[#2D2319] tracking-tight group-hover/branch:text-[#B45309] transition-colors flex-wrap">
                     <Store className="w-4 h-4 text-[#B45309] shrink-0" />
                     <span>{outlet?.franchise_name || 'Outlet'}</span>
                     <span className="text-[#C5B4A3] font-light">—</span>
@@ -722,13 +723,13 @@ export const OutletDashboard: React.FC = () => {
                 </div>
                 <p className="text-[11px] text-[#8C7A6B] flex items-center gap-1 font-medium mt-0.5">
                   <MapPin className="w-3 h-3 text-[#B45309]/60 shrink-0" />
-                  <span className="truncate max-w-[240px] sm:max-w-md">{outlet?.location_address || 'Outlet Address'}</span>
+                  <span className="truncate max-w-[165px] sm:max-w-md">{outlet?.location_address || 'Outlet Address'}</span>
                 </p>
               </button>
 
               {/* Branch Switcher Popover Menu */}
               {isBranchDropdownOpen && (
-                <div className="absolute left-0 mt-2 w-72 sm:w-80 rounded-2xl bg-white/95 backdrop-blur-md border border-[#E8DFD5] shadow-xl shadow-stone-900/10 z-[120] p-1.5 max-h-72 overflow-y-auto animate-fade-in">
+                <div className="absolute left-0 mt-2 w-[calc(100vw-3rem)] max-w-xs sm:w-80 rounded-2xl bg-white/95 backdrop-blur-md border border-[#E8DFD5] shadow-xl shadow-stone-900/10 z-[120] p-1.5 max-h-72 overflow-y-auto animate-fade-in">
                   <div className="px-3 py-2 text-[10px] font-black uppercase tracking-wider text-[#8C7A6B] border-b border-[#FAF4EB] mb-1 flex items-center justify-between">
                     <span>Available Outlets ({allOutlets.length})</span>
                     <span className="text-[9px] text-[#B45309] font-bold">Select to switch</span>
@@ -770,7 +771,7 @@ export const OutletDashboard: React.FC = () => {
           </div>
 
           {/* Quick Actions */}
-          <div className="flex items-center gap-2 sm:gap-2.5">
+          <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
             {/* Quick POS Button */}
             <button
               onClick={() => {
@@ -1545,13 +1546,7 @@ export const OutletDashboard: React.FC = () => {
                       Track beverage restock requests and depot shipments sent to this branch
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => fetchDashboardData(outlet?.outlet_id || activeOutletId)}
-                    className="p-2 rounded-xl border border-[#E2C799] hover:bg-[#FAF4EB] text-[#2D2319] transition-colors cursor-pointer"
-                  >
-                    <RefreshCw className="w-4 h-4" />
-                  </button>
+                  <LoadingIndicator loading={loadingData} iconClassName="w-4 h-4" />
                 </div>
 
                 {receiptSuccessMsg && (
@@ -1692,7 +1687,7 @@ export const OutletDashboard: React.FC = () => {
                                     <span>Consignment Accepted</span>
                                   </div>
                                 ) : isDeliveredByDriver ? (
-                                  <div className="flex items-center gap-2">
+                                  <div className="flex flex-wrap items-center gap-2">
                                     <button
                                       type="button"
                                       onClick={() => handleConfirmFleetDelivery(delivery.id)}
@@ -1720,7 +1715,7 @@ export const OutletDashboard: React.FC = () => {
                                 ) : (
                                   <div className="flex flex-col sm:flex-row items-end sm:items-center gap-2">
                                     {delivery.is_offer_pending ? (
-                                      <div className="flex items-center gap-1.5">
+                                      <div className="flex flex-wrap items-center gap-1.5">
                                         <button
                                           type="button"
                                           onClick={() => {
@@ -1780,7 +1775,7 @@ export const OutletDashboard: React.FC = () => {
                             </div>
 
                             {/* 4-Step Visual Delivery Progress Stepper */}
-                            <div className="grid grid-cols-4 gap-2 pt-3 mt-3 border-t border-[#E2C799]/40">
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-3 mt-3 border-t border-[#E2C799]/40">
                               {/* Step 1: Dispatched */}
                               <div className="flex flex-col items-center text-center p-1.5 rounded-xl border bg-[#F7E6C9] border-[#E2C799] text-[#2D2319] font-bold text-[11px]">
                                 <div className="flex items-center gap-1">

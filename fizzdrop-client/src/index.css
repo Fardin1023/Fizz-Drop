@@ -93,9 +93,13 @@
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
+  overflow-x: clip;
 }
+html,
 body {
   margin: 0;
+  overflow-x: clip;
+  max-width: 100%;
 }
 
 @layer base {
@@ -312,5 +316,13 @@ code {
 .animate-edge-glow {
   background-size: 300% 300%;
   animation: edgeGlowSweep 5s ease-in-out infinite;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
 }
 

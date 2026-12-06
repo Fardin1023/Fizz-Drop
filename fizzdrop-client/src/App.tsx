@@ -12,6 +12,7 @@ import PsrDashboard from './pages/PSR/PsrDashboard';
 import DeliveryTeamPortal from './pages/Delivery/DeliveryTeamPortal';
 import RsmDashboard from './pages/SalesManagement/RsmDashboard';
 import AsmDashboard from './pages/SalesManagement/AsmDashboard';
+import AdminLogin from './pages/Admin/AdminLogin';
 import { AuthProvider } from './context/AuthContext';
 
 function App() {
@@ -23,6 +24,7 @@ function App() {
   // Hide the customer navigation bar on Admin, Supplier, Superadmin, Outlet, Sales Officer, PSR and Delivery Team portals
   const isAdminOrSuperadmin =
     location.pathname.startsWith('/admin') ||
+    location.pathname.startsWith('/login') ||
     location.pathname.startsWith('/supplier') ||
     location.pathname.startsWith('/superadmin') ||
     location.pathname.startsWith('/outlet') ||
@@ -100,6 +102,14 @@ function App() {
                   onAddToCart={handleAddToCart}
                 />
               }
+            />
+            <Route
+              path="/login"
+              element={<AdminLogin requiredRole="any" />}
+            />
+            <Route
+              path="/admin-login"
+              element={<AdminLogin requiredRole="any" />}
             />
             <Route
               path="/admin"

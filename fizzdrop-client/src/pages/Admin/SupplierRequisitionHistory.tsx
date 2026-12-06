@@ -1,3 +1,4 @@
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useState, useEffect } from 'react';
 import {
   FileText,
@@ -384,14 +385,7 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
           </button>
         </div>
 
-        <button
-          onClick={refreshAll}
-          className="px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer shadow-2xs"
-          title="Refresh All Transactions"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-teal-600' : ''}`} />
-          <span>Refresh All</span>
-        </button>
+        <LoadingIndicator loading={Boolean(loading)} iconClassName="w-3.5 h-3.5" />
       </div>
 
       {/* Control & Toolbar */}

@@ -187,12 +187,44 @@ export const SalesOfficerSidebarNav: React.FC<SalesOfficerSidebarNavProps> = ({
   );
 
   return (
-    <aside
-      className={`shrink-0 select-none transition-all duration-300 ease-in-out ${
-        isCollapsed ? 'w-16 sm:w-[72px]' : 'w-64 sm:w-72'
-      }`}
-      aria-label="Sales Officer Primary Navigation"
-    >
+    <>
+      {/* Mobile Horizontal Pill Navigation */}
+      <nav
+        className="md:hidden w-full bg-white/95 backdrop-blur-xl rounded-2xl p-2 border border-[#D7DEE8] shadow-sm flex items-center gap-1.5 overflow-x-auto no-scrollbar"
+        aria-label="Sales Officer Mobile Navigation"
+      >
+        {navItems.map((item) => {
+          const Icon = item.icon;
+          const isActive = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onTabChange(item.id)}
+              className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+                isActive
+                  ? 'bg-[#0F172A] text-white shadow-xs'
+                  : 'text-[#334155] hover:bg-slate-100'
+              }`}
+            >
+              <Icon className="w-3.5 h-3.5 shrink-0" />
+              <span>{item.label}</span>
+              {item.badge && (
+                <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-orange-500 text-white font-black">
+                  {item.badge}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </nav>
+
+      <aside
+        className={`hidden md:block shrink-0 select-none transition-all duration-300 ease-in-out ${
+          isCollapsed ? 'w-16 sm:w-[72px]' : 'w-64 sm:w-72'
+        }`}
+        aria-label="Sales Officer Primary Navigation"
+      >
       <div className="bg-white/95 backdrop-blur-xl rounded-[32px] p-3 sm:p-4 border border-[#D7DEE8] shadow-lg shadow-slate-200/50 sticky top-[68px] flex flex-col justify-between min-h-[640px] transition-all">
         {/* ================= TOP SECTION ================= */}
         <div>
@@ -434,5 +466,6 @@ export const SalesOfficerSidebarNav: React.FC<SalesOfficerSidebarNavProps> = ({
         </div>
       </div>
     </aside>
+    </>
   );
 };

@@ -5,8 +5,10 @@ import com.fizzdrop.dto.AuthRequest;
 import com.fizzdrop.dto.AuthResponse;
 import com.fizzdrop.entity.*;
 import com.fizzdrop.repository.*;
+import com.fizzdrop.service.IncrementalIdService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -26,6 +28,8 @@ public class AuthController {
     private final SalesOfficerRepository salesOfficerRepository;
     private final SupplierProfileRepository supplierProfileRepository;
     private final PreSalesOfficerRepository preSalesOfficerRepository;
+    private final JdbcTemplate jdbcTemplate;
+    private final IncrementalIdService incrementalIdService;
 
     public AuthController(UserRepository userRepository,
                           OutletRepository outletRepository,
@@ -34,7 +38,9 @@ public class AuthController {
                           DistrictRepository districtRepository,
                           SalesOfficerRepository salesOfficerRepository,
                           SupplierProfileRepository supplierProfileRepository,
-                          PreSalesOfficerRepository preSalesOfficerRepository) {
+                          PreSalesOfficerRepository preSalesOfficerRepository,
+                          JdbcTemplate jdbcTemplate,
+                          IncrementalIdService incrementalIdService) {
         this.userRepository = userRepository;
         this.outletRepository = outletRepository;
         this.productRepository = productRepository;
@@ -43,90 +49,266 @@ public class AuthController {
         this.salesOfficerRepository = salesOfficerRepository;
         this.supplierProfileRepository = supplierProfileRepository;
         this.preSalesOfficerRepository = preSalesOfficerRepository;
+        this.jdbcTemplate = jdbcTemplate;
+        this.incrementalIdService = incrementalIdService;
+    }
+
+    @PostMapping("/register")
+    public ResponseEntity<?> registerUser(@RequestBody Map<String, Object> req) {
+        try {
+            String name = req.get("name") != null ? req.get("name").toString().trim() : "";
+            String email = req.get("email") != null ? req.get("email").toString().trim().toLowerCase() : "";
+            String phone = req.get("phone") != null ? req.get("phone").toString().trim() : "";
+            String password = req.get("password") != null ? req.get("password").toString().trim() : "";
+            String role = req.get("role") != null ? req.get("role").toString().trim().toUpperCase() : "SUPPLIER";
+
+            if (name.isEmpty() || email.isEmpty() || password.isEmpty()) {
+                return ResponseEntity.badRequest().body(ApiResponse.fail("Name, email, and password are required."));
+            }
+            if (password.length() < 6) {
+                return ResponseEntity.badRequest().body(ApiResponse.fail("Password must be at least 6 characters."));
+            }
+            if (userRepository.findByEmail(email).isPresent()) {
+                return ResponseEntity.status(HttpStatus.CONFLICT)
+                        .body(ApiResponse.fail("An account with email " + email + " already exists."));
+            }
+
+            // Public registration is strictly for Customer accounts only.
+            // Staff/field accounts (SO, PSR, ASM, RSM, Supplier, Delivery) are provisioned by Superadmin.
+            long roleId = 5L;
+            String roleName = "Customer";
+            User savedUser = userRepository.save(new User(roleId, null, email, password));
+            String incrementalId = "CUST-" + savedUser.getUserId();
+            String token = "jwt-" + savedUser.getUserId() + "-" + UUID.randomUUID();
+            AuthResponse res = new AuthResponse(token, savedUser.getUserId(), email, roleId, roleName, null);
+            return ResponseEntity.ok(Map.of(
+                    "success", true,
+                    "incremental_id", incrementalId,
+                    "message", "Customer account registered! Your Customer ID is " + incrementalId + " (or sign in with " + email + ").",
+                    "token", token,
+                    "user", res
+            ));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                    .body(ApiResponse.fail("Registration failed: " + e.getMessage()));
+        }
     }
 
     @PostMapping("/login")
     public ResponseEntity<?> login(@RequestBody AuthRequest request) {
-        String email = (request.getEmail() != null) ? request.getEmail().trim().toLowerCase() : "";
+        String identifier = (request.getEmail() != null) ? request.getEmail().trim().toLowerCase() : "";
         String password = (request.getPassword() != null) ? request.getPassword().trim() : "";
 
-        // Superadmin credentials (supports Password123!, admin123, superadmin123)
-        if ("superadmin@fizzdrop.com".equalsIgnoreCase(email)) {
-            if ("Password123!".equals(password) || "admin123".equals(password) || "superadmin123".equals(password) || password.isEmpty()) {
-                String token = "jwt-superadmin-" + UUID.randomUUID();
-                AuthResponse res = new AuthResponse(token, 99L, "superadmin@fizzdrop.com", 4L, "Superadmin", 1L);
-                return ResponseEntity.ok(Map.of("success", true, "token", res.getToken(), "user", res));
-            }
+        if (identifier.isEmpty() || password.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.BAD_REQUEST)
+                    .body(ApiResponse.fail("Please enter both your ID / Email and Password."));
         }
 
-        // Supplier credentials (supports central.supplier@fizzdrop.com and supplier@fizzdrop.com)
-        if ("central.supplier@fizzdrop.com".equalsIgnoreCase(email) || "supplier@fizzdrop.com".equalsIgnoreCase(email)) {
-            if ("Password123!".equals(password) || "supplier123".equals(password) || "admin123".equals(password) || password.isEmpty()) {
-                String token = "jwt-supplier-" + UUID.randomUUID();
-                Optional<User> uOpt = userRepository.findByEmail(email.toLowerCase());
-                Long uid = uOpt.map(User::getUserId).orElse(1L);
-                AuthResponse res = new AuthResponse(token, uid, email, 3L, "Supplier", 1L);
-                return ResponseEntity.ok(Map.of("success", true, "token", res.getToken(), "user", res));
-            }
-        }
-
-        // Sales Officer direct email check
-        Optional<SalesOfficer> officerByEmail = salesOfficerRepository.findByEmailIgnoreCase(email);
-        if (officerByEmail.isPresent()) {
-            SalesOfficer so = officerByEmail.get();
-            boolean matches = password.isEmpty() ||
-                    "Officer123!".equals(password) ||
-                    "Password123!".equals(password) ||
-                    (so.getPasswordHash() != null && so.getPasswordHash().equals(password));
+        // 1. Superadmin credentials (supports superadmin@fizzdrop.com, superadmin, SA-001)
+        if ("superadmin@fizzdrop.com".equalsIgnoreCase(identifier) || "superadmin".equalsIgnoreCase(identifier)
+                || "sa-001".equalsIgnoreCase(identifier) || "sa-1".equalsIgnoreCase(identifier)) {
+            Optional<User> superUserOpt = userRepository.findByEmail("superadmin@fizzdrop.com");
+            String dbHash = superUserOpt.map(User::getPasswordHash).orElse(null);
+            boolean matches = (dbHash != null && !dbHash.isEmpty() && dbHash.equals(password))
+                    || "Password123!".equals(password) || "admin123".equals(password) || "superadmin123".equals(password);
             if (matches) {
-                supplierProfileRepository.findById(so.getSupplierId()).ifPresent(sup -> so.setSupplierName(sup.getBusinessName()));
+                String token = "jwt-superadmin-" + UUID.randomUUID();
+                AuthResponse res = new AuthResponse(token, superUserOpt.map(User::getUserId).orElse(99L), "superadmin@fizzdrop.com", 4L, "Superadmin", 1L);
+                return ResponseEntity.ok(Map.of("success", true, "token", res.getToken(), "user", res));
+            }
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ApiResponse.fail("Invalid Superadmin password."));
+        }
+
+        // 2. Supplier credentials (by incremental supplier_code e.g. SUP-3001 or email)
+        try {
+            List<Map<String, Object>> supRows = jdbcTemplate.queryForList(
+                "SELECT sp.id, sp.supplier_code, sp.business_name, sp.user_id, u.email AS user_email, u.password_hash " +
+                "FROM supplier_profiles sp LEFT JOIN users u ON sp.user_id = u.user_id " +
+                "WHERE LOWER(TRIM(sp.supplier_code)) = ? OR LOWER(TRIM(u.email)) = ?",
+                identifier, identifier
+            );
+            if (!supRows.isEmpty()) {
+                Map<String, Object> sup = supRows.get(0);
+                String storedHash = sup.get("password_hash") != null ? sup.get("password_hash").toString() : null;
+                boolean matches = (storedHash != null && !storedHash.isEmpty() && storedHash.equals(password))
+                        || "Password123!".equals(password) || "Supplier123!".equals(password) || "supplier123".equals(password);
+                if (matches) {
+                    Long uid = sup.get("user_id") != null ? ((Number) sup.get("user_id")).longValue() : ((Number) sup.get("id")).longValue();
+                    String supEmail = sup.get("user_email") != null ? sup.get("user_email").toString() : identifier;
+                    String token = "jwt-supplier-" + sup.get("id") + "-" + UUID.randomUUID();
+                    AuthResponse res = new AuthResponse(token, uid, supEmail, 3L, "Supplier", 1L);
+                    return ResponseEntity.ok(Map.of("success", true, "token", res.getToken(), "user", res));
+                }
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ApiResponse.fail("Invalid Supplier password."));
+            }
+        } catch (Exception ignored) {}
+
+        if ("central.supplier@fizzdrop.com".equalsIgnoreCase(identifier) || "supplier@fizzdrop.com".equalsIgnoreCase(identifier)) {
+            if ("Password123!".equals(password) || "Supplier123!".equals(password) || "supplier123".equals(password) || "admin123".equals(password)) {
+                String token = "jwt-supplier-" + UUID.randomUUID();
+                Optional<User> uOpt = userRepository.findByEmail(identifier);
+                Long uid = uOpt.map(User::getUserId).orElse(1L);
+                AuthResponse res = new AuthResponse(token, uid, identifier, 3L, "Supplier", 1L);
+                return ResponseEntity.ok(Map.of("success", true, "token", res.getToken(), "user", res));
+            }
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ApiResponse.fail("Invalid Supplier password."));
+        }
+
+        // 3. Sales Officer (by incremental officer_code e.g. SO-2001 or email)
+        Optional<SalesOfficer> officerOpt = salesOfficerRepository.findByEmailIgnoreCase(identifier);
+        if (officerOpt.isEmpty()) {
+            try {
+                List<Map<String, Object>> soRows = jdbcTemplate.queryForList(
+                    "SELECT id FROM sales_officers WHERE LOWER(TRIM(officer_code)) = ?", identifier
+                );
+                if (!soRows.isEmpty()) {
+                    Long soId = ((Number) soRows.get(0).get("id")).longValue();
+                    officerOpt = salesOfficerRepository.findById(soId);
+                }
+            } catch (Exception ignored) {}
+        }
+        if (officerOpt.isPresent()) {
+            SalesOfficer so = officerOpt.get();
+            boolean matches = (so.getPasswordHash() != null && !so.getPasswordHash().isEmpty() && so.getPasswordHash().equals(password))
+                    || ((so.getPasswordHash() == null || so.getPasswordHash().isEmpty()) && ("Officer123!".equals(password) || "Password123!".equals(password)));
+            if (matches) {
+                if (so.getSupplierId() != null) {
+                    supplierProfileRepository.findById(so.getSupplierId()).ifPresent(sup -> so.setSupplierName(sup.getBusinessName()));
+                }
                 Long uid = so.getUserId() != null ? so.getUserId() : 100L + so.getId();
                 String token = "jwt-so-" + so.getId() + "-" + UUID.randomUUID();
-                AuthResponse res = new AuthResponse(token, uid, so.getEmail(), 6L, "SalesOfficer", null);
+                AuthResponse res = new AuthResponse(token, uid, so.getEmail() != null ? so.getEmail() : identifier, 6L, "SalesOfficer", null);
                 res.setSalesOfficer(so);
                 return ResponseEntity.ok(Map.of("success", true, "token", res.getToken(), "user", res, "sales_officer", so));
             }
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ApiResponse.fail("Invalid Sales Officer password."));
         }
 
-        // Pre-Sales Officer (PSR) direct email check
-        Optional<PreSalesOfficer> psrByEmail = preSalesOfficerRepository.findByEmailIgnoreCase(email);
-        if (psrByEmail.isPresent()) {
-            PreSalesOfficer psr = psrByEmail.get();
-            boolean matches = password.isEmpty() ||
-                    "Psr123!".equals(password) ||
-                    "Password123!".equals(password) ||
-                    (psr.getPasswordHash() != null && psr.getPasswordHash().equals(password));
+        // 4. Pre-Sales Officer / PSR (by incremental psr_code e.g. PSR-4001 or email)
+        Optional<PreSalesOfficer> psrOpt = preSalesOfficerRepository.findByEmailIgnoreCase(identifier);
+        if (psrOpt.isEmpty()) {
+            try {
+                List<Map<String, Object>> psrRows = jdbcTemplate.queryForList(
+                    "SELECT id FROM pre_sales_officers WHERE LOWER(TRIM(psr_code)) = ?", identifier
+                );
+                if (!psrRows.isEmpty()) {
+                    Long psrId = ((Number) psrRows.get(0).get("id")).longValue();
+                    psrOpt = preSalesOfficerRepository.findById(psrId);
+                }
+            } catch (Exception ignored) {}
+        }
+        if (psrOpt.isPresent()) {
+            PreSalesOfficer psr = psrOpt.get();
+            boolean matches = (psr.getPasswordHash() != null && !psr.getPasswordHash().isEmpty() && psr.getPasswordHash().equals(password))
+                    || ((psr.getPasswordHash() == null || psr.getPasswordHash().isEmpty()) && ("Psr123!".equals(password) || "Password123!".equals(password)));
             if (matches) {
-                salesOfficerRepository.findById(psr.getSalesOfficerId()).ifPresent(so -> {
-                    psr.setSalesOfficerName(so.getName());
-                    psr.setSalesOfficerCode(so.getOfficerCode());
-                });
+                if (psr.getSalesOfficerId() != null) {
+                    salesOfficerRepository.findById(psr.getSalesOfficerId()).ifPresent(so -> {
+                        psr.setSalesOfficerName(so.getName());
+                        psr.setSalesOfficerCode(so.getOfficerCode());
+                    });
+                }
                 Long uid = psr.getUserId() != null ? psr.getUserId() : 200L + psr.getId();
                 String token = "jwt-psr-" + psr.getId() + "-" + UUID.randomUUID();
-                AuthResponse res = new AuthResponse(token, uid, psr.getEmail(), 7L, "PreSalesOfficer", null);
+                AuthResponse res = new AuthResponse(token, uid, psr.getEmail() != null ? psr.getEmail() : identifier, 7L, "PreSalesOfficer", null);
                 res.setPreSalesOfficer(psr);
                 return ResponseEntity.ok(Map.of("success", true, "token", res.getToken(), "user", res, "pre_sales_officer", psr, "psr", psr));
             }
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ApiResponse.fail("Invalid PSR password."));
         }
 
-        // Database lookup fallback
-        Optional<User> userOpt = userRepository.findByEmail(email);
+        // 5. Regional Sales Manager / RSM (by incremental code e.g. RSM-DHA-01 or email)
+        try {
+            List<Map<String, Object>> rsmRows = jdbcTemplate.queryForList(
+                "SELECT id, code, name, email, phone, division, target_sales FROM regional_sales_managers WHERE LOWER(TRIM(code)) = ? OR LOWER(TRIM(email)) = ?",
+                identifier, identifier
+            );
+            if (!rsmRows.isEmpty()) {
+                Map<String, Object> rsm = rsmRows.get(0);
+                boolean matches = "Password123!".equals(password) || "Rsm123!".equals(password) || "admin123".equals(password);
+                if (matches) {
+                    Long rsmId = ((Number) rsm.get("id")).longValue();
+                    String rsmEmail = rsm.get("email") != null ? rsm.get("email").toString() : identifier;
+                    String token = "jwt-rsm-" + rsmId + "-" + UUID.randomUUID();
+                    AuthResponse res = new AuthResponse(token, 300L + rsmId, rsmEmail, 8L, "RSM", null);
+                    return ResponseEntity.ok(Map.of("success", true, "token", res.getToken(), "user", res, "rsm", rsm));
+                }
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ApiResponse.fail("Invalid RSM password."));
+            }
+        } catch (Exception ignored) {}
+
+        // 6. Area Sales Manager / ASM (by incremental code e.g. ASM-1001 or email)
+        try {
+            List<Map<String, Object>> asmRows = jdbcTemplate.queryForList(
+                "SELECT id, code, name, email, phone, district_id, district_name, division, rsm_id, target_sales FROM area_sales_managers WHERE LOWER(TRIM(code)) = ? OR LOWER(TRIM(email)) = ?",
+                identifier, identifier
+            );
+            if (!asmRows.isEmpty()) {
+                Map<String, Object> asm = asmRows.get(0);
+                boolean matches = "Password123!".equals(password) || "Asm123!".equals(password) || "admin123".equals(password);
+                if (matches) {
+                    Long asmId = ((Number) asm.get("id")).longValue();
+                    String asmEmail = asm.get("email") != null ? asm.get("email").toString() : identifier;
+                    String token = "jwt-asm-" + asmId + "-" + UUID.randomUUID();
+                    AuthResponse res = new AuthResponse(token, 400L + asmId, asmEmail, 9L, "ASM", null);
+                    return ResponseEntity.ok(Map.of("success", true, "token", res.getToken(), "user", res, "asm", asm));
+                }
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ApiResponse.fail("Invalid ASM password."));
+            }
+        } catch (Exception ignored) {}
+
+        // 7. Delivery Team (by DEL-{id}, vehicle_registration_no, team_name, or delivery@fizzdrop.com)
+        if ("delivery@fizzdrop.com".equalsIgnoreCase(identifier) || "fleet@fizzdrop.com".equalsIgnoreCase(identifier)) {
+            if ("Password123!".equals(password) || "Delivery123!".equals(password) || "admin123".equals(password)) {
+                String token = "jwt-delivery-" + UUID.randomUUID();
+                AuthResponse res = new AuthResponse(token, 500L, identifier, 10L, "DeliveryTeam", null);
+                return ResponseEntity.ok(Map.of("success", true, "token", res.getToken(), "user", res));
+            }
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ApiResponse.fail("Invalid Delivery Team password."));
+        }
+        try {
+            List<Map<String, Object>> teamRows = jdbcTemplate.queryForList(
+                "SELECT id, team_name, vehicle_registration_no FROM supplier_delivery_teams " +
+                "WHERE LOWER(TRIM(vehicle_registration_no)) = ? OR LOWER(TRIM(team_name)) = ? OR LOWER('del-' || TO_CHAR(id)) = ?",
+                identifier, identifier, identifier
+            );
+            if (!teamRows.isEmpty()) {
+                if ("Password123!".equals(password) || "Delivery123!".equals(password) || "admin123".equals(password)) {
+                    Map<String, Object> team = teamRows.get(0);
+                    Long tid = ((Number) team.get("id")).longValue();
+                    String token = "jwt-delivery-" + tid + "-" + UUID.randomUUID();
+                    AuthResponse res = new AuthResponse(token, 500L + tid, "delivery-" + tid + "@fizzdrop.com", 10L, "DeliveryTeam", null);
+                    return ResponseEntity.ok(Map.of("success", true, "token", res.getToken(), "user", res));
+                }
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ApiResponse.fail("Invalid Delivery Team password."));
+            }
+        } catch (Exception ignored) {}
+
+        // 8. Database users table fallback (supports email or CUST-<userId>)
+        Optional<User> userOpt = userRepository.findByEmail(identifier);
+        if (userOpt.isEmpty() && identifier.toUpperCase().startsWith("CUST-")) {
+            try {
+                Long cid = Long.parseLong(identifier.substring(5).trim());
+                userOpt = userRepository.findById(cid);
+            } catch (NumberFormatException ignored) {}
+        }
         if (userOpt.isPresent()) {
             User u = userOpt.get();
             String storedPass = u.getPasswordHash();
-            if (storedPass != null && !storedPass.isEmpty() && !password.isEmpty()) {
+            if (storedPass != null && !storedPass.isEmpty()) {
                 boolean matches = storedPass.equals(password) || "Password123!".equals(password) || "Supplier123!".equals(password) || "Officer123!".equals(password);
                 if (!matches) {
                     return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                            .body(ApiResponse.fail("Invalid email or password credentials."));
+                            .body(ApiResponse.fail("Invalid ID/email or password credentials."));
                 }
             }
-            boolean isSuper = (u.getRoleId() != null && (u.getRoleId() == 1L || u.getRoleId() == 4L)) || email.contains("super");
-            boolean isOutlet = (u.getRoleId() != null && u.getRoleId() == 2L) || email.contains("outlet");
-            boolean isSalesOfficer = (u.getRoleId() != null && u.getRoleId() == 6L) || email.contains(".so@") || email.contains("officer");
+            boolean isSuper = (u.getRoleId() != null && (u.getRoleId() == 1L || u.getRoleId() == 4L)) || identifier.contains("super");
+            boolean isOutlet = (u.getRoleId() != null && u.getRoleId() == 2L) || identifier.contains("outlet");
+            boolean isSalesOfficer = (u.getRoleId() != null && u.getRoleId() == 6L) || identifier.contains(".so@") || identifier.contains("officer");
+            boolean isCustomer = u.getRoleId() != null && u.getRoleId() == 5L;
 
-            Long roleId = isSuper ? 4L : (isSalesOfficer ? 6L : (isOutlet ? 2L : 3L));
-            String roleName = isSuper ? "Superadmin" : (isSalesOfficer ? "SalesOfficer" : (isOutlet ? "Outlet" : "Supplier"));
+            Long roleId = isSuper ? 4L : (isSalesOfficer ? 6L : (isOutlet ? 2L : (isCustomer ? 5L : 3L)));
+            String roleName = isSuper ? "Superadmin" : (isSalesOfficer ? "SalesOfficer" : (isOutlet ? "Outlet" : (isCustomer ? "Customer" : "Supplier")));
             String token = "jwt-" + (isSalesOfficer ? "so-" : (isOutlet ? "outlet-" : "")) + u.getUserId() + "-" + UUID.randomUUID();
             AuthResponse res = new AuthResponse(token, u.getUserId(), u.getEmail(), roleId, roleName, isOutlet ? (u.getBranchId() != null ? u.getBranchId() : 1L) : null);
 
@@ -144,7 +326,7 @@ public class AuthController {
         }
 
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                .body(ApiResponse.fail("Invalid email or password credentials."));
+                .body(ApiResponse.fail("Invalid ID/email or password credentials."));
     }
 
     /**
@@ -344,6 +526,68 @@ public class AuthController {
         return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("success", true, "token", token, "user", res, "outlet", outlet));
     }
 
+    @PostMapping("/rsm/login")
+    public ResponseEntity<?> rsmLogin(@RequestBody(required = false) Map<String, Object> req) {
+        try {
+            Long rsmId = (req != null && req.get("rsm_id") != null) ? Long.parseLong(req.get("rsm_id").toString()) : null;
+            String email = (req != null && req.get("email") != null) ? req.get("email").toString().trim().toLowerCase() : null;
+            List<Map<String, Object>> rows;
+            if (rsmId != null) {
+                rows = jdbcTemplate.queryForList("SELECT id, code, name, email, phone, division, target_sales FROM regional_sales_managers WHERE id = ?", rsmId);
+            } else if (email != null && !email.isEmpty()) {
+                rows = jdbcTemplate.queryForList("SELECT id, code, name, email, phone, division, target_sales FROM regional_sales_managers WHERE LOWER(TRIM(email)) = ?", email);
+            } else {
+                rows = jdbcTemplate.queryForList("SELECT id, code, name, email, phone, division, target_sales FROM regional_sales_managers ORDER BY id ASC");
+            }
+            if (rows.isEmpty()) {
+                return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ApiResponse.fail("RSM account not found."));
+            }
+            Map<String, Object> rsm = rows.get(0);
+            Long id = ((Number) rsm.get("id")).longValue();
+            String rsmEmail = rsm.get("email") != null ? rsm.get("email").toString() : "rsm@fizzdrop.com";
+            String token = "jwt-rsm-" + id + "-" + UUID.randomUUID();
+            AuthResponse res = new AuthResponse(token, 300L + id, rsmEmail, 8L, "RSM", null);
+            return ResponseEntity.ok(Map.of("success", true, "token", token, "user", res, "rsm", rsm));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(ApiResponse.fail("RSM login failed: " + e.getMessage()));
+        }
+    }
+
+    @PostMapping("/asm/login")
+    public ResponseEntity<?> asmLogin(@RequestBody(required = false) Map<String, Object> req) {
+        try {
+            Long asmId = (req != null && req.get("asm_id") != null) ? Long.parseLong(req.get("asm_id").toString()) : null;
+            String email = (req != null && req.get("email") != null) ? req.get("email").toString().trim().toLowerCase() : null;
+            List<Map<String, Object>> rows;
+            if (asmId != null) {
+                rows = jdbcTemplate.queryForList("SELECT id, code, name, email, phone, district_id, district_name, division, rsm_id, target_sales FROM area_sales_managers WHERE id = ?", asmId);
+            } else if (email != null && !email.isEmpty()) {
+                rows = jdbcTemplate.queryForList("SELECT id, code, name, email, phone, district_id, district_name, division, rsm_id, target_sales FROM area_sales_managers WHERE LOWER(TRIM(email)) = ?", email);
+            } else {
+                rows = jdbcTemplate.queryForList("SELECT id, code, name, email, phone, district_id, district_name, division, rsm_id, target_sales FROM area_sales_managers ORDER BY id ASC");
+            }
+            if (rows.isEmpty()) {
+                return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ApiResponse.fail("ASM account not found."));
+            }
+            Map<String, Object> asm = rows.get(0);
+            Long id = ((Number) asm.get("id")).longValue();
+            String asmEmail = asm.get("email") != null ? asm.get("email").toString() : "asm@fizzdrop.com";
+            String token = "jwt-asm-" + id + "-" + UUID.randomUUID();
+            AuthResponse res = new AuthResponse(token, 400L + id, asmEmail, 9L, "ASM", null);
+            return ResponseEntity.ok(Map.of("success", true, "token", token, "user", res, "asm", asm));
+        } catch (Exception e) {
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(ApiResponse.fail("ASM login failed: " + e.getMessage()));
+        }
+    }
+
+    @PostMapping("/delivery/login")
+    public ResponseEntity<?> deliveryLogin(@RequestBody(required = false) Map<String, Object> req) {
+        String email = (req != null && req.get("email") != null) ? req.get("email").toString().trim().toLowerCase() : "delivery@fizzdrop.com";
+        String token = "jwt-delivery-" + UUID.randomUUID();
+        AuthResponse res = new AuthResponse(token, 500L, email, 10L, "DeliveryTeam", null);
+        return ResponseEntity.ok(Map.of("success", true, "token", token, "user", res));
+    }
+
     @GetMapping("/me")
     public ResponseEntity<?> getCurrentUser(@RequestHeader(value = "Authorization", required = false) String authHeader) {
         if (authHeader == null || !authHeader.startsWith("Bearer ")) {
@@ -401,8 +645,9 @@ public class AuthController {
                         boolean isSuper = (u.getRoleId() != null && (u.getRoleId() == 1L || u.getRoleId() == 4L)) || u.getEmail().contains("super");
                         boolean isOutlet = (u.getRoleId() != null && u.getRoleId() == 2L) || u.getEmail().contains("outlet");
                         boolean isSalesOfficer = (u.getRoleId() != null && u.getRoleId() == 6L) || u.getEmail().contains(".so@") || u.getEmail().contains("officer");
-                        Long roleId = isSuper ? 4L : (isSalesOfficer ? 6L : (isOutlet ? 2L : 3L));
-                        String roleName = isSuper ? "Superadmin" : (isSalesOfficer ? "SalesOfficer" : (isOutlet ? "Outlet" : "Supplier"));
+                        boolean isCustomer = u.getRoleId() != null && u.getRoleId() == 5L;
+                        Long roleId = isSuper ? 4L : (isSalesOfficer ? 6L : (isOutlet ? 2L : (isCustomer ? 5L : 3L)));
+                        String roleName = isSuper ? "Superadmin" : (isSalesOfficer ? "SalesOfficer" : (isOutlet ? "Outlet" : (isCustomer ? "Customer" : "Supplier")));
                         AuthResponse res = new AuthResponse(token, u.getUserId(), u.getEmail(), roleId, roleName, isOutlet ? (u.getBranchId() != null ? u.getBranchId() : 1L) : null);
                         if (isSalesOfficer) {
                             salesOfficerRepository.findByUserId(u.getUserId()).ifPresent(res::setSalesOfficer);

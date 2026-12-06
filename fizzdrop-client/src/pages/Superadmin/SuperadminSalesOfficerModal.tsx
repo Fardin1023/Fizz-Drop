@@ -1,3 +1,4 @@
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useState, useEffect } from 'react';
 import {
   Users,
@@ -265,14 +266,7 @@ export const SuperadminSalesOfficerModal: React.FC<SuperadminSalesOfficerModalPr
                     Assigned Sales Officers ({officers.length})
                   </h4>
                 </div>
-                <button
-                  type="button"
-                  onClick={fetchOfficers}
-                  className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 hover:bg-slate-100 transition-colors cursor-pointer"
-                  title="Refresh list"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-indigo-600' : ''}`} />
-                </button>
+                <LoadingIndicator loading={Boolean(loading)} iconClassName="w-3.5 h-3.5" />
               </div>
 
               {loading ? (

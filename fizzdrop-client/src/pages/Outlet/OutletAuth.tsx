@@ -173,7 +173,7 @@ export const OutletAuth: React.FC = () => {
       </div>
 
       {/* Top Navbar */}
-      <header className="relative z-10 w-full max-w-7xl mx-auto px-6 py-6 flex items-center justify-between">
+      <header className="relative z-10 w-full max-w-7xl mx-auto px-4 sm:px-6 py-4 sm:py-6 flex flex-wrap items-center justify-between gap-3">
         <Link to="/" className="flex items-center gap-3 group">
           <div className="w-10 h-10 rounded-2xl bg-white/10 backdrop-blur-md p-1.5 border border-white/20 flex items-center justify-center shadow-lg shadow-emerald-900/30 group-hover:scale-105 transition-all">
             <img src={logoImg} alt="FizzDrop" className="w-full h-full object-contain" />
@@ -260,7 +260,7 @@ export const OutletAuth: React.FC = () => {
 
                 {/* Quick One-Click Branch Selection */}
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
                     <label className="text-xs font-black uppercase tracking-wider text-[#FFD18D] flex items-center gap-1.5">
                       <Sparkles className="w-4 h-4 text-[#FFD18D]" />
                       <span>One-Click Active Branch Access</span>

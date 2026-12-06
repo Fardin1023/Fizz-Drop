@@ -1,3 +1,4 @@
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   UserCheck,
@@ -328,6 +329,7 @@ export const SalesOfficerDashboard: React.FC = () => {
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
   const [reqProductId, setReqProductId] = useState<number | string>('');
   const [reqQuantity, setReqQuantity] = useState<number>(30);
+  const [reqBulkItems, setReqBulkItems] = useState<{ product_id: number; quantity: number }[]>([]);
   const [reqUrgency, setReqUrgency] = useState<string>('NORMAL');
   const [reqNotes, setReqNotes] = useState<string>('');
   const [reqSubmitting, setReqSubmitting] = useState(false);
@@ -893,12 +895,33 @@ export const SalesOfficerDashboard: React.FC = () => {
     }
   };
 
+  const handleAddReqBulkItem = () => {
+    if (!reqProductId || reqQuantity <= 0) return;
+    const pid = Number(reqProductId);
+    setReqBulkItems((prev) => {
+      const existing = prev.find((i) => i.product_id === pid);
+      if (existing) {
+        return prev.map((i) => (i.product_id === pid ? { ...i, quantity: i.quantity + reqQuantity } : i));
+      }
+      return [...prev, { product_id: pid, quantity: reqQuantity }];
+    });
+  };
+
   const handleRequestStockFromSupplier = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!officer?.id || !reqProductId || reqQuantity <= 0) {
-      setActionErrorMsg('Please select a beverage product and valid quantity');
+    const itemsToSend =
+      reqBulkItems.length > 0
+        ? reqBulkItems
+        : reqProductId && reqQuantity > 0
+        ? [{ product_id: Number(reqProductId), quantity: reqQuantity }]
+        : [];
+
+    if (!officer?.id || itemsToSend.length === 0) {
+      setActionErrorMsg('Please select at least one beverage product and valid quantity');
       return;
     }
+
+    const totalCases = itemsToSend.reduce((sum, it) => sum + it.quantity, 0);
 
     setReqSubmitting(true);
     setActionErrorMsg(null);
@@ -911,8 +934,9 @@ export const SalesOfficerDashboard: React.FC = () => {
         body: JSON.stringify({
           sales_officer_id: officer.id,
           supplier_id: selectedSupplierId || supplier?.id || officer.supplier_id,
-          product_id: Number(reqProductId),
-          quantity: reqQuantity,
+          items: itemsToSend,
+          product_id: itemsToSend[0].product_id,
+          quantity: itemsToSend[0].quantity,
           urgency: reqUrgency,
           notes: reqNotes || `Stock request for ${officer.assigned_area} territory`,
         }),
@@ -923,15 +947,17 @@ export const SalesOfficerDashboard: React.FC = () => {
         throw new Error(data.message || data.error || 'Request failed');
       }
 
-      // Real-time broadcast to Supplier browser tabs
+      // Real-time broadcast to Supplier browser tabs (single notification for entire request)
       try {
         const bc = new BroadcastChannel('fizzdrop_realtime_events');
-        const currentProd = products.find((p) => p.product_id === Number(reqProductId));
         bc.postMessage({
           recipientRole: 'SUPPLIER',
           recipientUserId: data.supplier_user_id,
-          title: `New Product Request from Sales Officer ${officer.name}`,
-          message: `Sales Officer ${officer.name} (${officer.assigned_area}) requested ${reqQuantity} cases of ${currentProd?.brand || 'Beverage'} ${currentProd?.flavor_variant || ''} (${reqUrgency} priority).`,
+          title:
+            itemsToSend.length > 1
+              ? `New Bulk Stock Request (${itemsToSend.length} Products) from Sales Officer ${officer.name}`
+              : `New Product Request from Sales Officer ${officer.name}`,
+          message: `Sales Officer ${officer.name} (${officer.assigned_area}) requested ${totalCases} cases (${data.product_name || 'Beverage Stock'}) (${reqUrgency} priority).`,
           type: 'SALES_OFFICER_REQUISITION',
           status: 'PENDING',
           referenceCode: data.requisition_code,
@@ -939,8 +965,9 @@ export const SalesOfficerDashboard: React.FC = () => {
         setTimeout(() => bc.close(), 100);
       } catch (err) {}
 
-      setActionSuccessMsg(data.message || `Successfully submitted request for ${reqQuantity} cases to Supplier!`);
+      setActionSuccessMsg(data.message || `Successfully submitted request for ${totalCases} cases to Supplier!`);
       setIsRequestModalOpen(false);
+      setReqBulkItems([]);
       setReqNotes('');
       fetchDashboardData(officer.id);
     } catch (err: any) {
@@ -1020,8 +1047,8 @@ export const SalesOfficerDashboard: React.FC = () => {
   const pendingDemandsCount = requisitions.filter((r) => r.status === 'PENDING').length;
   const totalAreaStock = outlets.reduce((sum, o) => sum + (o.total_shelf_stock || 0), 0);
 
-  if (!isAuthenticated && !isSalesOfficer && !isSuperadmin) {
-    return <AdminLogin requiredRole="any" />;
+  if (!isAuthenticated || (!isSalesOfficer && !isSuperadmin)) {
+    return <AdminLogin requiredRole="sales_officer" />;
   }
 
   return (
@@ -1038,32 +1065,32 @@ export const SalesOfficerDashboard: React.FC = () => {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5">
           <div className="flex items-center justify-between gap-3">
             {/* Left Brand & Home Link */}
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2 sm:gap-3 min-w-0">
               <Link
                 to="/"
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold text-slate-700 hover:text-blue-600 bg-slate-100 hover:bg-slate-200 border border-slate-200 transition-colors shadow-2xs"
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold text-slate-700 hover:text-blue-600 bg-slate-100 hover:bg-slate-200 border border-slate-200 transition-colors shadow-2xs shrink-0"
                 title="Return to Customer Storefront"
               >
                 <Home className="w-3.5 h-3.5 text-blue-600" />
                 <span className="hidden sm:inline">Storefront</span>
               </Link>
 
-              <div className="flex items-center gap-2.5">
+              <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
                 <img
                   src={salesOfficerLogo}
                   alt="Sales Officer Logo"
-                  className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl object-cover shadow-md shadow-indigo-500/25 border border-indigo-400/40 shrink-0 transform hover:scale-105 transition-transform"
+                  className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl object-cover shadow-md shadow-indigo-500/25 border border-indigo-400/40 shrink-0 transform hover:scale-105 transition-transform"
                 />
-                <div>
-                  <div className="flex items-center gap-1.5">
-                    <span className="font-oswald text-base font-bold uppercase tracking-wider text-slate-900">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="font-oswald text-sm sm:text-base font-bold uppercase tracking-wider text-slate-900 truncate">
                       Sales Officer Territory Portal
                     </span>
-                    <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-blue-50 text-blue-800 border border-blue-200">
+                    <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-blue-50 text-blue-800 border border-blue-200 shrink-0">
                       Territory Lead
                     </span>
                   </div>
-                  <p className="text-[10px] text-slate-400 font-medium">
+                  <p className="hidden sm:block text-[10px] text-slate-400 font-medium truncate">
                     Wholesale distribution authority between Supplier and Retail Outlets
                   </p>
                 </div>
@@ -1087,26 +1114,7 @@ export const SalesOfficerDashboard: React.FC = () => {
                 </div>
               )}
 
-              {/* Officer Switcher (Testing tool) */}
-              {allOfficers.length > 1 && (
-                <div className="relative">
-                  <select
-                    value={officer?.id || ''}
-                    onChange={(e) => {
-                      const selected = allOfficers.find((o) => String(o.id) === e.target.value);
-                      if (selected) handleSwitchOfficer(selected);
-                    }}
-                    className="px-2.5 py-1.5 text-[11px] rounded-xl border border-slate-200 bg-slate-100 hover:bg-slate-200 font-bold text-slate-700 focus:outline-none cursor-pointer"
-                    title="Switch Sales Officer Account"
-                  >
-                    {allOfficers.map((o) => (
-                      <option key={o.id} value={o.id}>
-                        {o.name} ({o.assigned_area})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              )}
+
 
               {/* Notification Center */}
               <NotificationDropdown
@@ -1575,13 +1583,7 @@ export const SalesOfficerDashboard: React.FC = () => {
                   </div>
                 </div>
 
-                <button
-                  onClick={() => fetchDashboardData(officer?.id)}
-                  className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer"
-                  title="Refresh stock levels"
-                >
-                  <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-blue-600' : ''}`} />
-                </button>
+                <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
               </div>
 
               {/* Beverage Product Cards */}
@@ -1879,14 +1881,7 @@ export const SalesOfficerDashboard: React.FC = () => {
                       </p>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => officer?.id && fetchFleetDispatches(officer.id)}
-                    className="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs shadow-md transition-all shrink-0 cursor-pointer"
-                  >
-                    <RefreshCw className={`w-3.5 h-3.5 ${loadingFleet ? 'animate-spin' : ''}`} />
-                    <span>Check for Fleet Trips</span>
-                  </button>
+                  <LoadingIndicator loading={Boolean(loadingFleet)} iconClassName="w-3.5 h-3.5" />
                 </div>
               )}
 
@@ -1914,15 +1909,7 @@ export const SalesOfficerDashboard: React.FC = () => {
                       </div>
 
                       <div className="flex items-center gap-2">
-                        <button
-                          type="button"
-                          onClick={() => officer?.id && fetchFleetDispatches(officer.id)}
-                          className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 text-xs flex items-center gap-1.5 transition cursor-pointer"
-                          title="Refresh live fleet dispatches"
-                        >
-                          <RefreshCw className={`w-3.5 h-3.5 ${loadingFleet ? 'animate-spin text-blue-600' : ''}`} />
-                          <span className="hidden sm:inline">Sync Live</span>
-                        </button>
+                        <LoadingIndicator loading={loadingFleet} iconClassName="w-3.5 h-3.5 text-blue-600" />
                       </div>
                     </div>
 
@@ -2549,7 +2536,7 @@ export const SalesOfficerDashboard: React.FC = () => {
                 })}
               </div>
 
-              <div className="relative min-w-[240px]">
+              <div className="relative w-full sm:w-auto sm:min-w-[240px]">
                 <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
@@ -3544,14 +3531,7 @@ export const SalesOfficerDashboard: React.FC = () => {
                     Active manufacturer promotions for your territory. Pre-Sales Officers (PSRs) will inform and pitch these schemes to retail outlets during shop visits to unlock them on the outlet's portal.
                   </p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => officer?.id && fetchSoOffers(officer.id)}
-                  className="px-4 py-2 rounded-2xl bg-white/10 hover:bg-white/20 text-white text-xs font-bold border border-white/20 transition-all flex items-center gap-2 cursor-pointer self-start sm:self-auto"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${loadingOffers ? 'animate-spin' : ''}`} />
-                  <span>Refresh Schemes</span>
-                </button>
+                <LoadingIndicator loading={loadingOffers} iconClassName="w-3.5 h-3.5" />
               </div>
             </div>
 
@@ -3631,8 +3611,8 @@ export const SalesOfficerDashboard: React.FC = () => {
       {/* REQUEST STOCK FROM SUPPLIER MODAL */}
       {isRequestModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-white rounded-3xl max-w-md w-full border border-slate-200 shadow-2xl overflow-hidden animate-scale-up">
-            <div className="px-6 py-5 bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 text-white flex items-center justify-between">
+          <div className="bg-white rounded-3xl max-w-lg w-full max-h-[90vh] flex flex-col border border-slate-200 shadow-2xl overflow-hidden animate-scale-up my-auto">
+            <div className="px-6 py-5 bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 text-white flex items-center justify-between shrink-0">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-white/20 flex items-center justify-center">
                   <Truck className="w-5 h-5 text-white" />
@@ -3654,7 +3634,7 @@ export const SalesOfficerDashboard: React.FC = () => {
               </button>
             </div>
 
-            <form onSubmit={handleRequestStockFromSupplier} className="p-6 space-y-4">
+            <form onSubmit={handleRequestStockFromSupplier} className="p-6 space-y-4 overflow-y-auto flex-1 min-h-0">
               {/* Target Regional Supplier Selector */}
               <div>
                 <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
@@ -3689,39 +3669,94 @@ export const SalesOfficerDashboard: React.FC = () => {
                 )}
               </div>
 
-              {/* Product */}
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
-                  Beverage Product *
-                </label>
-                <select
-                  value={reqProductId}
-                  onChange={(e) => setReqProductId(e.target.value)}
-                  required
-                  className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 font-bold focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30 cursor-pointer"
-                >
-                  <option value="">-- Choose Product --</option>
-                  {products.map((p) => (
-                    <option key={p.product_id} value={p.product_id}>
-                      {p.brand} {p.flavor_variant} (Wholesale: ৳{Number(p.supplier_price || p.base_price || 35).toFixed(2)})
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {/* Product & Quantity Builder (supports single or multi-product bulk order) */}
+              <div className="space-y-2.5 p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+                <div className="flex items-center justify-between">
+                  <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600">
+                    Add Beverage Products *
+                  </label>
+                  <span className="text-[10px] font-semibold text-blue-700">
+                    {reqBulkItems.length > 0 ? `${reqBulkItems.length} product(s) queued` : 'Single or multi-brand bulk'}
+                  </span>
+                </div>
 
-              {/* Quantity */}
-              <div>
-                <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1">
-                  Quantity Cases Needed *
-                </label>
-                <input
-                  type="number"
-                  min={1}
-                  required
-                  value={reqQuantity}
-                  onChange={(e) => setReqQuantity(Math.max(1, parseInt(e.target.value) || 1))}
-                  className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 font-mono font-black text-blue-800 text-base focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-                />
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-end">
+                  <div className="sm:col-span-7">
+                    <select
+                      value={reqProductId}
+                      onChange={(e) => setReqProductId(e.target.value)}
+                      required={reqBulkItems.length === 0}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white font-bold focus:outline-none focus:ring-2 focus:ring-blue-500/30 cursor-pointer"
+                    >
+                      <option value="">-- Choose Product --</option>
+                      {products.map((p) => (
+                        <option key={p.product_id} value={p.product_id}>
+                          {p.brand} {p.flavor_variant} (৳{Number(p.supplier_price || p.base_price || 35).toFixed(2)})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div className="sm:col-span-3">
+                    <input
+                      type="number"
+                      min={1}
+                      required={reqBulkItems.length === 0}
+                      value={reqQuantity}
+                      onChange={(e) => setReqQuantity(Math.max(1, parseInt(e.target.value) || 1))}
+                      className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-white font-mono font-black text-blue-800 focus:outline-none focus:ring-2 focus:ring-blue-500/30"
+                      title="Cases needed"
+                    />
+                  </div>
+
+                  <div className="sm:col-span-2">
+                    <button
+                      type="button"
+                      onClick={handleAddReqBulkItem}
+                      disabled={!reqProductId || reqQuantity <= 0}
+                      className="w-full py-2 px-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs transition cursor-pointer disabled:opacity-40 whitespace-nowrap"
+                      title="Add this product to bulk request"
+                    >
+                      + Add
+                    </button>
+                  </div>
+                </div>
+
+                {/* Queued Multi-Product List */}
+                {reqBulkItems.length > 0 && (
+                  <div className="space-y-1.5 pt-2 border-t border-slate-200/80 max-h-40 overflow-y-auto">
+                    {reqBulkItems.map((item) => {
+                      const prod = products.find((p) => p.product_id === item.product_id);
+                      return (
+                        <div
+                          key={item.product_id}
+                          className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs"
+                        >
+                          <span className="font-bold text-slate-800 truncate">
+                            {prod ? `${prod.brand} ${prod.flavor_variant}` : `Product #${item.product_id}`}
+                          </span>
+                          <div className="flex items-center gap-2 shrink-0">
+                            <span className="font-mono font-black text-blue-700">{item.quantity} cs</span>
+                            <button
+                              type="button"
+                              onClick={() => setReqBulkItems((prev) => prev.filter((x) => x.product_id !== item.product_id))}
+                              className="text-rose-500 hover:text-rose-700 font-bold px-1 cursor-pointer"
+                              title="Remove product"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                    <div className="flex justify-between text-[11px] font-bold text-slate-600 pt-1 px-1">
+                      <span>Total Bulk Volume:</span>
+                      <span className="font-mono text-blue-800">
+                        {reqBulkItems.reduce((s, i) => s + i.quantity, 0)} Cases ({reqBulkItems.length} Brands/SKUs)
+                      </span>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Urgency */}
@@ -3772,7 +3807,11 @@ export const SalesOfficerDashboard: React.FC = () => {
                   ) : (
                     <>
                       <Send className="w-3.5 h-3.5" />
-                      <span>Send Request to Supplier</span>
+                      <span>
+                        {reqBulkItems.length > 0
+                          ? `Send Single Request (${reqBulkItems.length} Products)`
+                          : 'Send Request to Supplier'}
+                      </span>
                     </>
                   )}
                 </button>

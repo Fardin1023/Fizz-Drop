@@ -22,6 +22,7 @@ import com.fizzdrop.entity.PreSalesOfficer;
 import com.fizzdrop.repository.PreSalesOfficerRepository;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -895,15 +896,29 @@ public class InventoryController {
      * Direct connection to Sales Officer is removed - Outlet deals exclusively with PSR.
      */
     @PostMapping("/outlet/{outletId}/requisitions")
+    @Transactional
     public ResponseEntity<?> createOutletRequisition(@PathVariable Long outletId, @RequestBody Map<String, Object> req) {
-        if (!req.containsKey("product_id") || req.get("product_id") == null) {
-            return ResponseEntity.badRequest().body(ApiResponse.fail("Product ID is required."));
+        // Support both multi-product bulk "items" array and single { product_id, quantity }
+        List<Map<String, Object>> rawItems = new ArrayList<>();
+        if (req.get("items") instanceof List<?>) {
+            for (Object obj : (List<?>) req.get("items")) {
+                if (obj instanceof Map<?, ?>) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> m = (Map<String, Object>) obj;
+                    rawItems.add(m);
+                }
+            }
         }
-        Long productId = Long.parseLong(req.get("product_id").toString());
-        int qty = 50;
-        if (req.containsKey("quantity") && req.get("quantity") != null) {
-            qty = Integer.parseInt(req.get("quantity").toString());
+        if (rawItems.isEmpty() && req.containsKey("product_id") && req.get("product_id") != null) {
+            Map<String, Object> single = new HashMap<>();
+            single.put("product_id", req.get("product_id"));
+            single.put("quantity", req.getOrDefault("quantity", 50));
+            rawItems.add(single);
         }
+        if (rawItems.isEmpty()) {
+            return ResponseEntity.badRequest().body(ApiResponse.fail("At least one Product ID and quantity is required."));
+        }
+
         String urgency = req.getOrDefault("urgency", "NORMAL").toString();
         String remarks = req.getOrDefault("remarks", "").toString();
 
@@ -911,18 +926,8 @@ public class InventoryController {
         if (outletOpt.isEmpty()) return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ApiResponse.fail("Outlet not found."));
         Outlet outlet = outletOpt.get();
 
-        Optional<Product> prodOpt = productRepository.findById(productId);
-        if (prodOpt.isEmpty()) return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ApiResponse.fail("Product not found."));
-        Product product = prodOpt.get();
-
-        String reqCode = "OUT-REQ-" + (System.currentTimeMillis() % 1000000);
-        String prodName = product.getBrand() + " " + product.getFlavorVariant();
-
+        String baseReqCode = "OUT-REQ-" + (System.currentTimeMillis() % 1000000);
         Long distId = outlet.getDistrictId() != null ? outlet.getDistrictId() : 1L;
-        Optional<DistrictProductPricing> dpp = districtProductPricingRepository.findByDistrictIdAndProductId(distId, productId);
-        BigDecimal unitPrice = dpp.map(DistrictProductPricing::getOutletPrice)
-                .orElse(product.getOutletPrice() != null ? product.getOutletPrice() : product.getBasePrice());
-        BigDecimal totalAmount = unitPrice != null ? unitPrice.multiply(BigDecimal.valueOf(qty)) : BigDecimal.ZERO;
 
         // Resolve assigned Pre-Sales Officer
         PreSalesOfficer assignedPsr = null;
@@ -980,37 +985,72 @@ public class InventoryController {
         if (psrSupplierId == null) psrSupplierId = 1L;
         if (psrSupplierName == null) psrSupplierName = "Dhaka Metropolitan & Central Beverage Logistics Hub";
 
-        // 1. Insert into psr_orders table (exclusive order channel)
-        try {
-            jdbcTemplate.update(
-                "INSERT INTO psr_orders (order_code, psr_id, psr_name, sales_officer_id, outlet_id, outlet_name, sub_route, product_id, product_name, quantity, unit_price, total_amount, urgency, status, outlet_remarks, psr_notes, supplier_id, supplier_name, created_at, updated_at) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SUBMITTED_TO_PSR', ?, ?, ?, ?, NOW(), NOW())",
-                reqCode, psrId, psrName, soId, outletId, outlet.getOutletName(), subRoute, productId, prodName, qty, unitPrice, totalAmount, urgency, remarks, "Direct restock order from outlet branch", psrSupplierId, psrSupplierName
-            );
-        } catch (Exception e) {
-            System.err.println("[InventoryController] Failed to insert psr_orders: " + e.getMessage());
+        int totalQtySum = 0;
+        BigDecimal grandTotalAmount = BigDecimal.ZERO;
+        List<String> itemSummaries = new ArrayList<>();
+
+        for (int idx = 0; idx < rawItems.size(); idx++) {
+            Map<String, Object> item = rawItems.get(idx);
+            Long productId = Long.parseLong(item.get("product_id").toString());
+            int qty = item.get("quantity") != null ? Integer.parseInt(item.get("quantity").toString()) : 50;
+            if (qty <= 0) continue;
+
+            Optional<Product> prodOpt = productRepository.findById(productId);
+            if (prodOpt.isEmpty()) return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ApiResponse.fail("Product not found: " + productId));
+            Product product = prodOpt.get();
+
+            String reqCode = rawItems.size() == 1 ? baseReqCode : (baseReqCode + "-" + (idx + 1));
+            String prodName = product.getBrand() + " " + product.getFlavorVariant();
+
+            Optional<DistrictProductPricing> dpp = districtProductPricingRepository.findByDistrictIdAndProductId(distId, productId);
+            BigDecimal unitPrice = dpp.map(DistrictProductPricing::getOutletPrice)
+                    .orElse(product.getOutletPrice() != null ? product.getOutletPrice() : product.getBasePrice());
+            BigDecimal totalAmount = unitPrice != null ? unitPrice.multiply(BigDecimal.valueOf(qty)) : BigDecimal.ZERO;
+
+            // 1. Insert into psr_orders table (exclusive order channel)
+            try {
+                jdbcTemplate.update(
+                    "INSERT INTO psr_orders (order_code, psr_id, psr_name, sales_officer_id, outlet_id, outlet_name, sub_route, product_id, product_name, quantity, unit_price, total_amount, urgency, status, outlet_remarks, psr_notes, supplier_id, supplier_name, created_at, updated_at) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'SUBMITTED_TO_PSR', ?, ?, ?, ?, NOW(), NOW())",
+                    reqCode, psrId, psrName, soId, outletId, outlet.getOutletName(), subRoute, productId, prodName, qty, unitPrice, totalAmount, urgency, remarks, "Direct restock order from outlet branch", psrSupplierId, psrSupplierName
+                );
+            } catch (Exception e) {
+                System.err.println("[InventoryController] Failed to insert psr_orders: " + e.getMessage());
+            }
+
+            // 2. Also keep in outlet_requisitions for ledger compatibility
+            try {
+                jdbcTemplate.update(
+                    "INSERT INTO outlet_requisitions (requisition_code, outlet_id, product_id, product_name, quantity, unit_price, total_amount, urgency, status, outlet_remarks, admin_supplier_notes, sales_officer_id, supplier_id, created_date, updated_date) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_PSR', ?, ?, ?, ?, NOW(), NOW())",
+                    reqCode, outletId, productId, prodName, qty, unitPrice, totalAmount, urgency, remarks, "Assigned to PSR: " + psrName + " (" + (assignedPsr != null ? assignedPsr.getPsrCode() : "PSR") + ")", soId, psrSupplierId
+                );
+            } catch (Exception ignored) {}
+
+            totalQtySum += qty;
+            grandTotalAmount = grandTotalAmount.add(totalAmount);
+            itemSummaries.add(prodName + " ×" + qty);
         }
 
-        // 2. Also keep in outlet_requisitions for ledger compatibility
-        try {
-            jdbcTemplate.update(
-                "INSERT INTO outlet_requisitions (requisition_code, outlet_id, product_id, product_name, quantity, unit_price, total_amount, urgency, status, outlet_remarks, admin_supplier_notes, sales_officer_id, supplier_id, created_date, updated_date) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_PSR', ?, ?, ?, ?, NOW(), NOW())",
-                reqCode, outletId, productId, prodName, qty, unitPrice, totalAmount, urgency, remarks, "Assigned to PSR: " + psrName + " (" + (assignedPsr != null ? assignedPsr.getPsrCode() : "PSR") + ")", soId, psrSupplierId
-            );
-        } catch (Exception ignored) {}
+        if (totalQtySum <= 0) {
+            return ResponseEntity.badRequest().body(ApiResponse.fail("Please provide a valid order quantity (> 0)."));
+        }
 
-        // 3. Send Notification to Pre-Sales Officer (PSR)
+        String joinedSummary = String.join(", ", itemSummaries);
+
+        // 3. Send ONE single Notification to Pre-Sales Officer (PSR)
         if (assignedPsr != null) {
             try {
                 Long psrUserId = assignedPsr.getUserId() != null ? assignedPsr.getUserId() : (200L + assignedPsr.getId());
                 AppNotification psrNotif = new AppNotification();
                 psrNotif.setRecipientRole("PSR");
                 psrNotif.setRecipientUserId(psrUserId);
-                psrNotif.setTitle("New Restock Order from " + outlet.getOutletName());
-                psrNotif.setMessage("Outlet " + outlet.getOutletName() + " on route " + subRoute + " placed an order for " + qty + " cases of " + prodName + " (৳" + totalAmount + ").");
+                psrNotif.setTitle(rawItems.size() > 1
+                        ? "New Bulk Restock Order (" + itemSummaries.size() + " Products) from " + outlet.getOutletName()
+                        : "New Restock Order from " + outlet.getOutletName());
+                psrNotif.setMessage("Outlet " + outlet.getOutletName() + " on route " + subRoute + " placed an order for " + totalQtySum + " cases (" + joinedSummary + ") (৳" + grandTotalAmount + ").");
                 psrNotif.setType("OUTLET_ORDER_TO_PSR");
-                psrNotif.setReferenceCode(reqCode);
+                psrNotif.setReferenceCode(baseReqCode);
                 psrNotif.setReferenceId(assignedPsr.getId());
                 notificationRepository.save(psrNotif);
             } catch (Exception ignored) {}
@@ -1018,11 +1058,12 @@ public class InventoryController {
 
         Map<String, Object> res = new HashMap<>();
         res.put("success", true);
-        res.put("message", "Order " + reqCode + " placed with Route Pre-Sales Officer " + psrName + "!");
-        res.put("requisition_code", reqCode);
+        res.put("message", "Order " + baseReqCode + " (" + itemSummaries.size() + " product(s), " + totalQtySum + " cases) placed with Route Pre-Sales Officer " + psrName + "!");
+        res.put("requisition_code", baseReqCode);
         res.put("outlet_name", outlet.getOutletName());
-        res.put("product_name", prodName);
-        res.put("quantity", qty);
+        res.put("product_name", joinedSummary);
+        res.put("quantity", totalQtySum);
+        res.put("items_count", itemSummaries.size());
         res.put("urgency", urgency);
         res.put("psr_name", psrName);
         res.put("psr_code", assignedPsr != null ? assignedPsr.getPsrCode() : null);

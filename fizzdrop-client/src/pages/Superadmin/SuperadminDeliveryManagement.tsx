@@ -1,3 +1,4 @@
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useState, useEffect, useMemo } from 'react';
 import DeliveryFleetMap, { type VehicleDispatch, type DispatchItem } from '../../components/Map/DeliveryFleetMap';
 import {
@@ -470,14 +471,7 @@ export const SuperadminDeliveryManagement: React.FC<SuperadminDeliveryManagement
             <span>Reset Scope</span>
           </button>
 
-          <button
-            onClick={fetchAllData}
-            disabled={loading}
-            className="p-2.5 rounded-2xl bg-purple-50 hover:bg-purple-100 text-purple-700 transition-all cursor-pointer border border-purple-200 shadow-2xs"
-            title="Refresh Live Telemetry"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
+          <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
         </div>
       </div>
 

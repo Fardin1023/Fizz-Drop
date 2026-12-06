@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import {
   TrendingUp,
   Filter,
@@ -1218,14 +1219,7 @@ export const SuperadminCommercialLogs: React.FC = () => {
               <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
               <span>Export CSV</span>
             </button>
-            <button
-              onClick={fetchCommercialLogs}
-              disabled={loading}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-semibold text-xs shadow-xs hover:shadow-sm transition-all cursor-pointer disabled:opacity-50"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-              <span>Sync Records</span>
-            </button>
+            <LoadingIndicator loading={loading} label="Syncing..." iconClassName="w-4 h-4" />
           </div>
         </div>
       </div>

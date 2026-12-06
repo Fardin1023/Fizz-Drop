@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import {
   TrendingUp,
   Search,
@@ -307,15 +308,7 @@ export const SuperadminPriceBoard: React.FC<SuperadminPriceBoardProps> = ({
             </div>
 
             <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => fetchAllDistrictsBoard(false)}
-                disabled={isRefreshing}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#FFF9F0] hover:bg-white text-[#101B14] text-xs font-bold border border-[#D9CBB8] shadow-2xs transition-colors cursor-pointer"
-              >
-                <RefreshCw className={`w-3 h-3 text-[#101B14] ${isRefreshing ? 'animate-spin' : ''}`} />
-                <span>{isRefreshing ? 'Syncing...' : 'Refresh'}</span>
-              </button>
+              <LoadingIndicator loading={isRefreshing} label="Syncing..." iconClassName="w-3 h-3 text-[#101B14]" />
 
               {onOpenPricingStudio && (
                 <button

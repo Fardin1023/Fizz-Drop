@@ -1,3 +1,4 @@
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useState } from 'react';
 import {
   UserCheck,
@@ -442,8 +443,8 @@ export const SalesOfficerPsrFleetSection: React.FC<SalesOfficerPsrFleetSectionPr
           </button>
         </div>
 
-        <div className="flex items-center gap-2">
-          <div className="relative min-w-[220px]">
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <div className="relative w-full sm:w-auto sm:min-w-[220px]">
             <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -454,14 +455,7 @@ export const SalesOfficerPsrFleetSection: React.FC<SalesOfficerPsrFleetSectionPr
             />
           </div>
 
-          <button
-            type="button"
-            onClick={onRefresh}
-            className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition cursor-pointer"
-            title="Refresh Fleet Data"
-          >
-            <RefreshCw className="w-4 h-4" />
-          </button>
+          <LoadingIndicator loading={Boolean(false)} iconClassName="w-4 h-4" />
         </div>
       </div>
 

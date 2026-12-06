@@ -1,3 +1,4 @@
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Store,
@@ -401,13 +402,7 @@ export const SuperadminPsrManagement: React.FC = () => {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <button
-            onClick={fetchData}
-            className="p-2.5 rounded-2xl bg-white hover:bg-slate-50 text-[#0F172A] border border-[#c4dde9] transition-colors cursor-pointer shadow-xs"
-            title="Refresh PSR Accounts"
-          >
-            <RefreshCw className={`w-4 h-4 text-[#0284c7] ${loading ? 'animate-spin' : ''}`} />
-          </button>
+          <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
 
           <button
             onClick={openCreateModal}
@@ -845,7 +840,6 @@ export const SuperadminPsrManagement: React.FC = () => {
                   <th className="p-3">Contact Info</th>
                   <th className="p-3">Assigned Sales Officer</th>
                   <th className="p-3">Allocated Supplier</th>
-                  <th className="p-3">Designated Sub-Route</th>
                   <th className="p-3">Territory Area</th>
                   <th className="p-3 text-center">Outlets</th>
                   <th className="p-3 text-center">Status</th>
@@ -913,12 +907,6 @@ export const SuperadminPsrManagement: React.FC = () => {
                             </span>
                           </div>
                         </div>
-                      </td>
-
-                      <td className="p-3">
-                        <span className="font-semibold text-slate-800 block max-w-xs truncate" title={psr.sub_route}>
-                          {psr.sub_route}
-                        </span>
                       </td>
 
                       <td className="p-3">

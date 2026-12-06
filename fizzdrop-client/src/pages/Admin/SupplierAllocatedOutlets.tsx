@@ -1,3 +1,4 @@
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Building2,
@@ -278,13 +279,7 @@ export const SupplierAllocatedOutlets: React.FC<SupplierAllocatedOutletsProps> =
               </button>
             )}
 
-            <button
-              onClick={fetchData}
-              className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 border border-slate-200 transition-colors cursor-pointer"
-              title="Refresh assigned officers"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-amber-600' : ''}`} />
-            </button>
+            <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
           </div>
         </div>
 

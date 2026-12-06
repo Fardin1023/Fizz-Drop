@@ -1,3 +1,4 @@
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   TrendingUp,
@@ -36,6 +37,8 @@ import {
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import rsmLogo from '../../assets/img/rsm-logo.jpg';
 import DeliveryFleetMap, { type VehicleDispatch } from '../../components/Map/DeliveryFleetMap';
+import { useAuth } from '../../context/AuthContext';
+import AdminLogin from '../Admin/AdminLogin';
 
 interface RegionalSalesManager {
   id: number;
@@ -111,6 +114,7 @@ interface SalesManagerReport {
 }
 
 export const RsmDashboard: React.FC = () => {
+  const { user, isAuthenticated, isRsm, isSuperadmin, isLoading, logout } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -153,7 +157,8 @@ export const RsmDashboard: React.FC = () => {
           if (data.rsms && data.rsms.length > 0) {
             setRsms(data.rsms);
             const rsmParam = searchParams.get('rsmId');
-            const defaultId = rsmParam ? Number(rsmParam) : data.rsms[0].id;
+            const authRsmId = isRsm && !isSuperadmin && user?.rsm?.id ? user.rsm.id : null;
+            const defaultId = authRsmId ?? (rsmParam ? Number(rsmParam) : data.rsms[0].id);
             setSelectedRsmId(defaultId);
           }
         }
@@ -321,6 +326,24 @@ export const RsmDashboard: React.FC = () => {
   const currentRevenue = summary.total_revenue ? Number(summary.total_revenue) : 0;
   const achievementPct = targetAmount > 0 ? Math.min(100, Math.round((currentRevenue * 100) / targetAmount)) : 0;
 
+  useEffect(() => {
+    if (isRsm && !isSuperadmin && user?.rsm?.id) {
+      setSelectedRsmId(user.rsm.id);
+    }
+  }, [isRsm, isSuperadmin, user?.rsm?.id]);
+
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-[#E5FAFB] flex items-center justify-center">
+        <div className="w-10 h-10 border-3 border-[#36A4AB]/30 border-t-[#163A3C] rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  if (!isAuthenticated || (!isRsm && !isSuperadmin)) {
+    return <AdminLogin requiredRole="rsm" />;
+  }
+
   return (
     <div className="min-h-screen bg-[#E5FAFB] text-[#163A3C] flex flex-col font-sans selection:bg-[#36A4AB] selection:text-white rsm-theme">
       {/* Top Floating App Bar */}
@@ -347,30 +370,14 @@ export const RsmDashboard: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-            {/* Division / RSM Switcher */}
-            <div className="relative">
-              <select
-                value={selectedRsmId || ''}
-                onChange={(e) => setSelectedRsmId(Number(e.target.value))}
-                className="bg-white hover:bg-[#F4FDFE] text-[#163A3C] text-xs font-bold rounded-xl border border-[#CDE2E3] px-3.5 py-2 pr-8 focus:ring-2 focus:ring-[#36A4AB] focus:outline-none transition appearance-none cursor-pointer shadow-xs"
-              >
-                {rsms.map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.division} Division • {r.name} ({r.code})
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="w-4 h-4 text-[#48686A] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            </div>
+            {/* Logged-in Division / RSM Identity */}
+            {selectedRsm && (
+              <div className="bg-white text-[#163A3C] text-xs font-bold rounded-xl border border-[#CDE2E3] px-3.5 py-2 shadow-xs">
+                {selectedRsm.division} Division • {selectedRsm.name} ({selectedRsm.code})
+              </div>
+            )}
 
-            <button
-              type="button"
-              onClick={() => selectedRsmId && fetchRsmData(selectedRsmId)}
-              className="p-2 rounded-xl bg-white hover:bg-[#DCF1F2] text-[#163A3C] border border-[#CDE2E3] transition cursor-pointer shadow-xs"
-              title="Refresh Division Data"
-            >
-              <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-[#2A969C]' : ''}`} />
-            </button>
+            <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
 
             <Link
               to="/asm"
@@ -432,7 +439,7 @@ export const RsmDashboard: React.FC = () => {
             </div>
 
             {/* Division Target & Achievement Gauge */}
-            <div className="bg-white/90 backdrop-blur-md border border-[#CDE2E3] rounded-2xl p-4 min-w-[240px] space-y-2 text-right shadow-xs">
+            <div className="bg-white/90 backdrop-blur-md border border-[#CDE2E3] rounded-2xl p-4 w-full md:w-auto md:min-w-[240px] space-y-2 text-right shadow-xs">
               <div className="flex items-center justify-between text-xs text-[#48686A] font-bold uppercase tracking-wider">
                 <span>Monthly Target</span>
                 <span className="font-mono text-[#112627] font-extrabold">৳{targetAmount.toLocaleString()}</span>
@@ -626,7 +633,7 @@ export const RsmDashboard: React.FC = () => {
                 </p>
               </div>
 
-              <div className="relative min-w-[240px]">
+              <div className="relative w-full sm:w-auto sm:min-w-[240px]">
                 <Search className="w-4 h-4 text-[#48686A] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="text"
@@ -963,7 +970,7 @@ export const RsmDashboard: React.FC = () => {
               {/* Hierarchy Quick Filter & Refresh Controls */}
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
                 {/* Filter by specific ASM */}
-                <div className="relative min-w-[220px]">
+                <div className="relative w-full sm:w-auto sm:min-w-[220px]">
                   <select
                     value={selectedAsmFilter || ''}
                     onChange={(e) => {
@@ -988,15 +995,7 @@ export const RsmDashboard: React.FC = () => {
                   <ChevronDown className="w-4 h-4 text-[#48686A] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => selectedRsmId && fetchRsmFleet(selectedRsmId, selectedAsmFilter)}
-                  className="px-3.5 py-2.5 rounded-xl bg-[#163A3C] hover:bg-[#235356] text-white text-xs font-bold transition flex items-center justify-center gap-1.5 shadow-xs cursor-pointer active:scale-95"
-                  title="Sync Live Fleet Dispatches"
-                >
-                  <RefreshCw className={`w-3.5 h-3.5 ${loadingFleet ? 'animate-spin text-[#2A969C]' : 'text-[#DCF1F2]'}`} />
-                  <span>Sync Fleet</span>
-                </button>
+                <LoadingIndicator loading={loadingFleet} iconClassName="w-3.5 h-3.5 text-[#2A969C]" />
               </div>
             </div>
 
@@ -1021,7 +1020,7 @@ export const RsmDashboard: React.FC = () => {
                 </div>
 
                 {/* District Dropdown Selector */}
-                <div className="relative min-w-[260px]">
+                <div className="relative w-full sm:w-auto sm:min-w-[260px]">
                   <select
                     value={selectedDistrictId || ''}
                     onChange={(e) => {

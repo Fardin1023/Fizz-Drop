@@ -368,7 +368,7 @@ export const SuperadminDashboard: React.FC = () => {
       {/* Superadmin Executive Master Banner (Sage & Cream Theme Bar) */}
       <div className="bg-gradient-to-r from-[#B8CBBE] via-[#CFE0D2] to-[#B8CBBE] text-[#122018] px-4 py-2.5 text-xs border-b border-[#D9CBB8] shadow-xs relative z-50">
         <div className="max-w-7xl mx-auto w-full flex flex-col sm:flex-row items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center gap-2 min-w-0 w-full sm:w-auto">
             <Crown className="w-4 h-4 text-[#122018] shrink-0 animate-pulse" />
             <span className="font-semibold text-[#122018] truncate">
               You are logged in as <strong className="text-[#0A140F] underline decoration-[#122018]/40">Superadmin</strong>. Master authority over catalog, Oracle Database, and regional supplier allotments.
@@ -391,7 +391,7 @@ export const SuperadminDashboard: React.FC = () => {
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2">
           <div className="flex items-center justify-between gap-2.5">
             {/* Identity & Superadmin Brand */}
-            <div className="flex items-center gap-2 min-w-0">
+            <div className="flex items-center gap-2 min-w-0 w-full sm:w-auto">
               <Link
                 to="/"
                 className="flex items-center gap-1.5 px-2 py-1 rounded-md text-[11px] font-semibold text-[#19241D] hover:text-[#0C1710] bg-[#FFF9F0] hover:bg-[#CFE0D2] border border-[#D9CBB8] transition-colors shadow-2xs shrink-0"
@@ -411,7 +411,7 @@ export const SuperadminDashboard: React.FC = () => {
                 Superadmin Operations Hub
               </span>
 
-              <span className="rounded-full font-mono font-bold text-[9px] px-2 py-0.5 bg-[#CFE0D2] text-[#122018] border border-[#B8CBBE] uppercase tracking-wider flex items-center gap-1 shrink-0">
+              <span className="hidden sm:flex rounded-full font-mono font-bold text-[9px] px-2 py-0.5 bg-[#CFE0D2] text-[#122018] border border-[#B8CBBE] uppercase tracking-wider items-center gap-1 shrink-0">
                 <Radio className="w-2 h-2 animate-pulse text-[#122018]" />
                 ROOT: SECURE
               </span>
@@ -433,13 +433,14 @@ export const SuperadminDashboard: React.FC = () => {
                 title="Configure Database Connection"
               >
                 <span className={`w-1.5 h-1.5 rounded-full ${dbStatus?.connected ? 'bg-[#122018]' : 'bg-[#7A634B]'}`} />
-                <span>
+                <span className="hidden sm:inline">
                   {dbStatus?.active_engine?.toLowerCase().includes('oracle')
                     ? 'ORACLE: CONNECTED'
                     : dbStatus?.connected
                     ? 'AIVEN: CONNECTED'
                     : 'CONFIG DB'}
                 </span>
+                <span className="sm:hidden">DB</span>
                 <Settings className="w-3 h-3 opacity-80" />
               </button>
 
@@ -468,9 +469,9 @@ export const SuperadminDashboard: React.FC = () => {
 
       {/* Main Responsive Layout: Left Dual-Tone Navbar + Dynamic Workspace Canvas */}
       <div className={`max-w-[1720px] mx-auto px-3 sm:px-6 lg:px-8 ${activeTab === 'access-rights' ? 'py-2 sm:py-2.5' : 'py-5'} flex-1 w-full min-w-0`}>
-        <div className="flex flex-col lg:flex-row gap-6 items-start">
+        <div className="flex flex-row gap-2.5 sm:gap-4 lg:gap-6 items-start">
           {/* Superadmin Dual-Tone Floating/Fixed Navigation Rail */}
-          <div className="sticky top-20 shrink-0 self-start">
+          <div className="sticky top-20 shrink-0 self-start z-30">
             <SuperadminSidebarNav
               activeTab={activeTab}
               onTabChange={handleTabChange}
@@ -482,7 +483,7 @@ export const SuperadminDashboard: React.FC = () => {
           </div>
 
           {/* Dynamic Main Content Workspace */}
-          <main className="flex-1 w-full min-w-0" id="superadmin-main-content" aria-label="Main Operations Workspace">
+          <main className="flex-1 min-w-0 overflow-x-hidden" id="superadmin-main-content" aria-label="Main Operations Workspace">
             <Suspense fallback={<TabLoadingSkeleton />}>
               {activeTab === 'products' && <SuperadminProductCatalog />}
             {activeTab === 'merchandise' && <SuperadminMerchandiseCatalog />}

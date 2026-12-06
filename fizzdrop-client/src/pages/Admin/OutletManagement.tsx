@@ -1,3 +1,4 @@
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Plus,
@@ -483,13 +484,7 @@ export const OutletManagement: React.FC<OutletManagementProps> = ({ onOutletChan
               </button>
             </div>
 
-            <button
-              onClick={fetchOutlets}
-              className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 hover:text-slate-900 border border-slate-200 transition-colors cursor-pointer"
-              title="Refresh outlets list"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-blue-600' : ''}`} />
-            </button>
+            <LoadingIndicator loading={Boolean(loading)} iconClassName="w-3.5 h-3.5" />
 
             <button
               onClick={() => openAddModalForFranchise()}

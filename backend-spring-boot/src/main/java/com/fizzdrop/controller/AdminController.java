@@ -1024,4 +1024,172 @@ public class AdminController {
 
         return ResponseEntity.ok(response);
     }
+
+    /**
+     * Superadmin 4-Tier Stock Tracking Matrix:
+     * Tracks exact stock quantities given to each Supplier, Sales Officer (SO), PSR, and Outlet.
+     */
+    @GetMapping("/stock-tracking")
+    public ResponseEntity<Map<String, Object>> getSuperadminStockTracking() {
+        Map<String, Object> result = new LinkedHashMap<>();
+
+        // 1. Suppliers: approved stock given via stock_requisitions + current depot stock in district_inventory
+        List<Map<String, Object>> suppliersOut = new ArrayList<>();
+        try {
+            List<Map<String, Object>> supProfiles = jdbcTemplate.queryForList(
+                "SELECT id, supplier_code, business_name, division_name, primary_district_id FROM supplier_profiles ORDER BY id ASC"
+            );
+            List<Map<String, Object>> supReqItems = jdbcTemplate.queryForList(
+                "SELECT sr.supplier_id, sri.product_id, COALESCE(p.brand, '') || ' ' || COALESCE(p.flavor_variant, '') AS product_name, " +
+                "COALESCE(p.sku, '') AS sku, SUM(COALESCE(sri.approved_quantity, 0)) AS cases_given " +
+                "FROM stock_requisition_items sri " +
+                "JOIN stock_requisitions sr ON sri.requisition_id = sr.id " +
+                "LEFT JOIN products p ON sri.product_id = p.product_id " +
+                "WHERE UPPER(sr.status) IN ('APPROVED', 'PARTIALLY_APPROVED') " +
+                "GROUP BY sr.supplier_id, sri.product_id, p.brand, p.flavor_variant, p.sku"
+            );
+            List<Map<String, Object>> distStocks = jdbcTemplate.queryForList(
+                "SELECT district_id, COALESCE(SUM(available_stock), 0) AS depot_stock FROM district_inventory GROUP BY district_id"
+            );
+            Map<Long, Integer> depotByDist = new HashMap<>();
+            for (Map<String, Object> ds : distStocks) {
+                if (ds.get("district_id") != null) {
+                    depotByDist.put(((Number) ds.get("district_id")).longValue(), ((Number) ds.get("depot_stock")).intValue());
+                }
+            }
+            Map<Long, List<Map<String, Object>>> prodsBySup = new HashMap<>();
+            for (Map<String, Object> row : supReqItems) {
+                if (row.get("supplier_id") == null) continue;
+                Long sid = ((Number) row.get("supplier_id")).longValue();
+                prodsBySup.computeIfAbsent(sid, k -> new ArrayList<>()).add(row);
+            }
+            for (Map<String, Object> sp : supProfiles) {
+                Long sid = ((Number) sp.get("id")).longValue();
+                Long distId = sp.get("primary_district_id") != null ? ((Number) sp.get("primary_district_id")).longValue() : null;
+                List<Map<String, Object>> pList = prodsBySup.getOrDefault(sid, List.of());
+                int totalGiven = pList.stream().mapToInt(r -> ((Number) r.getOrDefault("cases_given", 0)).intValue()).sum();
+                Map<String, Object> entry = new LinkedHashMap<>();
+                entry.put("id", sid);
+                entry.put("code", sp.get("supplier_code"));
+                entry.put("name", sp.get("business_name"));
+                entry.put("division", sp.get("division_name"));
+                entry.put("total_cases_given", totalGiven);
+                entry.put("current_depot_cases", distId != null ? depotByDist.getOrDefault(distId, 0) : 0);
+                entry.put("products", pList);
+                suppliersOut.add(entry);
+            }
+        } catch (Exception ignored) {}
+
+        // 2. Sales Officers (SO): stock purchased/given, distributed, and current stock
+        List<Map<String, Object>> soOut = new ArrayList<>();
+        try {
+            List<Map<String, Object>> soList = jdbcTemplate.queryForList(
+                "SELECT id, officer_code, name, assigned_area, city FROM sales_officers ORDER BY id ASC"
+            );
+            List<Map<String, Object>> soInv = jdbcTemplate.queryForList(
+                "SELECT soi.sales_officer_id, soi.product_id, COALESCE(p.brand, '') || ' ' || COALESCE(p.flavor_variant, '') AS product_name, " +
+                "COALESCE(p.sku, '') AS sku, COALESCE(soi.current_stock, 0) AS current_stock, " +
+                "COALESCE(soi.total_purchased, 0) AS total_purchased, COALESCE(soi.total_distributed, 0) AS total_distributed " +
+                "FROM sales_officer_inventory soi LEFT JOIN products p ON soi.product_id = p.product_id"
+            );
+            Map<Long, List<Map<String, Object>>> prodsBySo = new HashMap<>();
+            for (Map<String, Object> row : soInv) {
+                if (row.get("sales_officer_id") == null) continue;
+                Long soId = ((Number) row.get("sales_officer_id")).longValue();
+                prodsBySo.computeIfAbsent(soId, k -> new ArrayList<>()).add(row);
+            }
+            for (Map<String, Object> so : soList) {
+                Long soId = ((Number) so.get("id")).longValue();
+                List<Map<String, Object>> pList = prodsBySo.getOrDefault(soId, List.of());
+                int totalPurchased = pList.stream().mapToInt(r -> ((Number) r.getOrDefault("total_purchased", 0)).intValue()).sum();
+                int totalDistributed = pList.stream().mapToInt(r -> ((Number) r.getOrDefault("total_distributed", 0)).intValue()).sum();
+                int currentStock = pList.stream().mapToInt(r -> ((Number) r.getOrDefault("current_stock", 0)).intValue()).sum();
+                Map<String, Object> entry = new LinkedHashMap<>();
+                entry.put("id", soId);
+                entry.put("code", so.get("officer_code"));
+                entry.put("name", so.get("name"));
+                entry.put("area", so.get("assigned_area"));
+                entry.put("city", so.get("city"));
+                entry.put("total_purchased", totalPurchased);
+                entry.put("total_distributed", totalDistributed);
+                entry.put("current_stock", currentStock);
+                entry.put("products", pList);
+                soOut.add(entry);
+            }
+        } catch (Exception ignored) {}
+
+        // 3. PSRs: stock ordered / handled per PSR
+        List<Map<String, Object>> psrOut = new ArrayList<>();
+        try {
+            List<Map<String, Object>> psrList = jdbcTemplate.queryForList(
+                "SELECT id, psr_code, name, assigned_area, sub_route FROM pre_sales_officers ORDER BY id ASC"
+            );
+            List<Map<String, Object>> psrOrders = jdbcTemplate.queryForList(
+                "SELECT po.psr_id, po.product_id, COALESCE(p.brand || ' ' || p.flavor_variant, po.product_name) AS product_name, " +
+                "SUM(COALESCE(po.quantity, 0)) AS cases, COUNT(*) AS orders_count " +
+                "FROM psr_orders po LEFT JOIN products p ON po.product_id = p.product_id " +
+                "GROUP BY po.psr_id, po.product_id, p.brand, p.flavor_variant, po.product_name"
+            );
+            Map<Long, List<Map<String, Object>>> prodsByPsr = new HashMap<>();
+            for (Map<String, Object> row : psrOrders) {
+                if (row.get("psr_id") == null) continue;
+                Long pid = ((Number) row.get("psr_id")).longValue();
+                prodsByPsr.computeIfAbsent(pid, k -> new ArrayList<>()).add(row);
+            }
+            for (Map<String, Object> psr : psrList) {
+                Long pid = ((Number) psr.get("id")).longValue();
+                List<Map<String, Object>> pList = prodsByPsr.getOrDefault(pid, List.of());
+                int totalCases = pList.stream().mapToInt(r -> ((Number) r.getOrDefault("cases", 0)).intValue()).sum();
+                int ordersCount = pList.stream().mapToInt(r -> ((Number) r.getOrDefault("orders_count", 0)).intValue()).sum();
+                Map<String, Object> entry = new LinkedHashMap<>();
+                entry.put("id", pid);
+                entry.put("code", psr.get("psr_code"));
+                entry.put("name", psr.get("name"));
+                entry.put("area", psr.get("assigned_area"));
+                entry.put("sub_route", psr.get("sub_route"));
+                entry.put("total_cases", totalCases);
+                entry.put("orders_count", ordersCount);
+                entry.put("products", pList);
+                psrOut.add(entry);
+            }
+        } catch (Exception ignored) {}
+
+        // 4. Outlets: current stock allocated per outlet
+        List<Map<String, Object>> outletsOut = new ArrayList<>();
+        try {
+            List<Map<String, Object>> outletList = jdbcTemplate.queryForList(
+                "SELECT outlet_id, outlet_name, area, city FROM outlets ORDER BY outlet_id ASC"
+            );
+            List<Map<String, Object>> shopInv = jdbcTemplate.queryForList(
+                "SELECT si.branch_id, si.product_id, COALESCE(p.brand, '') || ' ' || COALESCE(p.flavor_variant, '') AS product_name, " +
+                "COALESCE(p.sku, '') AS sku, COALESCE(si.stock_quantity, 0) AS stock_quantity " +
+                "FROM shop_inventory si LEFT JOIN products p ON si.product_id = p.product_id WHERE si.stock_quantity > 0"
+            );
+            Map<Long, List<Map<String, Object>>> prodsByOutlet = new HashMap<>();
+            for (Map<String, Object> row : shopInv) {
+                if (row.get("branch_id") == null) continue;
+                Long oid = ((Number) row.get("branch_id")).longValue();
+                prodsByOutlet.computeIfAbsent(oid, k -> new ArrayList<>()).add(row);
+            }
+            for (Map<String, Object> o : outletList) {
+                Long oid = ((Number) o.get("outlet_id")).longValue();
+                List<Map<String, Object>> pList = prodsByOutlet.getOrDefault(oid, List.of());
+                int totalStock = pList.stream().mapToInt(r -> ((Number) r.getOrDefault("stock_quantity", 0)).intValue()).sum();
+                Map<String, Object> entry = new LinkedHashMap<>();
+                entry.put("id", oid);
+                entry.put("name", o.get("outlet_name"));
+                entry.put("area", o.get("area"));
+                entry.put("city", o.get("city"));
+                entry.put("total_stock", totalStock);
+                entry.put("products", pList);
+                outletsOut.add(entry);
+            }
+        } catch (Exception ignored) {}
+
+        result.put("suppliers", suppliersOut);
+        result.put("sales_officers", soOut);
+        result.put("psrs", psrOut);
+        result.put("outlets", outletsOut);
+        return ResponseEntity.ok(result);
+    }
 }

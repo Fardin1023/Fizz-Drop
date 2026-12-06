@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import {
   Gift,
   MapPin,
@@ -159,13 +160,7 @@ export const OutletOffersView: React.FC<OutletOffersViewProps> = ({
             </div>
           </div>
 
-          <button
-            onClick={fetchDisclosedOffers}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white text-[#2D2319] font-bold text-xs border border-[#E2C799] hover:bg-[#F7E6C9] transition-all cursor-pointer shadow-xs self-start md:self-auto"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-            <span>Check Latest Offers</span>
-          </button>
+          <LoadingIndicator loading={loading} label="Loading Offers..." iconClassName="w-3.5 h-3.5" />
         </div>
       </div>
 

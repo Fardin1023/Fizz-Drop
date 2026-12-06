@@ -69,6 +69,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 }) => {
   const { token } = useAuth();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const datePickerRef = useRef<HTMLInputElement>(null);
 
   const isEditing = Boolean(productToEdit && (productToEdit.product_id || productToEdit.productId));
 
@@ -261,6 +262,40 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       return;
     }
 
+    const trimmedExpiry = (expiryDate || '').trim();
+    let normalizedExpiry: string | null = null;
+    if (trimmedExpiry) {
+      let y = 0, m = 0, d = 0;
+      const isoMatch = trimmedExpiry.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+      const dmyMatch = trimmedExpiry.match(/^(\d{1,2})[-/](\d{1,2})[-/](\d{4})$/);
+      if (isoMatch) {
+        y = parseInt(isoMatch[1], 10);
+        m = parseInt(isoMatch[2], 10);
+        d = parseInt(isoMatch[3], 10);
+      } else if (dmyMatch) {
+        d = parseInt(dmyMatch[1], 10);
+        m = parseInt(dmyMatch[2], 10);
+        y = parseInt(dmyMatch[3], 10);
+      }
+      const dt = new Date(Date.UTC(y, m - 1, d));
+      const isValidCalendarDate =
+        y >= 2020 &&
+        y <= 2099 &&
+        m >= 1 &&
+        m <= 12 &&
+        d >= 1 &&
+        d <= 31 &&
+        dt.getUTCFullYear() === y &&
+        dt.getUTCMonth() === m - 1 &&
+        dt.getUTCDate() === d;
+
+      if (!isValidCalendarDate) {
+        setError('Best Before / Expiry Date must be a valid date (YYYY-MM-DD or DD/MM/YYYY) with year 2020–2099.');
+        return;
+      }
+      normalizedExpiry = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+
     setSubmitting(true);
 
     try {
@@ -293,8 +328,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         retail_price: parseFloat(retailPrice) || Number((priceNum * 1.32).toFixed(2)),
         retailPrice: parseFloat(retailPrice) || Number((priceNum * 1.32).toFixed(2)),
         category: catToSave,
-        expiry_date: expiryDate,
-        expiryDate: expiryDate,
+        expiry_date: normalizedExpiry,
+        expiryDate: normalizedExpiry,
         image_url: imageUrl || null,
         imageUrl: imageUrl || null,
         central_stock: parseInt(centralStock, 10) || 1500,
@@ -378,14 +413,20 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-6">
           {error && (
-            <div className="p-4 rounded-xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-xs flex items-center gap-2">
+            <div
+              className="p-4 rounded-xl border text-xs flex items-center gap-2 font-medium"
+              style={{ backgroundColor: '#FFF1F2', borderColor: '#FECDD3', color: '#9F1239' }}
+            >
               <span className="font-bold">Error:</span> {error}
             </div>
           )}
 
           {successMsg && (
-            <div className="p-4 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-900 text-emerald-700 dark:text-emerald-300 text-xs flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+            <div
+              className="p-4 rounded-xl border text-xs flex items-center gap-2 font-medium"
+              style={{ backgroundColor: '#ECFDF5', borderColor: '#A7F3D0', color: '#065F46' }}
+            >
+              <CheckCircle2 className="w-4 h-4 shrink-0" style={{ color: '#059669' }} />
               <span>{successMsg}</span>
             </div>
           )}
@@ -551,20 +592,55 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
             </div>
           </div>
 
-          {/* 5. Expiry Date */}
+          {/* 5. Expiry Date (Manual typing + Calendar Picker) */}
           <div>
             <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 mb-1.5">
               Best Before / Expiry Date
             </label>
-            <div className="relative">
-              <Calendar className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400" />
+            <div className="relative flex items-center">
+              <button
+                type="button"
+                onClick={() => {
+                  const picker = datePickerRef.current;
+                  if (!picker) return;
+                  if (typeof (picker as any).showPicker === 'function') {
+                    (picker as any).showPicker();
+                  } else {
+                    picker.focus();
+                    picker.click();
+                  }
+                }}
+                className="absolute left-2.5 p-1 rounded-lg text-zinc-500 hover:text-indigo-600 hover:bg-zinc-200/60 dark:hover:bg-zinc-700/60 transition-colors cursor-pointer z-10"
+                title="Open calendar picker"
+                aria-label="Open calendar picker"
+              >
+                <Calendar className="w-4 h-4" />
+              </button>
               <input
-                type="date"
+                type="text"
+                inputMode="numeric"
+                placeholder="YYYY-MM-DD or DD/MM/YYYY"
                 value={expiryDate}
                 onChange={(e) => setExpiryDate(e.target.value)}
-                className="w-full pl-9 pr-3.5 py-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+                className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 font-mono"
+              />
+              <input
+                ref={datePickerRef}
+                type="date"
+                min="2020-01-01"
+                max="2099-12-31"
+                value={/^\d{4}-\d{2}-\d{2}$/.test(expiryDate.trim()) ? expiryDate.trim() : ''}
+                onChange={(e) => {
+                  if (e.target.value) setExpiryDate(e.target.value);
+                }}
+                className="sr-only"
+                tabIndex={-1}
+                aria-hidden="true"
               />
             </div>
+            <span className="text-[11px] text-zinc-400 mt-1 block">
+              Type date directly (e.g. 2027-12-06 or 06/12/2027) or click the calendar icon
+            </span>
           </div>
 
           {/* 6. Image Selection (Presets, Upload, or URL) */}

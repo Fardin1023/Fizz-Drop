@@ -1,3 +1,4 @@
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Database,
@@ -770,13 +771,7 @@ export const DatabaseExplorer: React.FC<DatabaseExplorerProps> = ({ onOpenQueryW
                 <Database className="w-3.5 h-3.5 text-blue-600" />
                 <span>Entities ({tables.length})</span>
               </span>
-              <button
-                onClick={fetchTables}
-                className="p-1 rounded-lg hover:bg-slate-100 text-slate-500 hover:text-blue-600 transition-colors cursor-pointer"
-                title="Refresh table list"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin text-blue-600' : ''}`} />
-              </button>
+              <LoadingIndicator loading={Boolean(loading)} iconClassName="w-3.5 h-3.5" />
             </div>
 
             {/* Quick Entity Filter */}

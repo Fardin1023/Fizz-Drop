@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { ArrowRight, ShoppingBag, Zap, ShieldCheck } from 'lucide-react';
+import { ArrowRight, ShoppingBag, Zap, ShieldCheck, LogIn } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 
 // Background
 import heroBg from '/src/assets/img/hero-image.png';
@@ -88,6 +89,7 @@ const FEATURED_PRODUCTS: ProductSlide[] = [
 ];
 
 const HeroSection: React.FC = () => {
+  const { isAuthenticated, user } = useAuth();
   const [currentIndex, setCurrentIndex] = useState<number>(0);
   const [animState, setAnimState] = useState<'entering' | 'active' | 'exiting'>('active');
   const [isPaused, setIsPaused] = useState<boolean>(false);
@@ -157,9 +159,9 @@ const HeroSection: React.FC = () => {
 
             {/* Headline with Slide Transition */}
             <div className="w-full">
-              <h1 className="font-oswald text-5xl sm:text-6xl lg:text-7xl font-black uppercase tracking-tight leading-[0.93] text-[#1A282A]">
+              <h1 className="font-oswald text-4xl sm:text-6xl lg:text-7xl font-black uppercase tracking-tight leading-[0.95] text-[#1A282A]">
                 Refreshment <br />
-                <span className="block h-[1.18em] overflow-hidden my-1">
+                <span className="block min-h-[1.18em] overflow-hidden my-1">
                   <span
                     className={`block transition-all duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] bg-gradient-to-r ${currentProduct.color} bg-clip-text text-transparent transform ${
                       animState === 'exiting'
@@ -206,6 +208,14 @@ const HeroSection: React.FC = () => {
               >
                 Find Local Outlet
               </Link>
+
+              <Link
+                to="/login"
+                className="flex items-center gap-2 px-7 py-4 rounded-2xl bg-[#1A282A] hover:bg-[#0F172A] text-white font-bold text-sm transition-all duration-300 ease-out hover:scale-[1.01] cursor-pointer shadow-md"
+              >
+                <LogIn className="w-4 h-4" />
+                <span>{isAuthenticated && user ? `Signed In (${user.role_name})` : 'Sign In / Log In'}</span>
+              </Link>
             </div>
 
             {/* Carousel Navigation Indicators */}
@@ -225,13 +235,13 @@ const HeroSection: React.FC = () => {
             </div>
 
             {/* Brand Specs */}
-            <div className="grid grid-cols-3 gap-6 pt-6 border-t border-[#DCE8E9] w-full max-w-md">
+            <div className="grid grid-cols-3 gap-3 sm:gap-6 pt-6 border-t border-[#DCE8E9] w-full max-w-md">
               <div className="flex flex-col">
-                <span className="font-oswald text-xl font-bold text-[#1A282A] tracking-wide">30 MIN</span>
+                <span className="font-oswald text-lg sm:text-xl font-bold text-[#1A282A] tracking-wide">30 MIN</span>
                 <span className="text-[11px] text-[#6B8487] font-semibold">Flash Dispatch</span>
               </div>
               <div className="flex flex-col">
-                <span className="font-oswald text-xl font-bold text-[#1A282A] tracking-wide">4°C COLD</span>
+                <span className="font-oswald text-lg sm:text-xl font-bold text-[#1A282A] tracking-wide">4°C COLD</span>
                 <span className="text-[11px] text-[#6B8487] font-semibold">Chilled Transport</span>
               </div>
               <div className="flex flex-col">

@@ -1,3 +1,4 @@
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useState, useEffect } from 'react';
 import {
   Boxes,
@@ -449,13 +450,7 @@ export const SuperadminFreeStockManagement: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-3">
-          <button
-            onClick={fetchFreeStockData}
-            title="Refresh"
-            className="p-2.5 rounded-xl border border-[#D9CBB8] bg-white hover:bg-[#F4EFE6] text-[#324438] transition-all cursor-pointer shadow-xs"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
+          <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
           <button
             onClick={() => setIsModalOpen(true)}
             className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#324438] hover:bg-[#25332A] text-[#EBFFD8] font-bold text-xs shadow-md transition-all cursor-pointer"

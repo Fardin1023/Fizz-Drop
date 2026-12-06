@@ -1,6 +1,8 @@
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import AdminLogin from '../Admin/AdminLogin';
 import { getNotificationDestination } from '../../utils/notificationRouter';
 import { useNotifications } from '../../hooks/useNotifications';
 import { NotificationDropdown } from '../../components/Notifications/NotificationDropdown';
@@ -79,7 +81,7 @@ interface PsrData {
 }
 
 export default function PsrDashboard() {
-  const { user, isPsr, loginAsPsr, logout } = useAuth();
+  const { user, isAuthenticated, isPsr, isSuperadmin, isLoading, loginAsPsr, logout } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const validTabs = ['outlets', 'orders', 'refunds', 'visits', 'offers'];
@@ -322,7 +324,7 @@ export default function PsrDashboard() {
 
   const handleLogout = () => {
     logout();
-    navigate('/admin-login');
+    navigate('/login');
   };
 
   const [submittingToSoId, setSubmittingToSoId] = useState<number | null>(null);
@@ -644,13 +646,25 @@ export default function PsrDashboard() {
     );
   });
 
+  if (isLoading) {
+    return (
+      <div className="min-h-screen bg-[#f7fbff] flex items-center justify-center">
+        <div className="w-10 h-10 border-3 border-sky-500/30 border-t-sky-600 rounded-full animate-spin" />
+      </div>
+    );
+  }
+
+  if (!isAuthenticated || (!isPsr && !isSuperadmin)) {
+    return <AdminLogin requiredRole="psr" />;
+  }
+
   return (
     <div className="psr-theme psr-portal-page min-h-screen bg-[#e8f4ff] text-[#0F172A] flex flex-col font-sans transition-colors">
       <NotificationPopup notification={popupNotification} onDismiss={dismissPopup} onAction={handleNotificationClick} />
 
       {/* Small Animated Pop-up Alert for Request to SO */}
       {requestAlert && (
-        <div className="fixed top-20 right-4 sm:right-8 z-[200] max-w-sm sm:max-w-md w-full animate-in fade-in slide-in-from-top-4 duration-300 pointer-events-auto">
+        <div className="fixed top-20 left-4 right-4 sm:left-auto sm:right-8 z-[200] sm:max-w-md sm:w-full animate-in fade-in slide-in-from-top-4 duration-300 pointer-events-auto">
           <div
             className={`p-4 rounded-2xl border-2 shadow-2xl backdrop-blur-xl flex items-start gap-3.5 transition-all ${
               requestAlert.type === 'success'
@@ -715,8 +729,8 @@ export default function PsrDashboard() {
               className="h-10 w-10 sm:h-11 sm:w-11 rounded-2xl object-cover shadow-2xs border border-[#c4dde9] shrink-0 transform hover:scale-105 transition-transform bg-white"
             />
             <div>
-              <div className="flex items-center gap-2">
-                <h1 className="font-bold text-lg text-[#0F172A] tracking-tight">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="font-bold text-base sm:text-lg text-[#0F172A] tracking-tight">
                   Pre-Sales Representative (PSR) Portal
                 </h1>
                 <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-[#d6ecff] text-[#0F172A] border border-[#c4dde9]">
@@ -733,34 +747,17 @@ export default function PsrDashboard() {
           </div>
 
           <div className="flex items-center gap-2.5 w-full sm:w-auto justify-between sm:justify-end">
-            {/* Quick Switch PSR Dropdown */}
-            {allPsrs.length > 0 && (
-              <div className="flex items-center gap-1.5 bg-[#f7fbff] px-2.5 py-1.5 rounded-xl border border-[#c4dde9] text-xs shadow-2xs">
-                <User className="h-3.5 w-3.5 text-[#475569]" />
-                <select
-                  className="bg-transparent font-medium text-[#0F172A] focus:outline-none cursor-pointer"
-                  value={data?.psr?.id || activePsrId || ''}
-                  onChange={(e) => {
-                    const selId = Number(e.target.value);
-                    handleSwitchPsr(selId);
-                  }}
-                >
-                  {allPsrs.map((p) => (
-                    <option key={p.id} value={p.id} className="bg-white text-[#0F172A]">
-                      {p.name} ({p.psr_code} - {p.assigned_area})
-                    </option>
-                  ))}
-                </select>
+            {/* Logged-in PSR Identity Pill */}
+            {(data?.psr || user?.pre_sales_officer) && (
+              <div className="flex items-center gap-1.5 bg-[#f7fbff] px-3 py-1.5 rounded-xl border border-[#c4dde9] text-xs shadow-2xs font-medium text-[#0F172A] max-w-[230px] sm:max-w-none">
+                <User className="h-3.5 w-3.5 text-[#475569] shrink-0" />
+                <span className="truncate">
+                  {data?.psr?.name || user?.pre_sales_officer?.name} ({data?.psr?.psr_code || user?.pre_sales_officer?.psr_code || 'PSR'} - {data?.psr?.assigned_area || user?.pre_sales_officer?.assigned_area || 'Territory'})
+                </span>
               </div>
             )}
 
-            <button
-              onClick={() => { void loadDashboard(activePsrId); }}
-              className="p-2 rounded-xl text-[#334155] hover:text-[#0F172A] hover:bg-[#d6ecff] border border-transparent hover:border-[#c4dde9] transition cursor-pointer"
-              title="Refresh Route Data"
-            >
-              <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-            </button>
+            <LoadingIndicator loading={Boolean(loading)} iconClassName="h-4 w-4" />
 
             <NotificationDropdown
               notifications={notifications}
@@ -918,10 +915,10 @@ export default function PsrDashboard() {
 
         {/* Tab Navigation & Search */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#c4dde9] pb-3">
-          <div className="flex items-center gap-1.5 overflow-x-auto">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
             <button
               onClick={() => handleTabChange('outlets')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer ${
+              className={`shrink-0 whitespace-nowrap flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer ${
                 activeTab === 'outlets'
                   ? 'bg-[#0F172A] text-white shadow-xs border border-[#0F172A]'
                   : 'bg-[#f7fbff] text-[#334155] hover:bg-[#d6ecff] hover:text-[#0F172A] border border-[#c4dde9]'
@@ -932,7 +929,7 @@ export default function PsrDashboard() {
             </button>
             <button
               onClick={() => handleTabChange('orders')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer ${
+              className={`shrink-0 whitespace-nowrap flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer ${
                 activeTab === 'orders'
                   ? 'bg-[#0F172A] text-white shadow-xs border border-[#0F172A]'
                   : 'bg-[#f7fbff] text-[#334155] hover:bg-[#d6ecff] hover:text-[#0F172A] border border-[#c4dde9]'
@@ -943,7 +940,7 @@ export default function PsrDashboard() {
             </button>
             <button
               onClick={() => handleTabChange('refunds')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer ${
+              className={`shrink-0 whitespace-nowrap flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer ${
                 activeTab === 'refunds'
                   ? 'bg-[#0F172A] text-white shadow-xs border border-[#0F172A]'
                   : 'bg-[#f7fbff] text-[#334155] hover:bg-[#d6ecff] hover:text-[#0F172A] border border-[#c4dde9]'
@@ -954,7 +951,7 @@ export default function PsrDashboard() {
             </button>
             <button
               onClick={() => handleTabChange('visits')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer ${
+              className={`shrink-0 whitespace-nowrap flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer ${
                 activeTab === 'visits'
                   ? 'bg-[#0F172A] text-white shadow-xs border border-[#0F172A]'
                   : 'bg-[#f7fbff] text-[#334155] hover:bg-[#d6ecff] hover:text-[#0F172A] border border-[#c4dde9]'
@@ -965,7 +962,7 @@ export default function PsrDashboard() {
             </button>
             <button
               onClick={() => handleTabChange('offers')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer ${
+              className={`shrink-0 whitespace-nowrap flex items-center gap-2 px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition cursor-pointer ${
                 activeTab === 'offers'
                   ? 'bg-[#0F172A] text-white shadow-xs border border-[#0F172A]'
                   : 'bg-[#f7fbff] text-[#334155] hover:bg-[#d6ecff] hover:text-[#0F172A] border border-[#c4dde9]'
@@ -1552,14 +1549,7 @@ export default function PsrDashboard() {
                   Active bonus stock trade schemes applicable to outlets along {data?.sub_route}. Inform outlets during your store visits or pitch them directly when taking orders to unlock bonus stock and trigger notifications.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => activePsrId && fetchPsrOffers(activePsrId)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-[#c4dde9] text-xs font-bold text-[#334155] hover:bg-[#e8f4ff] cursor-pointer self-start sm:self-auto"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${loadingOffers ? 'animate-spin' : ''}`} />
-                <span>Refresh Schemes</span>
-              </button>
+              <LoadingIndicator loading={loadingOffers} iconClassName="w-3.5 h-3.5" />
             </div>
 
             {loadingOffers ? (
@@ -1636,7 +1626,7 @@ export default function PsrDashboard() {
       {/* MODAL: TAKE OUTLET ORDER */}
       {orderModalOutlet && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#f7fbff] border border-[#c4dde9] rounded-2xl w-full max-w-lg shadow-2xl p-6 space-y-5 text-[#0F172A]">
+          <div className="bg-[#f7fbff] border border-[#c4dde9] rounded-2xl w-full max-w-lg shadow-2xl p-5 sm:p-6 space-y-5 text-[#0F172A] max-h-[90vh] overflow-y-auto">
             <div className="flex items-start justify-between">
               <div>
                 <span className="text-xs uppercase font-bold text-[#0F172A] tracking-wider px-2 py-0.5 rounded bg-[#d6ecff] border border-[#b7c4cd] inline-block mb-1">
@@ -1868,7 +1858,7 @@ export default function PsrDashboard() {
       {/* MODAL: LOG REFUND / RETURN */}
       {refundModalOutlet && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-          <div className="bg-[#f7fbff] border border-[#c4dde9] rounded-2xl w-full max-w-lg shadow-2xl p-6 space-y-5 text-[#0F172A]">
+          <div className="bg-[#f7fbff] border border-[#c4dde9] rounded-2xl w-full max-w-lg shadow-2xl p-5 sm:p-6 space-y-5 text-[#0F172A] max-h-[90vh] overflow-y-auto">
             <div className="flex items-start justify-between">
               <div>
                 <span className="text-xs uppercase font-bold text-[#0F172A] tracking-wider px-2 py-0.5 rounded bg-[#d6ecff] border border-[#b7c4cd] inline-block mb-1">
@@ -2045,7 +2035,7 @@ export default function PsrDashboard() {
 
               {/* Shelf Inventory Table */}
               <div className="space-y-2">
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
                   <h4 className="font-bold text-[#0F172A] flex items-center gap-1.5">
                     <Boxes className="w-4 h-4 text-[#0F172A]" />
                     <span>Current Store Shelf Inventory</span>
@@ -2055,7 +2045,7 @@ export default function PsrDashboard() {
                   </span>
                 </div>
 
-                <div className="rounded-xl border border-[#c4dde9] overflow-hidden bg-white">
+                <div className="rounded-xl border border-[#c4dde9] overflow-x-auto bg-white">
                   <table className="w-full text-left text-xs">
                     <thead className="bg-[#e8f4ff] text-[10px] uppercase font-bold text-[#0F172A] border-b border-[#c4dde9]">
                       <tr>

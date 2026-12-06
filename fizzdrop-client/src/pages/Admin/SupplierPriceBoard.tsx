@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import {
   TrendingUp,
   Search,
@@ -89,7 +90,7 @@ export const SupplierPriceBoard: React.FC<SupplierPriceBoardProps> = ({
   supplierId,
   onRequestStock,
 }) => {
-  const { user, token } = useAuth();
+  const { user, token, isSuperadmin } = useAuth();
   const effectiveUserId = userId || user?.user_id || 4;
 
   const [boardData, setBoardData] = useState<SupplierBoardData | null>(null);
@@ -345,8 +346,8 @@ export const SupplierPriceBoard: React.FC<SupplierPriceBoardProps> = ({
         </div>
       )}
 
-      {/* Compact Supplier Switcher */}
-      {allSuppliers.length > 1 && (
+      {/* Compact Supplier Switcher (Superadmin only) */}
+      {isSuperadmin && allSuppliers.length > 1 && (
         <div className="bg-[#DEFDEF] rounded-xl px-3.5 py-1.5 border border-[#BFC8C5] shadow-2xs flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-1.5 shrink-0">
             <Building2 className="w-3.5 h-3.5 text-[#15221C]" />
@@ -412,14 +413,7 @@ export const SupplierPriceBoard: React.FC<SupplierPriceBoardProps> = ({
             </span>
             <span>{lastSyncTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
           </div>
-          <button
-            onClick={() => fetchPriceBoard(undefined, undefined, false)}
-            disabled={isRefreshing}
-            className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#FFE8BD] hover:bg-[#FADECF] text-[#15221C] text-xs font-bold border border-[#BFC8C5] shadow-2xs transition-all cursor-pointer"
-          >
-            <RefreshCw className={`w-3 h-3 ${isRefreshing ? 'animate-spin' : ''}`} />
-            <span>{isRefreshing ? 'Syncing...' : 'Refresh'}</span>
-          </button>
+          <LoadingIndicator loading={isRefreshing} label="Syncing..." iconClassName="w-3 h-3" />
         </div>
       </div>
 

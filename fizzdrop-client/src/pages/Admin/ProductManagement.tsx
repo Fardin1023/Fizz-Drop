@@ -1,3 +1,4 @@
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useState, useEffect } from 'react';
 import {
   Package,
@@ -291,13 +292,7 @@ export const ProductManagement: React.FC = () => {
           </div>
 
           {/* Refresh Button */}
-          <button
-            onClick={fetchData}
-            title="Refresh Catalog Data"
-            className="p-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700/60 text-zinc-500 hover:text-zinc-800 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
-          >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin' : ''}`} />
-          </button>
+          <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
 
           {/* Supply Stock to Outlet CTA */}
           <button

@@ -1,3 +1,4 @@
+import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Store,
@@ -773,13 +774,7 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
             </div>
 
             {/* Refresh Button */}
-            <button
-              onClick={fetchRequisitions}
-              className="p-2.5 rounded-2xl border border-slate-200 hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer"
-              title="Refresh requisitions"
-            >
-              <RefreshCw className="w-4 h-4" />
-            </button>
+            <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
           </div>
         </div>
 
@@ -1207,46 +1202,49 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
             <form onSubmit={handleFulfillSubmit} className="p-6 overflow-y-auto space-y-4 text-slate-800 dark:text-zinc-100">
               
               {/* Product & Destination Overview Card */}
-              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-zinc-800/60 border border-slate-200/80 dark:border-zinc-700/80 space-y-2.5">
+              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5">
                 <div className="flex items-start justify-between gap-3">
                   <div>
                     <div className="flex items-center gap-2">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-teal-600 dark:text-teal-400">Beverage Stock</span>
+                      <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: '#0F766E' }}>Beverage Stock</span>
                       {fulfillModalReq.category && (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200">
                           {fulfillModalReq.category}
                         </span>
                       )}
                     </div>
-                    <h4 className="font-black text-base text-slate-900 dark:text-white">{fulfillModalReq.product_name}</h4>
+                    <h4 className="font-black text-base" style={{ color: '#0F172A' }}>{fulfillModalReq.product_name}</h4>
                   </div>
-                  <span className={`px-2.5 py-1 rounded-full text-[10px] font-black uppercase ${
-                    fulfillModalReq.urgency === 'HIGH' || fulfillModalReq.urgency === 'CRITICAL'
-                      ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
-                      : 'bg-slate-200 text-slate-700 dark:bg-zinc-700 dark:text-zinc-300'
-                  }`}>
+                  <span
+                    className="px-2.5 py-1 rounded-full text-[10px] font-black uppercase border"
+                    style={
+                      fulfillModalReq.urgency === 'HIGH' || fulfillModalReq.urgency === 'CRITICAL'
+                        ? { backgroundColor: '#FFE4E6', color: '#9F1239', borderColor: '#FECDD3' }
+                        : { backgroundColor: '#E2E8F0', color: '#0F172A', borderColor: '#CBD5E1' }
+                    }
+                  >
                     {fulfillModalReq.urgency || 'NORMAL'} Priority
                   </span>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200/60 dark:border-zinc-700/60 text-xs">
+                <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-200/60 text-xs">
                   <div>
-                    <span className="text-[10px] text-slate-400 block">Sales Officer (Buffer Owner):</span>
-                    <strong className="text-slate-800 dark:text-zinc-200 font-bold block truncate">
+                    <span className="text-[10px] font-medium block" style={{ color: '#475569' }}>Sales Officer (Buffer Owner):</span>
+                    <strong className="font-bold block truncate" style={{ color: '#0F172A' }}>
                       {fulfillModalReq.sales_officer_name || 'Assigned Sales Officer'}
                     </strong>
-                    <span className="text-[10px] text-slate-500 font-mono">{fulfillModalReq.sales_officer_code || fulfillModalReq.area}</span>
+                    <span className="text-[10px] font-mono" style={{ color: '#334155' }}>{fulfillModalReq.sales_officer_code || fulfillModalReq.area}</span>
                   </div>
                   <div>
-                    <span className="text-[10px] text-slate-400 block">
+                    <span className="text-[10px] font-medium block" style={{ color: '#475569' }}>
                       {fulfillModalReq.is_so_purchase ? 'Destination Buffer:' : 'Destination Outlet:'}
                     </span>
-                    <strong className="text-slate-800 dark:text-zinc-200 font-bold block truncate">
+                    <strong className="font-bold block truncate" style={{ color: '#0F172A' }}>
                       {fulfillModalReq.is_so_purchase
                         ? `Sales Officer Buffer Stock (${fulfillModalReq.sales_officer_name})`
                         : (fulfillModalReq.franchise_name ? `${fulfillModalReq.franchise_name} — ${fulfillModalReq.branch_name || fulfillModalReq.outlet_name}` : fulfillModalReq.outlet_name)}
                     </strong>
-                    <span className="text-[10px] text-slate-500 truncate block">
+                    <span className="text-[10px] truncate block" style={{ color: '#334155' }}>
                       {fulfillModalReq.is_so_purchase
                         ? `Held at Depot • Territory: ${fulfillModalReq.sales_officer_area || fulfillModalReq.area}`
                         : (fulfillModalReq.location_address || fulfillModalReq.area)}
@@ -1254,14 +1252,17 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
                   </div>
                 </div>
 
-                <div className="flex items-center justify-between pt-2 border-t border-slate-200/60 dark:border-zinc-700/60 text-xs">
-                  <span className="text-slate-500">Demanded Volume: <strong className="text-slate-900 dark:text-white font-mono">{fulfillModalReq.quantity} cases</strong></span>
+                <div className="flex items-center justify-between pt-2 border-t border-slate-200/60 text-xs">
+                  <span style={{ color: '#475569' }}>Demanded Volume: <strong className="font-mono" style={{ color: '#0F172A' }}>{fulfillModalReq.quantity} cases</strong></span>
                   <div className="flex items-center gap-3">
-                    <span className="text-teal-600 dark:text-teal-400 font-bold">
-                      Depot Stock: <strong className="font-mono text-sm">{fulfillModalReq.supplier_available_stock}</strong> cases
+                    <span className="font-bold" style={{ color: '#0F766E' }}>
+                      Depot Stock: <strong className="font-mono text-sm" style={{ color: '#0F172A' }}>{fulfillModalReq.supplier_available_stock}</strong> cases
                     </span>
                     {!fulfillModalReq.is_so_purchase && (
-                      <span className={`${(fulfillModalReq.so_purchased_stock ?? 0) >= fulfillModalReq.quantity ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600'} font-bold`}>
+                      <span
+                        className="font-bold"
+                        style={{ color: (fulfillModalReq.so_purchased_stock ?? 0) >= fulfillModalReq.quantity ? '#047857' : '#BE123C' }}
+                      >
                         SO Buffer: <strong className="font-mono text-sm">{fulfillModalReq.so_purchased_stock ?? 0}</strong> cases
                       </span>
                     )}

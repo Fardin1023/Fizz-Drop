@@ -1,113 +1,142 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { ShieldCheck, Crown, Lock, Mail, ArrowRight, AlertCircle, Package, Home, UserCheck, Store } from 'lucide-react';
+import {
+  ShieldCheck,
+  Crown,
+  Lock,
+  User,
+  Mail,
+  Phone,
+  ArrowRight,
+  AlertCircle,
+  CheckCircle2,
+  Home,
+  Store,
+  UserPlus,
+} from 'lucide-react';
 import { AnimatedFizzdropBackdrop } from '../../components/Background/AnimatedFizzdropBackdrop';
 
 interface AdminLoginProps {
   onSuccess?: () => void;
-  requiredRole?: 'superadmin' | 'supplier' | 'any';
-}
-
-interface DynamicSupplier {
-  id: number;
-  user_id: number;
-  user_email?: string;
-  business_name: string;
-  division_name?: string;
-  district_name?: string;
+  requiredRole?: 'superadmin' | 'supplier' | 'sales_officer' | 'psr' | 'rsm' | 'asm' | 'delivery' | 'any';
 }
 
 const AdminLogin: React.FC<AdminLoginProps> = ({ onSuccess, requiredRole = 'any' }) => {
-  const { login, loginAsSupplier, loginAsSuperadmin, loginAsSalesOfficer, loginAsPsr } = useAuth();
+  const { login } = useAuth();
   const navigate = useNavigate();
-  const [salesOfficersList, setSalesOfficersList] = useState<any[]>([]);
-  const [psrsList, setPsrsList] = useState<any[]>([]);
-  const [email, setEmail] = useState(
-    requiredRole === 'superadmin' ? 'superadmin@fizzdrop.com' : 'central.supplier@fizzdrop.com'
-  );
-  const [password, setPassword] = useState('Password123!');
-  const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [suppliersList, setSuppliersList] = useState<DynamicSupplier[]>([]);
 
-  React.useEffect(() => {
-    const fetchSuppliers = async () => {
-      try {
-        const res = await fetch('http://localhost:8080/api/v1/suppliers');
-        if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data)) {
-            setSuppliersList(data);
-          }
-        }
-      } catch (e) {
-        // ignore
-      }
-    };
-    fetchSuppliers();
-    fetch('http://localhost:8080/api/v1/sales-officers')
-      .then(r => r.json())
-      .then(data => { if (Array.isArray(data)) setSalesOfficersList(data); })
-      .catch(() => {});
-    fetch('http://localhost:8080/api/v1/psr/all')
-      .then(r => r.json())
-      .then(data => { if (Array.isArray(data)) setPsrsList(data); })
-      .catch(() => {});
-  }, []);
+  const [mode, setMode] = useState<'login' | 'register'>('login');
+
+  // Sign In state
+  const [identifier, setIdentifier] = useState('');
+  const [password, setPassword] = useState('');
+
+  // Register state (public self-registration is Customer only)
+  const [regName, setRegName] = useState('');
+  const [regEmail, setRegEmail] = useState('');
+  const [regPhone, setRegPhone] = useState('');
+  const [regPassword, setRegPassword] = useState('');
+
+  const [error, setError] = useState<string | null>(null);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
+
+  const navigateByRole = (user?: any) => {
+    const roleId = user?.role_id;
+    const roleName = (user?.role_name || '').toLowerCase();
+    if (roleId === 4 || roleId === 1 || roleName.includes('super')) {
+      navigate('/superadmin');
+    } else if (roleId === 7 || roleName.includes('psr') || roleName.includes('presales')) {
+      navigate('/psr');
+    } else if (roleId === 6 || (roleName.includes('officer') && !roleName.includes('presales'))) {
+      navigate('/sales-officer');
+    } else if (roleId === 8 || roleName === 'rsm') {
+      navigate('/rsm');
+    } else if (roleId === 9 || roleName === 'asm') {
+      navigate('/asm');
+    } else if (roleId === 10 || roleName.includes('delivery')) {
+      navigate('/delivery-team');
+    } else if (roleId === 2 || roleName.includes('outlet')) {
+      navigate('/outlet');
+    } else if (roleId === 5 || roleName.includes('customer')) {
+      navigate('/');
+    } else {
+      navigate('/supplier');
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setSuccessMsg(null);
     setLoading(true);
 
-    const res = await login(email, password);
+    const res = await login(identifier.trim(), password);
     setLoading(false);
 
     if (res.success) {
       if (onSuccess) onSuccess();
-      if (email.toLowerCase().includes('superadmin')) {
-        navigate('/superadmin');
-      } else {
-        navigate('/supplier');
+      navigateByRole(res.user);
+    } else {
+      setError(res.error || 'Authentication failed. Please verify your ID and password.');
+    }
+  };
+
+  const handleRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    setSuccessMsg(null);
+
+    if (!regName.trim() || !regEmail.trim() || !regPassword.trim()) {
+      setError('Please fill in your name, email, and password.');
+      return;
+    }
+    if (regPassword.length < 6) {
+      setError('Password must be at least 6 characters.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const res = await fetch('http://localhost:8080/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: regName.trim(),
+          email: regEmail.trim(),
+          phone: regPhone.trim(),
+          password: regPassword,
+          role: 'CUSTOMER',
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || data.error || 'Registration failed.');
       }
-    } else {
-      setError(res.error || 'Authentication failed. Please verify credentials.');
+
+      const assignedId = data.incremental_id;
+      setSuccessMsg(data.message || `Account registered! Your ID is ${assignedId}.`);
+      setIdentifier(assignedId || regEmail.trim());
+      setPassword(regPassword);
+      setMode('login');
+      setRegName('');
+      setRegEmail('');
+      setRegPhone('');
+      setRegPassword('');
+    } catch (err: any) {
+      setError(err.message || 'Unable to register account.');
+    } finally {
+      setLoading(false);
     }
   };
 
-  const handleQuickSuperadmin = async () => {
-    setError(null);
-    setLoading(true);
-    const res = await loginAsSuperadmin();
-    setLoading(false);
-    if (res.success) {
-      if (onSuccess) onSuccess();
-      navigate('/superadmin');
-    } else {
-      setError(res.error || 'Failed to authenticate Superadmin');
-    }
-  };
-
-  const handleQuickSupplier = async () => {
-    setError(null);
-    setLoading(true);
-    const res = await loginAsSupplier();
-    setLoading(false);
-    if (res.success) {
-      if (onSuccess) onSuccess();
-      navigate('/supplier');
-    } else {
-      setError(res.error || 'Failed to authenticate Supplier');
-    }
-  };
+  const getIdPlaceholder = () => 'Enter your User ID or Email';
 
   return (
     <div className="min-h-[85vh] flex items-center justify-center px-4 py-12 relative overflow-hidden">
-      {/* Animated Big Cyan-White FIZZDROP Ambient Background */}
-      <AnimatedFizzdropBackdrop subtitle="CENTRAL MANAGEMENT & SUPPLIER PORTAL" />
+      <AnimatedFizzdropBackdrop subtitle="UNIFIED ACCESS & STOREFRONT PORTAL" />
 
-      {/* Dynamic ambient background glow */}
       <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-indigo-600/10 rounded-full blur-3xl pointer-events-none" />
       <div className="absolute bottom-1/4 right-1/4 w-96 h-96 bg-purple-600/10 rounded-full blur-3xl pointer-events-none" />
 
@@ -121,36 +150,37 @@ const AdminLogin: React.FC<AdminLoginProps> = ({ onSuccess, requiredRole = 'any'
             <span>← Back to Storefront</span>
           </Link>
           <span className="text-[11px] font-mono text-slate-400 uppercase tracking-wider font-semibold">
-            FizzDrop Control
+            FizzDrop Account
           </span>
         </div>
 
-        <div className="bg-white/85 dark:bg-zinc-900/90 backdrop-blur-xl border border-zinc-200/80 dark:border-zinc-800 rounded-3xl p-8 shadow-2xl shadow-indigo-500/5 transition-all">
-          
+        <div className="bg-white/85 dark:bg-zinc-900/90 backdrop-blur-xl border border-zinc-200/80 dark:border-zinc-800 rounded-3xl p-5 sm:p-8 shadow-2xl shadow-indigo-500/5 transition-all">
           {/* Header */}
           <div className="text-center mb-6">
-            <div className={`inline-flex items-center justify-center w-16 h-16 rounded-2xl text-white mb-4 shadow-lg ring-8 ${
-              requiredRole === 'superadmin'
-                ? 'bg-gradient-to-tr from-teal-500 via-emerald-500 to-cyan-500 shadow-teal-500/20 ring-teal-50 dark:ring-teal-950/40'
-                : 'bg-gradient-to-tr from-indigo-600 to-purple-600 shadow-indigo-600/20 ring-indigo-50 dark:ring-indigo-950/40'
-            }`}>
-              {requiredRole === 'superadmin' ? (
-                <Crown className="w-8 h-8 text-white drop-shadow-sm" />
+            <div
+              className={`inline-flex items-center justify-center w-16 h-16 rounded-2xl text-white mb-4 shadow-lg ring-8 ${
+                mode === 'register'
+                  ? 'bg-gradient-to-tr from-emerald-500 to-teal-600 shadow-emerald-500/20 ring-emerald-50 dark:ring-emerald-950/40'
+                  : 'bg-gradient-to-tr from-indigo-600 to-purple-600 shadow-indigo-600/20 ring-indigo-50 dark:ring-indigo-950/40'
+              }`}
+            >
+              {mode === 'register' ? (
+                <UserPlus className="w-8 h-8 text-white" />
               ) : (
                 <ShieldCheck className="w-8 h-8 text-white" />
               )}
             </div>
             <h2 className="text-2xl font-bold font-oswald uppercase tracking-wide text-zinc-900 dark:text-zinc-50">
-              {requiredRole === 'superadmin' ? (
-                <>Superadmin <span className="text-teal-500">Control</span></>
+              {mode === 'register' ? (
+                <>Create <span className="text-emerald-600">Account</span></>
               ) : (
-                <>FizzDrop <span className="text-indigo-600">Portal</span></>
+                <>FizzDrop <span className="text-indigo-600">Sign In</span></>
               )}
             </h2>
             <p className="text-xs text-zinc-500 dark:text-zinc-400 mt-1 max-w-xs mx-auto">
-              {requiredRole === 'superadmin'
-                ? 'Authorized access for outlets management and database console'
-                : 'Role-gated central administrative system'}
+              {mode === 'register'
+                ? 'Register as a Customer. Staff IDs (SO, PSR, ASM, RSM) are issued by Superadmin.'
+                : 'Sign in with your User ID or email and password to access your account'}
             </p>
           </div>
 
@@ -161,253 +191,221 @@ const AdminLogin: React.FC<AdminLoginProps> = ({ onSuccess, requiredRole = 'any'
             </div>
           )}
 
-          {/* Form */}
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 mb-1.5">
-                Email Address
-              </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" />
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                  placeholder="admin@fizzdrop.com"
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700/60 text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500 transition-all"
-                />
-              </div>
+          {successMsg && (
+            <div className="mb-5 p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-xs flex items-start gap-2.5 font-semibold">
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-600" />
+              <span>{successMsg}</span>
             </div>
+          )}
 
-            <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 mb-1.5">
-                Password
-              </label>
-              <div className="relative">
-                <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" />
-                <input
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
-                  placeholder="••••••••••••"
-                  className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700/60 text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500 transition-all"
-                />
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full mt-2 py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs shadow-lg shadow-indigo-600/25 flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
+          <div className="overflow-hidden">
+            <div
+              className="flex w-[200%] transition-transform duration-500 ease-in-out items-start"
+              style={{ transform: mode === 'login' ? 'translateX(0%)' : 'translateX(-50%)' }}
             >
-              {loading ? (
-                <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-              ) : (
-                <>
-                  <span>Sign In</span>
-                  <ArrowRight className="w-4 h-4" />
-                </>
-              )}
-            </button>
-          </form>
-
-          {/* Quick Demo Logins for Testing */}
-          <div className="mt-6 pt-5 border-t border-zinc-200/60 dark:border-zinc-800 space-y-2">
-            <span className="block text-[10px] uppercase tracking-wider text-zinc-400 font-bold text-center mb-2">
-              Instant 1-Click Role Logins
-            </span>
-
-            {/* Superadmin Button */}
-            <button
-              type="button"
-              onClick={handleQuickSuperadmin}
-              disabled={loading}
-              className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-teal-500/10 via-emerald-500/10 to-teal-500/10 hover:from-teal-500/20 hover:to-emerald-500/20 border border-teal-500/30 text-teal-700 dark:text-teal-300 text-xs font-bold flex items-center justify-between transition-all cursor-pointer shadow-xs"
-            >
-              <div className="flex items-center gap-2">
-                <Crown className="w-3.5 h-3.5 text-emerald-500" />
-                <span>Superadmin (Outlets & Database)</span>
-              </div>
-              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-teal-500/20 text-teal-700 dark:text-teal-300">
-                Role 4
-              </span>
-            </button>
-
-            {/* Supplier Buttons for Multiple Regional Suppliers */}
-            <div className="space-y-1.5 pt-1">
-              <span className="block text-[10px] font-semibold text-slate-400 dark:text-zinc-500 uppercase tracking-wider text-left pl-1">
-                Regional Supplier Accounts
-              </span>
-
-              {suppliersList.length > 0 ? (
-                <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
-                  {suppliersList.map((sup) => {
-                    const supEmail = sup.user_email || `supplier_${sup.user_id}@fizzdrop.com`;
-                    return (
-                      <button
-                        key={sup.id}
-                        type="button"
-                        onClick={async () => {
-                          setEmail(supEmail);
-                          setPassword('Supplier123!');
-                          setError(null);
-                          setLoading(true);
-                          const res = await login(supEmail, 'Supplier123!');
-                          setLoading(false);
-                          if (res.success) {
-                            if (onSuccess) onSuccess();
-                            navigate('/supplier');
-                          } else {
-                            // Try Password123!
-                            setLoading(true);
-                            const res2 = await login(supEmail, 'Password123!');
-                            setLoading(false);
-                            if (res2.success) {
-                              if (onSuccess) onSuccess();
-                              navigate('/supplier');
-                            } else {
-                              setError(res2.error || 'Failed to authenticate Supplier');
-                            }
-                          }
-                        }}
-                        disabled={loading}
-                        className="w-full py-2 px-3 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 text-xs font-semibold flex items-center justify-between transition-all cursor-pointer text-left"
-                      >
-                        <div className="flex items-center gap-2 min-w-0 pr-2">
-                          <Package className="w-3.5 h-3.5 text-indigo-500 shrink-0" />
-                          <div className="min-w-0">
-                            <span className="block truncate font-bold">{sup.business_name}</span>
-                            <span className="block text-[10px] font-mono text-slate-400 dark:text-zinc-400 truncate">{supEmail}</span>
-                          </div>
-                        </div>
-                        <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300 shrink-0">
-                          {sup.division_name || 'Dhaka'}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => handleQuickSupplier()}
-                    disabled={loading}
-                    className="w-full py-2 px-3 rounded-xl bg-zinc-100 hover:bg-zinc-200 dark:bg-zinc-800 dark:hover:bg-zinc-700 border border-zinc-200 dark:border-zinc-700 text-zinc-800 dark:text-zinc-200 text-xs font-semibold flex items-center justify-between transition-all cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2">
-                      <Package className="w-3.5 h-3.5 text-indigo-500" />
-                      <span>Central Dhaka Supplier</span>
+              {/* Slide 1: Sign In */}
+              <div
+                className={`w-1/2 shrink-0 px-0.5 transition-all duration-500 ${
+                  mode === 'login'
+                    ? 'max-h-[1200px] opacity-100'
+                    : 'max-h-0 overflow-hidden opacity-0 pointer-events-none'
+                }`}
+              >
+                <form onSubmit={handleSubmit} className="space-y-4">
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 mb-1.5">
+                      User ID / Incremental ID
+                    </label>
+                    <div className="relative">
+                      <User className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" />
+                      <input
+                        type="text"
+                        value={identifier}
+                        onChange={(e) => setIdentifier(e.target.value)}
+                        required={mode === 'login'}
+                        autoComplete="username"
+                        placeholder={getIdPlaceholder()}
+                        className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700/60 text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500 transition-all"
+                      />
                     </div>
-                    <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/40 text-indigo-700 dark:text-indigo-300">
-                      Dhaka Div.
-                    </span>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 mb-1.5">
+                      Password
+                    </label>
+                    <div className="relative">
+                      <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" />
+                      <input
+                        type="password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        required={mode === 'login'}
+                        autoComplete="current-password"
+                        placeholder="••••••••••••"
+                        className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700/60 text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-indigo-500/40 focus:border-indigo-500 transition-all"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full mt-2 py-3 px-4 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs shadow-lg shadow-indigo-600/25 flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
+                  >
+                    {loading ? (
+                      <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    ) : (
+                      <>
+                        <span>Sign In</span>
+                        <ArrowRight className="w-4 h-4" />
+                      </>
+                    )}
                   </button>
-                </>
-              )}
-            </div>
 
-            {/* Sales Officer Accounts */}
-            <div className="space-y-1.5 pt-2">
-              <span className="block text-[10px] font-semibold text-slate-400 dark:text-zinc-500 uppercase tracking-wider text-left pl-1">
-                Territory Sales Officers (Wholesale Channels)
-              </span>
-
-              {salesOfficersList.length > 0 ? (
-                <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                  {salesOfficersList.map((so) => (
+                  <div className="text-center pt-2">
+                    <span className="text-xs text-zinc-500 dark:text-zinc-400">New user? </span>
                     <button
-                      key={so.id}
                       type="button"
-                      onClick={async () => {
+                      onClick={() => {
                         setError(null);
-                        setLoading(true);
-                        const res = await loginAsSalesOfficer(so.id, so.email);
-                        setLoading(false);
-                        if (res.success) {
-                          navigate('/sales-officer');
-                          if (onSuccess) onSuccess();
-                        } else {
-                          setError(res.error || 'Failed to authenticate Sales Officer');
-                        }
+                        setSuccessMsg(null);
+                        setMode('register');
                       }}
-                      disabled={loading}
-                      className="w-full py-2 px-3 rounded-xl bg-blue-50/70 hover:bg-blue-100 dark:bg-blue-950/30 dark:hover:bg-blue-900/40 border border-blue-200 dark:border-blue-800 text-zinc-800 dark:text-zinc-200 text-xs font-semibold flex items-center justify-between transition-all cursor-pointer text-left"
+                      className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
                     >
-                      <div className="flex items-center gap-2 min-w-0 pr-2">
-                        <UserCheck className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                        <div className="min-w-0">
-                          <span className="block truncate font-bold text-teal-700 dark:text-teal-300">{so.name}</span>
-                          <span className="block text-[10px] font-mono text-slate-400 dark:text-zinc-400 truncate">
-                            {so.officer_code} • {so.assigned_area} ({so.city})
-                          </span>
-                        </div>
-                      </div>
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-900/60 text-blue-800 dark:text-blue-300 shrink-0 font-bold">
-                        Officer
-                      </span>
+                      Register Now
                     </button>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-[11px] text-slate-400 italic py-1 px-1">
-                  No Sales Officers created yet. Add officers in Superadmin Portal.
-                </p>
-              )}
-            </div>
+                  </div>
+                </form>
+              </div>
 
-            {/* Pre-Sales Officers (PSR) Field Team */}
-            <div className="space-y-1.5 pt-2">
-              <span className="block text-[10px] font-semibold text-orange-500 uppercase tracking-wider text-left pl-1">
-                Pre-Sales Officers (PSR) • Sub-Route Field Agents
-              </span>
+              {/* Slide 2: Register */}
+              <div
+                className={`w-1/2 shrink-0 px-0.5 transition-all duration-500 ${
+                  mode === 'register'
+                    ? 'max-h-[1200px] opacity-100'
+                    : 'max-h-0 overflow-hidden opacity-0 pointer-events-none'
+                }`}
+              >
+                <form onSubmit={handleRegister} className="space-y-3.5">
+                  <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800/50 text-[11px] text-emerald-800 dark:text-emerald-200 font-medium">
+                    Registering as <strong className="font-bold">Customer</strong>. SO, PSR, ASM, RSM &amp; Delivery credentials are provided by Superadmin.
+                  </div>
 
-              {psrsList.length > 0 ? (
-                <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                  {psrsList.map((psr) => (
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 mb-1.5">
+                      Full Name / Business Name *
+                    </label>
+                    <div className="relative">
+                      <User className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" />
+                      <input
+                        type="text"
+                        value={regName}
+                        onChange={(e) => setRegName(e.target.value)}
+                        required={mode === 'register'}
+                        placeholder="e.g. Tariq Rahman or Dhaka Supply Ltd."
+                        className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700/60 text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 mb-1.5">
+                      Email Address *
+                    </label>
+                    <div className="relative">
+                      <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" />
+                      <input
+                        type="email"
+                        value={regEmail}
+                        onChange={(e) => setRegEmail(e.target.value)}
+                        required={mode === 'register'}
+                        placeholder="user@fizzdrop.com"
+                        className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700/60 text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 mb-1.5">
+                      Phone Number
+                    </label>
+                    <div className="relative">
+                      <Phone className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" />
+                      <input
+                        type="text"
+                        value={regPhone}
+                        onChange={(e) => setRegPhone(e.target.value)}
+                        placeholder="+8801711-000000"
+                        className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700/60 text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 mb-1.5">
+                      Password *
+                    </label>
+                    <div className="relative">
+                      <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400" />
+                      <input
+                        type="password"
+                        value={regPassword}
+                        onChange={(e) => setRegPassword(e.target.value)}
+                        required={mode === 'register'}
+                        minLength={6}
+                        placeholder="Minimum 6 characters"
+                        className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-800/60 border border-zinc-200 dark:border-zinc-700/60 text-xs text-zinc-900 dark:text-zinc-100 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40"
+                      />
+                    </div>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={loading}
+                    className="w-full mt-2 py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs shadow-lg shadow-emerald-600/25 flex items-center justify-center gap-2 transition-all cursor-pointer disabled:opacity-50"
+                  >
+                    {loading ? (
+                      <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    ) : (
+                      <>
+                        <UserPlus className="w-4 h-4" />
+                        <span>Register Now</span>
+                      </>
+                    )}
+                  </button>
+
+                  <div className="text-center pt-2">
+                    <span className="text-xs text-zinc-500 dark:text-zinc-400">Already have an ID? </span>
                     <button
-                      key={psr.id}
                       type="button"
-                      onClick={async () => {
+                      onClick={() => {
                         setError(null);
-                        setLoading(true);
-                        const res = await loginAsPsr(psr.id, psr.email);
-                        setLoading(false);
-                        if (res.success) {
-                          navigate('/psr');
-                          if (onSuccess) onSuccess();
-                        } else {
-                          setError(res.error || 'Failed to authenticate Pre-Sales Officer');
-                        }
+                        setSuccessMsg(null);
+                        setMode('login');
                       }}
-                      disabled={loading}
-                      className="w-full py-2 px-3 rounded-xl bg-orange-50/70 hover:bg-orange-100 dark:bg-orange-950/30 dark:hover:bg-orange-900/40 border border-orange-200 dark:border-orange-800 text-zinc-800 dark:text-zinc-200 text-xs font-semibold flex items-center justify-between transition-all cursor-pointer text-left"
+                      className="text-xs font-bold text-indigo-600 dark:text-indigo-400 hover:underline cursor-pointer"
                     >
-                      <div className="flex items-center gap-2 min-w-0 pr-2">
-                        <Store className="w-3.5 h-3.5 text-orange-600 shrink-0" />
-                        <div className="min-w-0">
-                          <span className="block truncate font-bold text-orange-800 dark:text-orange-300">{psr.name}</span>
-                          <span className="block text-[10px] font-mono text-slate-400 dark:text-zinc-400 truncate">
-                            {psr.psr_code} • {psr.sub_route}
-                          </span>
-                        </div>
-                      </div>
-                      <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-orange-100 dark:bg-orange-900/60 text-orange-800 dark:text-orange-300 shrink-0 font-bold">
-                        PSR
-                      </span>
+                      Back to Sign In
                     </button>
-                  ))}
-                </div>
-              ) : (
-                <p className="text-[11px] text-slate-400 italic py-1 px-1">
-                  No Pre-Sales Officers created yet. Register PSRs in Superadmin Portal.
-                </p>
-              )}
+                  </div>
+                </form>
+              </div>
             </div>
           </div>
 
+          {/* Outlet Portal Link */}
+          <div className="mt-6 pt-5 border-t border-zinc-200/80 dark:border-zinc-800 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span className="text-zinc-500 dark:text-zinc-400">Retail Outlet Branch?</span>
+            <Link
+              to="/outlet/login"
+              className="inline-flex items-center gap-1.5 font-bold text-amber-600 dark:text-amber-400 hover:underline"
+            >
+              <Store className="w-3.5 h-3.5" />
+              <span>Outlet Login →</span>
+            </Link>
+          </div>
         </div>
       </div>
     </div>
