@@ -63,6 +63,9 @@ const SuperadminPsrManagement = lazy(() =>
 const SuperadminCommercialLogs = lazy(() =>
   import('./SuperadminCommercialLogs').then((m) => ({ default: m.SuperadminCommercialLogs }))
 );
+const SuperadminLoginAudit = lazy(() =>
+  import('./SuperadminLoginAudit').then((m) => ({ default: m.SuperadminLoginAudit }))
+);
 const SuperadminDeliveryManagement = lazy(() =>
   import('./SuperadminDeliveryManagement').then((m) => ({ default: m.SuperadminDeliveryManagement }))
 );
@@ -497,6 +500,7 @@ export const SuperadminDashboard: React.FC = () => {
             {activeTab === 'deliveries' && <SuperadminDeliveryManagement showMap={false} initialSubTab="trips" />}
             {activeTab === 'fleet-tracker' && <SuperadminDeliveryManagement showMap={true} initialSubTab="map" />}
             {activeTab === 'logs' && <SuperadminCommercialLogs />}
+            {activeTab === 'login-audit' && <SuperadminLoginAudit />}
             {activeTab === 'tables' && (
               <DatabaseExplorer onOpenQueryWithTable={handleOpenQueryWithTable} />
             )}

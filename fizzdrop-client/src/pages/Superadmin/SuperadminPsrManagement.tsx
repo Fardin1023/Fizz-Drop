@@ -404,6 +404,37 @@ export const SuperadminPsrManagement: React.FC = () => {
         <div className="flex flex-wrap items-center gap-2.5 shrink-0">
           <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
 
+          {/* Top-Right Total PSR Count with Active / Inactive Hover Popover */}
+          <div className="relative group">
+            <div
+              className="px-3.5 py-2 rounded-2xl bg-white/95 border border-[#c4dde9] shadow-2xs flex items-center gap-2 text-xs font-bold text-[#0F172A] cursor-default"
+              title={`Active: ${psrs.filter((p) => p.status === 'ACTIVE').length} | Inactive: ${psrs.filter((p) => p.status !== 'ACTIVE').length}`}
+            >
+              <Store className="w-4 h-4 text-[#0284c7]" />
+              <span>Total PSRs:</span>
+              <span className="font-mono font-black text-sm text-[#0284c7]">{psrs.length}</span>
+            </div>
+
+            <div
+              className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-200 absolute right-0 top-full mt-2 z-30 rounded-xl px-3 py-2 shadow-xl border border-slate-700 whitespace-nowrap text-[11px] flex items-center gap-3"
+              style={{ backgroundColor: '#0F172A', color: '#F8FAFC' }}
+            >
+              <span className="flex items-center gap-1.5 font-semibold" style={{ color: '#6EE7B7' }}>
+                <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                <span style={{ color: '#6EE7B7' }}>
+                  Active: <strong className="font-mono" style={{ color: '#A7F3D0' }}>{psrs.filter((p) => p.status === 'ACTIVE').length}</strong>
+                </span>
+              </span>
+              <span style={{ color: '#64748B' }}>|</span>
+              <span className="flex items-center gap-1.5 font-semibold" style={{ color: '#FDA4AF' }}>
+                <span className="w-2 h-2 rounded-full bg-rose-400" />
+                <span style={{ color: '#FDA4AF' }}>
+                  Inactive: <strong className="font-mono" style={{ color: '#FECDD3' }}>{psrs.filter((p) => p.status !== 'ACTIVE').length}</strong>
+                </span>
+              </span>
+            </div>
+          </div>
+
           <button
             onClick={openCreateModal}
             className="px-4 py-2.5 rounded-2xl bg-[#0284c7] hover:bg-[#0369a1] text-white font-bold text-xs shadow-md transition-all flex items-center gap-2 cursor-pointer active:scale-95 shrink-0"
@@ -444,57 +475,6 @@ export const SuperadminPsrManagement: React.FC = () => {
           </button>
         </div>
       )}
-
-      {/* 2. Key Metrics Row */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <div className="bg-white border border-[#c4dde9] rounded-2xl p-4 shadow-2xs flex items-center justify-between">
-          <div>
-            <span className="text-[10px] uppercase font-bold text-slate-400 block">Total Field PSRs</span>
-            <span className="text-2xl font-black text-slate-900 font-mono mt-0.5 block">{psrs.length}</span>
-            <span className="text-[11px] text-emerald-600 font-medium">Active in territory</span>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-[#e8f4ff] border border-[#c4dde9] text-[#0284c7] flex items-center justify-center">
-            <Store className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="bg-white border border-[#c4dde9] rounded-2xl p-4 shadow-2xs flex items-center justify-between">
-          <div>
-            <span className="text-[10px] uppercase font-bold text-slate-400 block">Assigned Sales Officers</span>
-            <span className="text-2xl font-black text-blue-700 font-mono mt-0.5 block">{salesOfficers.length}</span>
-            <span className="text-[11px] text-slate-400">Across Dhaka division</span>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center">
-            <UserCheck className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="bg-white border border-[#c4dde9] rounded-2xl p-4 shadow-2xs flex items-center justify-between">
-          <div>
-            <span className="text-[10px] uppercase font-bold text-slate-400 block">Sub-Route Beats</span>
-            <span className="text-2xl font-black text-sky-700 font-mono mt-0.5 block">
-              {new Set(psrs.map((p) => p.sub_route)).size}
-            </span>
-            <span className="text-[11px] text-sky-600 font-medium">Field corridors</span>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-[#d6ecff] border border-[#c4dde9] text-[#0284c7] flex items-center justify-center">
-            <Compass className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="bg-white border border-[#c4dde9] rounded-2xl p-4 shadow-2xs flex items-center justify-between">
-          <div>
-            <span className="text-[10px] uppercase font-bold text-slate-400 block">Outlets Under Route</span>
-            <span className="text-2xl font-black text-emerald-700 font-mono mt-0.5 block">
-              {psrs.reduce((acc, p) => acc + (p.outlet_count || 0), 0)}
-            </span>
-            <span className="text-[11px] text-emerald-600 font-medium">Mapped retail shops</span>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center">
-            <Layers className="w-5 h-5" />
-          </div>
-        </div>
-      </div>
 
       {/* 3. Dedicated Subsection: PSR Status, Incremental ID Filter & Live Activation Console */}
       <div className="rounded-3xl bg-white border border-[#c4dde9] p-5 shadow-xs space-y-4">

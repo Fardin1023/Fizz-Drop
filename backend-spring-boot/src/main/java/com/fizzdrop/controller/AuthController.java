@@ -135,6 +135,9 @@ public class AuthController {
                 if (matches) {
                     Long uid = sup.get("user_id") != null ? ((Number) sup.get("user_id")).longValue() : ((Number) sup.get("id")).longValue();
                     String supEmail = sup.get("user_email") != null ? sup.get("user_email").toString() : identifier;
+                    String supCode = sup.get("supplier_code") != null ? sup.get("supplier_code").toString() : ("SUP-" + sup.get("id"));
+                    String supName = sup.get("business_name") != null ? sup.get("business_name").toString() : "Supplier";
+                    recordDailyLogin("Supplier", supCode, supName, supEmail);
                     String token = "jwt-supplier-" + sup.get("id") + "-" + UUID.randomUUID();
                     AuthResponse res = new AuthResponse(token, uid, supEmail, 3L, "Supplier", 1L);
                     return ResponseEntity.ok(Map.of("success", true, "token", res.getToken(), "user", res));
@@ -148,6 +151,7 @@ public class AuthController {
                 String token = "jwt-supplier-" + UUID.randomUUID();
                 Optional<User> uOpt = userRepository.findByEmail(identifier);
                 Long uid = uOpt.map(User::getUserId).orElse(1L);
+                recordDailyLogin("Supplier", "SUP-CENTRAL", "Central Supplier", identifier);
                 AuthResponse res = new AuthResponse(token, uid, identifier, 3L, "Supplier", 1L);
                 return ResponseEntity.ok(Map.of("success", true, "token", res.getToken(), "user", res));
             }
@@ -176,6 +180,7 @@ public class AuthController {
                     supplierProfileRepository.findById(so.getSupplierId()).ifPresent(sup -> so.setSupplierName(sup.getBusinessName()));
                 }
                 Long uid = so.getUserId() != null ? so.getUserId() : 100L + so.getId();
+                recordDailyLogin("SO", so.getOfficerCode(), so.getName(), so.getEmail() != null ? so.getEmail() : identifier);
                 String token = "jwt-so-" + so.getId() + "-" + UUID.randomUUID();
                 AuthResponse res = new AuthResponse(token, uid, so.getEmail() != null ? so.getEmail() : identifier, 6L, "SalesOfficer", null);
                 res.setSalesOfficer(so);
@@ -209,6 +214,7 @@ public class AuthController {
                     });
                 }
                 Long uid = psr.getUserId() != null ? psr.getUserId() : 200L + psr.getId();
+                recordDailyLogin("PSR", psr.getPsrCode(), psr.getName(), psr.getEmail() != null ? psr.getEmail() : identifier);
                 String token = "jwt-psr-" + psr.getId() + "-" + UUID.randomUUID();
                 AuthResponse res = new AuthResponse(token, uid, psr.getEmail() != null ? psr.getEmail() : identifier, 7L, "PreSalesOfficer", null);
                 res.setPreSalesOfficer(psr);
@@ -229,6 +235,9 @@ public class AuthController {
                 if (matches) {
                     Long rsmId = ((Number) rsm.get("id")).longValue();
                     String rsmEmail = rsm.get("email") != null ? rsm.get("email").toString() : identifier;
+                    String rsmCode = rsm.get("code") != null ? rsm.get("code").toString() : ("RSM-" + rsmId);
+                    String rsmName = rsm.get("name") != null ? rsm.get("name").toString() : "RSM";
+                    recordDailyLogin("RSM", rsmCode, rsmName, rsmEmail);
                     String token = "jwt-rsm-" + rsmId + "-" + UUID.randomUUID();
                     AuthResponse res = new AuthResponse(token, 300L + rsmId, rsmEmail, 8L, "RSM", null);
                     return ResponseEntity.ok(Map.of("success", true, "token", res.getToken(), "user", res, "rsm", rsm));
@@ -249,6 +258,9 @@ public class AuthController {
                 if (matches) {
                     Long asmId = ((Number) asm.get("id")).longValue();
                     String asmEmail = asm.get("email") != null ? asm.get("email").toString() : identifier;
+                    String asmCode = asm.get("code") != null ? asm.get("code").toString() : ("ASM-" + asmId);
+                    String asmName = asm.get("name") != null ? asm.get("name").toString() : "ASM";
+                    recordDailyLogin("ASM", asmCode, asmName, asmEmail);
                     String token = "jwt-asm-" + asmId + "-" + UUID.randomUUID();
                     AuthResponse res = new AuthResponse(token, 400L + asmId, asmEmail, 9L, "ASM", null);
                     return ResponseEntity.ok(Map.of("success", true, "token", res.getToken(), "user", res, "asm", asm));
@@ -318,7 +330,10 @@ public class AuthController {
                         .ifPresent(so -> {
                             supplierProfileRepository.findById(so.getSupplierId()).ifPresent(sup -> so.setSupplierName(sup.getBusinessName()));
                             res.setSalesOfficer(so);
+                            recordDailyLogin("SO", so.getOfficerCode(), so.getName(), u.getEmail());
                         });
+            } else if ("Supplier".equals(roleName)) {
+                recordDailyLogin("Supplier", "SUP-U" + u.getUserId(), u.getEmail(), u.getEmail());
             } else if (isOutlet && u.getBranchId() != null) {
                 outletRepository.findById(u.getBranchId()).ifPresent(res::setOutlet);
             }
@@ -366,8 +381,10 @@ public class AuthController {
         supplierProfileRepository.findById(so.getSupplierId()).ifPresent(sup -> so.setSupplierName(sup.getBusinessName()));
 
         Long userId = so.getUserId() != null ? so.getUserId() : 100L + so.getId();
+        String soEmail = so.getEmail() != null ? so.getEmail() : so.getOfficerCode().toLowerCase() + "@fizzdrop.com";
+        recordDailyLogin("SO", so.getOfficerCode(), so.getName(), soEmail);
         String token = "jwt-so-" + so.getId() + "-" + UUID.randomUUID();
-        AuthResponse res = new AuthResponse(token, userId, so.getEmail() != null ? so.getEmail() : so.getOfficerCode().toLowerCase() + "@fizzdrop.com", 6L, "SalesOfficer", null);
+        AuthResponse res = new AuthResponse(token, userId, soEmail, 6L, "SalesOfficer", null);
         res.setSalesOfficer(so);
 
         return ResponseEntity.ok(Map.of("success", true, "token", res.getToken(), "user", res, "sales_officer", so));
@@ -413,8 +430,10 @@ public class AuthController {
         });
 
         Long userId = psr.getUserId() != null ? psr.getUserId() : 200L + psr.getId();
+        String psrEmail = psr.getEmail() != null ? psr.getEmail() : psr.getPsrCode().toLowerCase() + "@fizzdrop.com";
+        recordDailyLogin("PSR", psr.getPsrCode(), psr.getName(), psrEmail);
         String token = "jwt-psr-" + psr.getId() + "-" + UUID.randomUUID();
-        AuthResponse res = new AuthResponse(token, userId, psr.getEmail() != null ? psr.getEmail() : psr.getPsrCode().toLowerCase() + "@fizzdrop.com", 7L, "PreSalesOfficer", null);
+        AuthResponse res = new AuthResponse(token, userId, psrEmail, 7L, "PreSalesOfficer", null);
         res.setPreSalesOfficer(psr);
 
         return ResponseEntity.ok(Map.of("success", true, "token", res.getToken(), "user", res, "pre_sales_officer", psr, "psr", psr));
@@ -545,6 +564,7 @@ public class AuthController {
             Map<String, Object> rsm = rows.get(0);
             Long id = ((Number) rsm.get("id")).longValue();
             String rsmEmail = rsm.get("email") != null ? rsm.get("email").toString() : "rsm@fizzdrop.com";
+            recordDailyLogin("RSM", rsm.get("code") != null ? rsm.get("code").toString() : ("RSM-" + id), rsm.get("name") != null ? rsm.get("name").toString() : "RSM", rsmEmail);
             String token = "jwt-rsm-" + id + "-" + UUID.randomUUID();
             AuthResponse res = new AuthResponse(token, 300L + id, rsmEmail, 8L, "RSM", null);
             return ResponseEntity.ok(Map.of("success", true, "token", token, "user", res, "rsm", rsm));
@@ -572,6 +592,7 @@ public class AuthController {
             Map<String, Object> asm = rows.get(0);
             Long id = ((Number) asm.get("id")).longValue();
             String asmEmail = asm.get("email") != null ? asm.get("email").toString() : "asm@fizzdrop.com";
+            recordDailyLogin("ASM", asm.get("code") != null ? asm.get("code").toString() : ("ASM-" + id), asm.get("name") != null ? asm.get("name").toString() : "ASM", asmEmail);
             String token = "jwt-asm-" + id + "-" + UUID.randomUUID();
             AuthResponse res = new AuthResponse(token, 400L + id, asmEmail, 9L, "ASM", null);
             return ResponseEntity.ok(Map.of("success", true, "token", token, "user", res, "asm", asm));
@@ -663,5 +684,39 @@ public class AuthController {
         Optional<User> uOpt = userRepository.findByEmail("central.supplier@fizzdrop.com");
         Long uid = uOpt.map(User::getUserId).orElse(1L);
         return ResponseEntity.ok(new AuthResponse(token, uid, "central.supplier@fizzdrop.com", 3L, "Supplier", 1L));
+    }
+
+    /**
+     * Records a compact per-user daily login count for Supplier, SO, PSR, RSM, and ASM.
+     * Automatically prunes previous days to avoid unbounded database growth.
+     */
+    private void recordDailyLogin(String roleType, String userCode, String userName, String userEmail) {
+        try {
+            String today = java.time.LocalDate.now().toString();
+            jdbcTemplate.update("DELETE FROM daily_login_audit_logs WHERE log_date < ?", today);
+            String cleanCode = userCode != null ? userCode.trim() : "";
+            String cleanEmail = userEmail != null ? userEmail.trim() : "";
+            String cleanName = userName != null ? userName.trim() : cleanCode;
+            String userKey = (roleType + ":" + (!cleanCode.isEmpty() ? cleanCode : cleanEmail)).toLowerCase();
+
+            int updated = jdbcTemplate.update(
+                "UPDATE daily_login_audit_logs " +
+                "SET login_count = login_count + 1, last_login_at = CURRENT_TIMESTAMP, " +
+                "user_name = COALESCE(?, user_name), user_email = COALESCE(?, user_email) " +
+                "WHERE log_date = ? AND user_key = ?",
+                cleanName.isEmpty() ? null : cleanName,
+                cleanEmail.isEmpty() ? null : cleanEmail,
+                today,
+                userKey
+            );
+
+            if (updated == 0) {
+                jdbcTemplate.update(
+                    "INSERT INTO daily_login_audit_logs (log_date, user_key, role_type, user_code, user_name, user_email, login_count, first_login_at, last_login_at) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, 1, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                    today, userKey, roleType, cleanCode, cleanName, cleanEmail
+                );
+            }
+        } catch (Exception ignored) {}
     }
 }

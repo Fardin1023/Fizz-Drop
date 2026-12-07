@@ -76,6 +76,11 @@ public class Product {
     @JsonAlias({"image_url", "imageUrl"})
     private String imageUrl;
 
+    @Column(name = "is_active")
+    @JsonProperty("is_active")
+    @JsonAlias({"is_active", "isActive"})
+    private Boolean isActive = true;
+
     @Column(name = "created_by")
     @JsonProperty("created_by")
     @JsonAlias({"created_by", "createdBy"})
@@ -248,4 +253,7 @@ public class Product {
 
     public java.util.List<java.util.Map<String, Object>> getDepotBreakdown() { return depotBreakdown; }
     public void setDepotBreakdown(java.util.List<java.util.Map<String, Object>> depotBreakdown) { this.depotBreakdown = depotBreakdown; }
+
+    public Boolean getIsActive() { return isActive == null ? Boolean.TRUE : isActive; }
+    public void setIsActive(Boolean isActive) { this.isActive = isActive == null ? Boolean.TRUE : isActive; }
 }

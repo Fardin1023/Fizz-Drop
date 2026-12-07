@@ -116,10 +116,11 @@ public class TradeOfferController {
                 }
             } catch (Exception ignored) {}
 
-            // Ensure Cumilla / Comilla Sales Officer and Outlets are mapped to district 16 (Comilla)
+            // Ensure Cumilla / Comilla Sales Officer and Outlets are mapped to district 16 (Comilla), and clear any orphaned PSR IDs (e.g. legacy #19)
             try {
                 jdbcTemplate.update("UPDATE sales_officers SET district_id = 16 WHERE id = 5 OR officer_code = 'SO-COM-318' OR city = 'Comilla' OR city = 'Cumilla'");
-                jdbcTemplate.update("UPDATE outlets SET district_id = 16, assigned_psr_id = 19 WHERE city = 'Comilla' OR city = 'Cumilla' OR area = 'EPZ Area' OR outlet_name LIKE '%EPZ%'");
+                jdbcTemplate.update("UPDATE outlets SET district_id = 16 WHERE city = 'Comilla' OR city = 'Cumilla' OR area = 'EPZ Area' OR outlet_name LIKE '%EPZ%'");
+                jdbcTemplate.update("UPDATE outlets SET assigned_psr_id = NULL WHERE assigned_psr_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM pre_sales_officers p WHERE p.id = outlets.assigned_psr_id)");
             } catch (Exception ex) {
                 System.err.println("[TradeOfferController] Note on SO/district sync: " + ex.getMessage());
             }
@@ -1171,8 +1172,43 @@ public class TradeOfferController {
             Long soId = assignedPsr != null && assignedPsr.getSalesOfficerId() != null ? assignedPsr.getSalesOfficerId() : 1L;
             String subRoute = assignedPsr != null && assignedPsr.getSubRoute() != null ? assignedPsr.getSubRoute() : "Route-Default";
 
-            Long supplierId = (assignedPsr != null && assignedPsr.getSupplierId() != null) ? assignedPsr.getSupplierId() : 1L;
-            String supplierName = (assignedPsr != null && assignedPsr.getSupplierName() != null) ? assignedPsr.getSupplierName() : "Central Beverage Logistics Hub";
+            Long supplierId = null;
+            // 1. Prefer the specific supplier from which the SO bought the scheme's beverage stocks
+            try {
+                List<Map<String, Object>> soSupRows = jdbcTemplate.queryForList(
+                        "SELECT supplier_id FROM outlet_requisitions " +
+                        "WHERE sales_officer_id = ? AND product_id = ? AND requisition_code LIKE 'SO-REQ-%' " +
+                        "AND status IN ('DISPATCHED', 'COMPLETED') AND supplier_id IS NOT NULL " +
+                        "ORDER BY id DESC LIMIT 1",
+                        soId, offer.getBuyProductId()
+                );
+                if (!soSupRows.isEmpty() && soSupRows.get(0).get("supplier_id") != null) {
+                    supplierId = ((Number) soSupRows.get(0).get("supplier_id")).longValue();
+                }
+            } catch (Exception ignored) {}
+            if (supplierId == null && assignedPsr != null && assignedPsr.getSupplierId() != null) {
+                supplierId = assignedPsr.getSupplierId();
+            }
+            if (supplierId == null) {
+                SalesOfficer soEntity = salesOfficerRepository.findById(soId).orElse(null);
+                if (soEntity != null && soEntity.getSupplierId() != null) {
+                    supplierId = soEntity.getSupplierId();
+                }
+            }
+            if (supplierId == null && distId != null) {
+                for (SupplierProfile sp : supplierProfileRepository.findAll()) {
+                    if (distId.equals(sp.getPrimaryDistrictId())) {
+                        supplierId = sp.getId();
+                        break;
+                    }
+                }
+            }
+            if (supplierId == null) supplierId = 1L;
+
+            SupplierProfile resolvedSup = supplierProfileRepository.findById(supplierId).orElse(null);
+            String supplierName = resolvedSup != null && resolvedSup.getBusinessName() != null
+                    ? resolvedSup.getBusinessName()
+                    : ((assignedPsr != null && assignedPsr.getSupplierName() != null) ? assignedPsr.getSupplierName() : "Central Beverage Logistics Hub");
 
             String bundleCode = "OFFER-BND-" + (System.currentTimeMillis() % 1000000);
             String packageReqCode = "REQ-" + (System.currentTimeMillis() % 1000000);
@@ -1247,6 +1283,31 @@ public class TradeOfferController {
                 fst.setStatus("DISPATCHED");
                 fst.setTransactionDate(LocalDateTime.now());
                 transactionRepository.save(fst);
+
+                // 2c. If reward is MERCHANDISE, cut merchandise stock from the specific supplier (SO's supplier)
+                if (isMerch) {
+                    try {
+                        jdbcTemplate.update(
+                                "UPDATE supplier_merchandise_inventory " +
+                                "SET current_stock = GREATEST(0, current_stock - ?), " +
+                                "    dispatched_quantity = COALESCE(dispatched_quantity, 0) + ?, " +
+                                "    updated_at = NOW() " +
+                                "WHERE supplier_id = ? AND merchandise_id = ?",
+                                freeCases, freeCases, supplierId, offer.getFreeProductId()
+                        );
+                        jdbcTemplate.update(
+                                "INSERT INTO supplier_merchandise_allocations " +
+                                "(supplier_id, supplier_name, district_id, merchandise_id, merchandise_name, sku, quantity, amount_deducted, allocation_type, reference_code, notes, created_at) " +
+                                "VALUES (?, ?, ?, ?, ?, ?, ?, 0, 'TRADE_OFFER_DISPATCH', ?, ?, NOW())",
+                                supplierId, supplierName, distId, offer.getFreeProductId(), offer.getFreeProductName(),
+                                freeMerch != null ? freeMerch.getSku() : ("MERCH-" + offer.getFreeProductId()),
+                                freeCases, packageReqCode,
+                                "Trade offer [" + offer.getTitle() + "] dispatched to " + outlet.getOutletName() + " via PSR " + psrName
+                        );
+                    } catch (Exception merchEx) {
+                        System.err.println("[TradeOfferController] Failed to deduct supplier merchandise stock: " + merchEx.getMessage());
+                    }
+                }
             } catch (Exception ex) {
                 System.err.println("[TradeOfferController] Error logging free stock transaction: " + ex.getMessage());
             }

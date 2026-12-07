@@ -1,9 +1,10 @@
 import { LoadingIndicator } from '../../components/common/LoadingIndicator';
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import AdminLogin from '../Admin/AdminLogin';
 import { getNotificationDestination } from '../../utils/notificationRouter';
+import { groupBulkOrders } from '../../utils/groupBulkOrders';
 import { useNotifications } from '../../hooks/useNotifications';
 import { NotificationDropdown } from '../../components/Notifications/NotificationDropdown';
 import { NotificationPopup } from '../../components/Notifications/NotificationPopup';
@@ -117,6 +118,7 @@ export default function PsrDashboard() {
     }
   };
   const [data, setData] = useState<PsrData | null>(null);
+  const groupedOrders = useMemo(() => groupBulkOrders(data?.orders || []), [data?.orders]);
   const [loading, setLoading] = useState<boolean>(true);
   
   const [searchQuery, setSearchQuery] = useState('');
@@ -360,28 +362,37 @@ export default function PsrDashboard() {
     }
   }, [popupNotification, loadDashboard]);
 
-  // PSR submits / requests an order to the Sales Officer
+  // PSR submits / requests an order (single or bulk batch) to the Sales Officer
   const handleSubmitOrderToSo = async (order: any) => {
     if (!order || !order.id) return;
     setSubmittingToSoId(order.id);
     try {
-      const res = await fetch(`http://localhost:8080/api/v1/psr/orders/${order.id}/submit-to-so`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || data.message || 'Failed to submit order to Sales Officer');
+      const itemsToSubmit =
+        Array.isArray(order.batch_items) && order.batch_items.length > 0
+          ? order.batch_items
+          : [order];
 
-      // Realtime broadcast to Sales Officer portal
+      let lastData: any = null;
+      for (const item of itemsToSubmit) {
+        const res = await fetch(`http://localhost:8080/api/v1/psr/orders/${item.id}/submit-to-so`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+        });
+        const resData = await res.json();
+        if (!res.ok) throw new Error(resData.error || resData.message || 'Failed to submit order to Sales Officer');
+        lastData = resData;
+      }
+
+      // Realtime broadcast to Sales Officer portal (single event for the whole request)
       try {
         const bc = new BroadcastChannel('fizzdrop_realtime_events');
         bc.postMessage({
           type: 'NEW_PSR_ORDER',
           recipientRole: 'SALES_OFFICER',
-          recipientUserId: data?.sales_officer?.user_id || (data?.sales_officer?.id ? 100 + data.sales_officer.id : undefined),
-          referenceId: data?.sales_officer?.id || order.sales_officer_id,
-          title: `Stock Permission Requested by PSR ${data?.psr?.name || 'Field Agent'}`,
-          message: `PSR ${data?.psr?.name || 'Field Agent'} requested SO permission & stock approval for ${order.quantity} cases of ${order.product_name} for ${order.outlet_name}.`,
+          recipientUserId: lastData?.sales_officer?.user_id || (lastData?.sales_officer?.id ? 100 + lastData.sales_officer.id : undefined),
+          referenceId: lastData?.sales_officer?.id || order.sales_officer_id,
+          title: `Stock Permission Requested by PSR ${lastData?.psr?.name || 'Field Agent'}`,
+          message: `PSR ${lastData?.psr?.name || 'Field Agent'} requested SO permission & stock approval for ${order.quantity} cases of ${order.product_name} for ${order.outlet_name}.`,
           referenceCode: order.order_code,
           order_code: order.order_code,
           psr_id: order.psr_id,
@@ -871,7 +882,7 @@ export default function PsrDashboard() {
             <div>
               <p className="text-xs text-[#475569] font-medium">Field Orders Booked</p>
               <h3 className="text-2xl font-bold text-[#0F172A] mt-1">
-                {data?.orders?.length || 0}
+                {groupedOrders.length}
               </h3>
               <p className="text-[11px] text-[#334155] mt-1 font-medium flex items-center gap-1">
                 <ShoppingCart className="h-3 w-3 text-[#0284c7]" /> {data?.stats?.active_orders_count || 0} submitted to SO
@@ -936,7 +947,7 @@ export default function PsrDashboard() {
               }`}
             >
               <ClipboardList className="h-4 w-4" />
-              Field Orders ({data?.orders?.length || 0})
+              Field Orders ({groupedOrders.length})
             </button>
             <button
               onClick={() => handleTabChange('refunds')}
@@ -1256,11 +1267,11 @@ export default function PsrDashboard() {
                 </p>
               </div>
               <span className="text-xs font-bold bg-[#d6ecff] text-[#0F172A] border border-[#c4dde9] px-3 py-1 rounded-full">
-                {data?.orders?.length || 0} Total Orders
+                {groupedOrders.length} Total Orders
               </span>
             </div>
 
-            {(!data?.orders || data.orders.length === 0) ? (
+            {groupedOrders.length === 0 ? (
               <div className="p-12 text-center text-[#475569]">
                 <ShoppingCart className="h-10 w-10 mx-auto mb-2 text-[#b7c4cd]" />
                 <p className="font-medium text-[#0F172A]">No field orders taken yet</p>
@@ -1284,7 +1295,7 @@ export default function PsrDashboard() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#c4dde9]/60">
-                    {data.orders.map((ord: any, idx: number) => {
+                    {groupedOrders.map((ord: any, idx: number) => {
                       const ordId = ord.id ?? ord.ID ?? ord.order_code ?? ord.ORDER_CODE ?? idx;
                       const isSubmitted = ord.status === 'SUBMITTED_TO_SO' || ord.status === 'SUBMITTED_TO_PSR';
                       const isApproved = ord.status === 'APPROVED_BY_SO' || ord.status === 'REQUISITIONED_FROM_SUPPLIER';
@@ -1292,27 +1303,47 @@ export default function PsrDashboard() {
                       return (
                         <tr key={ordId} className="hover:bg-[#d6ecff]/30 transition">
                           <td className="p-3 font-mono font-bold text-[#0F172A]">
-                            {ord.order_code}
+                            <div>{ord.order_code}</div>
+                            {ord.batch_items && ord.batch_items.length > 1 && (
+                              <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-sans font-bold">
+                                Bulk ({ord.batch_items.length} items)
+                              </span>
+                            )}
                           </td>
                           <td className="p-3 font-semibold text-[#0F172A]">
                             {ord.outlet_name}
                           </td>
                           <td className="p-3">
-                            <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-semibold text-[#0F172A]">{ord.product_name}</span>
-                              {Boolean(ord.is_trade_package || (ord.product_name && ord.product_name.includes('Package'))) && (
-                                <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md text-[10px] font-black bg-gradient-to-r from-amber-100 to-amber-200 text-amber-900 border border-amber-300 shadow-2xs">
-                                  🎁 Unified Scheme Package
-                                </span>
-                              )}
-                            </div>
+                            {ord.batch_items && ord.batch_items.length > 1 ? (
+                              <div className="space-y-1">
+                                {ord.batch_items.map((it: any) => (
+                                  <div key={it.id} className="flex items-center justify-between gap-2 text-xs bg-white/80 px-2 py-1 rounded border border-[#c4dde9]/70">
+                                    <span className="font-semibold text-[#0F172A]">{it.product_name}</span>
+                                    <span className="font-mono font-bold text-[#0284c7] shrink-0">
+                                      {it.quantity} cs · ৳{Number(it.total_amount ?? Number(it.unit_price || 0) * Number(it.quantity || 0)).toLocaleString()}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <span className="font-semibold text-[#0F172A]">{ord.product_name}</span>
+                                {Boolean(ord.is_trade_package || (ord.product_name && ord.product_name.includes('Package'))) && (
+                                  <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-md text-[10px] font-black bg-gradient-to-r from-amber-100 to-amber-200 text-amber-900 border border-amber-300 shadow-2xs">
+                                    🎁 Unified Scheme Package
+                                  </span>
+                                )}
+                              </div>
+                            )}
                             <div className="text-[10px] text-[#475569] font-mono flex items-center gap-1 mt-0.5" title={`Fulfillment Supplier: ${ord.supplier_name || data?.psr?.supplier_name || 'Regional Logistics Hub'}`}>
                               <Truck className="w-2.5 h-2.5 text-[#334155]" />
                               <span className="truncate max-w-[150px]">{ord.supplier_name || data?.psr?.supplier_name || 'Regional Logistics Hub'}</span>
                             </div>
                           </td>
                           <td className="p-3 text-right font-bold text-[#0F172A]">{ord.quantity}</td>
-                          <td className="p-3 text-right text-[#475569] font-medium">৳{Number(ord.unit_price).toFixed(2)}</td>
+                          <td className="p-3 text-right text-[#475569] font-medium">
+                            {ord.unit_price != null ? `৳${Number(ord.unit_price).toFixed(2)}` : '—'}
+                          </td>
                           <td className="p-3 text-right font-bold text-[#0F172A]">
                             ৳{Number(ord.total_amount).toLocaleString()}
                           </td>

@@ -28,6 +28,7 @@ export type SupplierTab =
   | 'request'
   | 'history'
   | 'outlets'
+  | 'merchandise'
   | 'profile'
   | 'transactions';
 
@@ -108,9 +109,15 @@ export const SupplierSidebarNav: React.FC<SupplierSidebarNavProps> = ({
     },
     {
       id: 'outlets' as SupplierTab,
-      label: 'Team & Sales Officers',
-      shortLabel: 'Team Members',
+      label: 'Assigned SO List',
+      shortLabel: 'Assigned SO List',
       icon: Users,
+    },
+    {
+      id: 'merchandise' as SupplierTab,
+      label: 'Merchandise Products',
+      shortLabel: 'Merchandise',
+      icon: Sparkles,
     },
     {
       id: 'profile' as SupplierTab,

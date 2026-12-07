@@ -1732,6 +1732,8 @@ public class InventoryController {
             // 8. Superadmin Purchased Stock Calculation for Supplier
             Map<Long, Integer> districtStockMap = districtInventoryRepository.findByDistrictId(districtId).stream()
                     .collect(Collectors.toMap(DistrictInventory::getProductId, DistrictInventory::getCurrentStock, (a, b) -> a));
+            Map<Long, DistrictProductPricing> distPricingMap = districtProductPricingRepository.findByDistrictId(districtId).stream()
+                    .collect(Collectors.toMap(DistrictProductPricing::getProductId, dp -> dp, (a, b) -> a));
 
             Map<Long, Integer> superadminPurchasedMap = new HashMap<>();
             Map<Long, BigDecimal> superadminPurchasedValueMap = new HashMap<>();
@@ -1740,10 +1742,11 @@ public class InventoryController {
                     List<Map<String, Object>> superadminOrders = jdbcTemplate.queryForList(
                         "SELECT sri.product_id, " +
                         "COALESCE(SUM(CASE WHEN sri.approved_quantity > 0 THEN sri.approved_quantity ELSE sri.requested_quantity END), 0) AS total_cases, " +
-                        "COALESCE(SUM((CASE WHEN sri.approved_quantity > 0 THEN sri.approved_quantity ELSE sri.requested_quantity END) * COALESCE(p.supplier_price, p.base_price, 35)), 0) AS total_val " +
+                        "COALESCE(SUM((CASE WHEN sri.approved_quantity > 0 THEN sri.approved_quantity ELSE sri.requested_quantity END) * COALESCE(dpp.supplier_price, p.supplier_price, p.base_price, 35) * 1.05), 0) AS total_val " +
                         "FROM stock_requisition_items sri " +
                         "JOIN stock_requisitions sr ON sri.requisition_id = sr.id " +
                         "LEFT JOIN products p ON sri.product_id = p.product_id " +
+                        "LEFT JOIN district_product_pricing dpp ON dpp.district_id = sr.district_id AND dpp.product_id = sri.product_id " +
                         "WHERE sr.supplier_id = ? AND sr.status IN ('APPROVED', 'COMPLETED', 'DISPATCHED') " +
                         "GROUP BY sri.product_id",
                         supplier.getId()
@@ -1802,11 +1805,16 @@ public class InventoryController {
                 item.put("packaging", p.getPackaging());
                 item.put("size_volume", p.getSizeVolume());
                 item.put("image_url", p.getImageUrl());
-                BigDecimal unitPrice = p.getSupplierPrice() != null ? p.getSupplierPrice() : (p.getBasePrice() != null ? p.getBasePrice() : BigDecimal.valueOf(35));
+                DistrictProductPricing dpp = distPricingMap.get(p.getProductId());
+                BigDecimal unitPrice = (dpp != null && dpp.getSupplierPrice() != null)
+                        ? dpp.getSupplierPrice()
+                        : (p.getSupplierPrice() != null ? p.getSupplierPrice() : (p.getBasePrice() != null ? p.getBasePrice() : BigDecimal.valueOf(35)));
                 item.put("unit_price", unitPrice);
                 item.put("purchased_stock", purchased);
                 item.put("current_depot_stock", depotStock);
-                BigDecimal itemTotal = unitPrice.multiply(BigDecimal.valueOf(purchased));
+                BigDecimal itemTotal = superadminPurchasedValueMap.containsKey(p.getProductId())
+                        ? superadminPurchasedValueMap.get(p.getProductId()).setScale(2, java.math.RoundingMode.HALF_UP)
+                        : unitPrice.multiply(BigDecimal.valueOf(purchased)).multiply(BigDecimal.valueOf(1.05)).setScale(2, java.math.RoundingMode.HALF_UP);
                 item.put("total_purchase_value", itemTotal);
 
                 superadminPurchasedInventory.add(item);

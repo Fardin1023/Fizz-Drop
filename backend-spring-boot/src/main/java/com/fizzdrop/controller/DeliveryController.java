@@ -955,6 +955,10 @@ public class DeliveryController {
             return ResponseEntity.badRequest().body(ApiResponse.fail("Missing outlet_id."));
         }
         Long targetOutletId = Long.parseLong(body.get("outlet_id").toString());
+        Long targetProductId = body.containsKey("product_id") && body.get("product_id") != null
+                ? Long.parseLong(body.get("product_id").toString()) : null;
+        Long targetRequisitionId = body.containsKey("requisition_id") && body.get("requisition_id") != null
+                ? Long.parseLong(body.get("requisition_id").toString()) : null;
         Integer deliveredCases = body.containsKey("quantity_delivered") && body.get("quantity_delivered") != null
                 ? Integer.parseInt(body.get("quantity_delivered").toString()) : null;
         String notes = body.containsKey("notes") && body.get("notes") != null ? body.get("notes").toString() : "";
@@ -985,26 +989,87 @@ public class DeliveryController {
         }
 
         String outletName = "Outlet #" + targetOutletId;
+        String confirmedProductName = "";
         int totalCasesDelivered = 0;
         int totalOutletsOnTrip = ((Number) trip.getOrDefault("total_outlets", 1)).intValue();
         Set<Object> deliveredOutletsSet = new HashSet<>();
+
+        long outletActiveItemsCount = items.stream().filter(it -> {
+            Long outId = it.containsKey("outlet_id") && it.get("outlet_id") != null
+                    ? Long.parseLong(it.get("outlet_id").toString()) : -1L;
+            String st = String.valueOf(it.get("stop_status"));
+            return outId.equals(targetOutletId) && !"CANCELLED".equalsIgnoreCase(st) && !"OFFER_DENIED".equalsIgnoreCase(st);
+        }).count();
+
+        boolean singleItemTargeted = (targetProductId != null || targetRequisitionId != null);
 
         for (Map<String, Object> it : items) {
             Long outId = it.containsKey("outlet_id") && it.get("outlet_id") != null
                     ? Long.parseLong(it.get("outlet_id").toString()) : -1L;
             if (outId.equals(targetOutletId)) {
                 if (it.containsKey("outlet_name")) outletName = it.get("outlet_name").toString();
-                it.put("stop_status", "DELIVERED_BY_DRIVER");
-                it.put("driver_delivered_at", LocalDateTime.now().toString());
-                int itemCases = deliveredCases != null ? deliveredCases
-                        : (it.containsKey("assigned_cases") ? Integer.parseInt(it.get("assigned_cases").toString()) : 0);
-                it.put("driver_delivered_cases", itemCases);
-                it.put("driver_delivery_notes", notes);
-                totalCasesDelivered += itemCases;
+
+                boolean matchesItem = true;
+                if (singleItemTargeted) {
+                    Long itProdId = it.containsKey("product_id") && it.get("product_id") != null
+                            ? Long.parseLong(it.get("product_id").toString()) : null;
+                    Long itReqId = it.containsKey("requisition_id") && it.get("requisition_id") != null
+                            ? Long.parseLong(it.get("requisition_id").toString()) : null;
+                    if (targetRequisitionId != null && itReqId != null) {
+                        matchesItem = targetRequisitionId.equals(itReqId);
+                    } else if (targetProductId != null && itProdId != null) {
+                        matchesItem = targetProductId.equals(itProdId);
+                    }
+                }
+
+                if (matchesItem) {
+                    it.put("stop_status", "DELIVERED_BY_DRIVER");
+                    it.put("driver_delivered_at", LocalDateTime.now().toString());
+                    int defaultCases = it.containsKey("assigned_cases") && it.get("assigned_cases") != null
+                            ? Integer.parseInt(it.get("assigned_cases").toString()) : 0;
+                    int itemCases = (deliveredCases != null && (singleItemTargeted || outletActiveItemsCount <= 1))
+                            ? deliveredCases
+                            : defaultCases;
+                    it.put("driver_delivered_cases", itemCases);
+                    it.put("driver_delivery_notes", notes);
+                    totalCasesDelivered += itemCases;
+                    if (it.containsKey("product_name") && it.get("product_name") != null) {
+                        confirmedProductName = it.get("product_name").toString();
+                    }
+                }
             }
-            if ("DELIVERED_BY_DRIVER".equalsIgnoreCase(String.valueOf(it.get("stop_status")))
-                    || "CONFIRMED_BY_OUTLET".equalsIgnoreCase(String.valueOf(it.get("stop_status")))) {
-                deliveredOutletsSet.add(it.get("outlet_id"));
+        }
+
+        boolean allOutletItemsDelivered = true;
+        int outletTotalDeliveredCases = 0;
+        for (Map<String, Object> it : items) {
+            Long outId = it.containsKey("outlet_id") && it.get("outlet_id") != null
+                    ? Long.parseLong(it.get("outlet_id").toString()) : -1L;
+            String st = String.valueOf(it.get("stop_status"));
+            if (outId.equals(targetOutletId) && !"CANCELLED".equalsIgnoreCase(st) && !"OFFER_DENIED".equalsIgnoreCase(st)) {
+                if (!"DELIVERED_BY_DRIVER".equalsIgnoreCase(st) && !"CONFIRMED_BY_OUTLET".equalsIgnoreCase(st)) {
+                    allOutletItemsDelivered = false;
+                } else {
+                    int dc = it.containsKey("driver_delivered_cases") && it.get("driver_delivered_cases") != null
+                            ? Integer.parseInt(it.get("driver_delivered_cases").toString())
+                            : (it.containsKey("assigned_cases") && it.get("assigned_cases") != null ? Integer.parseInt(it.get("assigned_cases").toString()) : 0);
+                    outletTotalDeliveredCases += dc;
+                }
+            }
+        }
+
+        // Compute delivered outlets count across all stops where every active item is delivered
+        Map<Object, Boolean> outletAllDeliveredMap = new HashMap<>();
+        for (Map<String, Object> it : items) {
+            Object oid = it.get("outlet_id");
+            String st = String.valueOf(it.get("stop_status"));
+            if (oid == null || "CANCELLED".equalsIgnoreCase(st) || "OFFER_DENIED".equalsIgnoreCase(st)) continue;
+            boolean itemDone = "DELIVERED_BY_DRIVER".equalsIgnoreCase(st) || "CONFIRMED_BY_OUTLET".equalsIgnoreCase(st);
+            outletAllDeliveredMap.put(oid, outletAllDeliveredMap.getOrDefault(oid, true) && itemDone);
+        }
+        for (Map.Entry<Object, Boolean> e : outletAllDeliveredMap.entrySet()) {
+            if (Boolean.TRUE.equals(e.getValue())) {
+                deliveredOutletsSet.add(e.getKey());
             }
         }
 
@@ -1016,12 +1081,29 @@ public class DeliveryController {
         }
 
         int deliveredCount = deliveredOutletsSet.size();
-        String nextStatus = (deliveredCount >= totalOutletsOnTrip) ? "DELIVERED" : "IN_TRANSIT";
+        String nextStatus = (deliveredCount >= totalOutletsOnTrip)
+                ? "DELIVERED"
+                : (singleItemTargeted && !allOutletItemsDelivered ? String.valueOf(trip.getOrDefault("status", "DELIVERING")) : "IN_TRANSIT");
 
         jdbcTemplate.update(
             "UPDATE supplier_delivery_dispatches SET items_json = ?, delivered_outlets_count = ?, status = ?, updated_at = NOW() WHERE id = ?",
             updatedItemsJson, deliveredCount, nextStatus, id
         );
+
+        if (singleItemTargeted && !allOutletItemsDelivered) {
+            return ResponseEntity.ok(Map.of(
+                "success", true,
+                "outlet_id", targetOutletId,
+                "item_confirmed", true,
+                "all_outlet_items_delivered", false,
+                "stop_status", "PARTIAL_DELIVERED",
+                "message", "Verified & confirmed " + totalCasesDelivered + " cases of " +
+                        (!confirmedProductName.isEmpty() ? confirmedProductName : "product") +
+                        " for " + outletName + ". Confirm remaining products to finish this stop."
+            ));
+        }
+
+        int notifyCasesTotal = outletTotalDeliveredCases > 0 ? outletTotalDeliveredCases : totalCasesDelivered;
 
         // Real-time Notification to Supplier
         try {
@@ -1029,7 +1111,7 @@ public class DeliveryController {
             notif.setRecipientRole("SUPPLIER");
             notif.setRecipientUserId(supplierId);
             notif.setTitle("Stock Delivered to " + outletName + " (" + regNo + ")");
-            notif.setMessage("Driver " + driver + " confirmed delivery of " + totalCasesDelivered + " cases to " + outletName + " on route " + route + ". Awaiting outlet confirmation.");
+            notif.setMessage("Driver " + driver + " confirmed delivery of " + notifyCasesTotal + " cases to " + outletName + " on route " + route + ". Awaiting outlet confirmation.");
             notif.setType("FLEET_STOP_DELIVERED");
             notif.setReferenceCode((String) trip.get("dispatch_code"));
             notif.setReferenceId(id);
@@ -1042,7 +1124,7 @@ public class DeliveryController {
             outNotif.setRecipientRole("OUTLET");
             outNotif.setRecipientUserId(targetOutletId);
             outNotif.setTitle("Delivery Unloaded by Driver (" + regNo + ")");
-            outNotif.setMessage("Vehicle " + regNo + " (Driver " + driver + ") has arrived and unloaded " + totalCasesDelivered + " cases at your branch. Please confirm receipt in your Inbound Deliveries tab.");
+            outNotif.setMessage("Vehicle " + regNo + " (Driver " + driver + ") has arrived and unloaded " + notifyCasesTotal + " cases at your branch. Please confirm receipt in your Inbound Deliveries tab.");
             outNotif.setType("FLEET_STOCK_ARRIVED");
             outNotif.setReferenceCode((String) trip.get("dispatch_code"));
             outNotif.setReferenceId(targetOutletId);
@@ -1054,7 +1136,7 @@ public class DeliveryController {
             notifySalesOfficersForDispatch(
                 supplierId, route,
                 "📦 Stock Dropped at " + outletName + " (" + regNo + ")",
-                "Driver " + driver + " confirmed delivery of " + totalCasesDelivered + " cases to " + outletName + " on route " + route + ". Awaiting outlet confirmation.",
+                "Driver " + driver + " confirmed delivery of " + notifyCasesTotal + " cases to " + outletName + " on route " + route + ". Awaiting outlet confirmation.",
                 "SO_FLEET_STOP_DELIVERED",
                 (String) trip.get("dispatch_code"),
                 id
@@ -1065,7 +1147,7 @@ public class DeliveryController {
             "success", true,
             "outlet_id", targetOutletId,
             "stop_status", "DELIVERED_BY_DRIVER",
-            "message", "Successfully confirmed delivery of " + totalCasesDelivered + " cases to " + outletName + "!"
+            "message", "Successfully confirmed delivery of " + notifyCasesTotal + " cases to " + outletName + "!"
         ));
     }
 

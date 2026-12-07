@@ -1645,27 +1645,9 @@ public class PsrController {
     private List<Map<String, Object>> getOutletsForPsr(PreSalesOfficer psr) {
         List<Map<String, Object>> list = jdbcTemplate.queryForList(
                 "SELECT outlet_id, franchise_name, branch_name, outlet_name, location_address AS address, contact_phone AS phone_number, district_id, sub_route, assigned_psr_id " +
-                "FROM outlets WHERE assigned_psr_id = ? OR sub_route = ?",
-                psr.getId(), psr.getSubRoute()
+                "FROM outlets WHERE assigned_psr_id = ? ORDER BY outlet_id ASC",
+                psr.getId()
         );
-
-        if (list.isEmpty()) {
-            // Fallback: outlets in same area or territory
-            SalesOfficer so = salesOfficerRepository.findById(psr.getSalesOfficerId()).orElse(null);
-            if (so != null && so.getAssignedArea() != null) {
-                list = jdbcTemplate.queryForList(
-                        "SELECT outlet_id, franchise_name, branch_name, outlet_name, location_address AS address, contact_phone AS phone_number, district_id, sub_route, assigned_psr_id " +
-                        "FROM outlets WHERE location_address LIKE ? OR franchise_name LIKE ?",
-                        "%" + so.getAssignedArea() + "%", "%" + so.getAssignedArea() + "%"
-                );
-            }
-        }
-
-        if (list.isEmpty()) {
-            list = jdbcTemplate.queryForList(
-                    "SELECT outlet_id, franchise_name, branch_name, outlet_name, location_address AS address, contact_phone AS phone_number, district_id, sub_route, assigned_psr_id FROM outlets LIMIT 10"
-            );
-        }
 
         // Enrich outlets with real-time shop inventory for visits
         List<Product> allProds = productRepository.findAll();
@@ -1943,6 +1925,27 @@ public class PsrController {
                             outletIds.add(Long.parseLong(item.toString()));
                         } catch (Exception ignored) {}
                     }
+                }
+            }
+
+            // Enforce fixed PSR-outlet exclusivity: an outlet already assigned to another PSR cannot be reassigned
+            if (!outletIds.isEmpty()) {
+                String inSqlCheck = outletIds.stream().map(String::valueOf).collect(Collectors.joining(","));
+                List<Map<String, Object>> lockedRows = jdbcTemplate.queryForList(
+                        "SELECT o.outlet_id, COALESCE(o.outlet_name, o.branch_name, 'Outlet #' || o.outlet_id) AS outlet_name, " +
+                        "o.assigned_psr_id, p.name AS psr_name, p.psr_code " +
+                        "FROM outlets o INNER JOIN pre_sales_officers p ON o.assigned_psr_id = p.id " +
+                        "WHERE o.outlet_id IN (" + inSqlCheck + ") AND o.assigned_psr_id IS NOT NULL AND o.assigned_psr_id <> ?",
+                        psr.getId()
+                );
+                if (!lockedRows.isEmpty()) {
+                    Map<String, Object> first = lockedRows.get(0);
+                    String outName = String.valueOf(first.get("outlet_name"));
+                    String ownerName = first.get("psr_name") != null ? first.get("psr_name").toString() : ("PSR #" + first.get("assigned_psr_id"));
+                    String ownerCode = first.get("psr_code") != null ? " (" + first.get("psr_code") + ")" : "";
+                    return ResponseEntity.status(HttpStatus.CONFLICT).body(ApiResponse.fail(
+                            "Outlet \"" + outName + "\" is already fixed to " + ownerName + ownerCode + " and cannot be assigned to another PSR."
+                    ));
                 }
             }
 

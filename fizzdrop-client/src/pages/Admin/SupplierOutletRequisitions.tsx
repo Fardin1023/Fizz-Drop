@@ -78,6 +78,7 @@ export interface OutletRequisitionItem {
   sales_officer_name?: string;
   sales_officer_code?: string;
   sales_officer_area?: string;
+  batch_items?: OutletRequisitionItem[];
   sales_officer_phone?: string;
 }
 
@@ -230,15 +231,19 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
   }, [userId]);
 
   const openFulfillModal = (req: OutletRequisitionItem) => {
-    // If it's an SO purchase demand and depot is completely empty, trigger ZeroStockAlertModal
-    if (req.is_so_purchase && req.supplier_available_stock <= 0) {
-      setZeroStockAlertData({
-        productName: req.product_name,
-        productId: req.product_id,
-        outletName: req.outlet_name,
-      });
-      setIsZeroStockAlertOpen(true);
-      return;
+    const batchItems = req.batch_items && req.batch_items.length > 0 ? req.batch_items : [req];
+    // If it's an SO purchase demand and depot is completely empty for any item, trigger ZeroStockAlertModal
+    if (req.is_so_purchase) {
+      const zeroItem = batchItems.find((it) => it.supplier_available_stock <= 0);
+      if (zeroItem) {
+        setZeroStockAlertData({
+          productName: zeroItem.product_name,
+          productId: zeroItem.product_id,
+          outletName: zeroItem.outlet_name,
+        });
+        setIsZeroStockAlertOpen(true);
+        return;
+      }
     }
     setFulfillModalReq(req);
     setShowInlineNewTeam(false);
@@ -263,21 +268,46 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
     // Strict quantity enforcement: Outlet orders must dispatch exact requested quantity
     const effectiveDispatchQty = fulfillModalReq.is_so_purchase ? fulfillQty : fulfillModalReq.quantity;
 
+    const soBatchItems =
+      fulfillModalReq.is_so_purchase && fulfillModalReq.batch_items && fulfillModalReq.batch_items.length > 1
+        ? fulfillModalReq.batch_items
+        : null;
+
     if (fulfillModalReq.is_so_purchase) {
-      if (fulfillModalReq.supplier_available_stock <= 0) {
-        setActionErrorMsg("Cannot dispatch: Depot stock is 0 cases. Please request stock from Superadmin first.");
-        return;
-      }
-      if (effectiveDispatchQty > fulfillModalReq.supplier_available_stock) {
-        setActionErrorMsg(`Cannot dispatch beyond stock limit: You hold ${fulfillModalReq.supplier_available_stock} cases in depot, but requested to supply ${effectiveDispatchQty} cases.`);
-        return;
+      if (soBatchItems) {
+        for (const it of soBatchItems) {
+          if (it.supplier_available_stock <= 0) {
+            setActionErrorMsg(`Cannot dispatch: Depot stock for ${it.product_name} is 0 cases. Please request stock from Superadmin first.`);
+            return;
+          }
+          if (it.quantity > it.supplier_available_stock) {
+            setActionErrorMsg(`Cannot dispatch ${it.product_name}: Depot holds ${it.supplier_available_stock} cases, but SO requested ${it.quantity} cases.`);
+            return;
+          }
+        }
+      } else {
+        if (fulfillModalReq.supplier_available_stock <= 0) {
+          setActionErrorMsg("Cannot dispatch: Depot stock is 0 cases. Please request stock from Superadmin first.");
+          return;
+        }
+        if (effectiveDispatchQty > fulfillModalReq.supplier_available_stock) {
+          setActionErrorMsg(`Cannot dispatch beyond stock limit: You hold ${fulfillModalReq.supplier_available_stock} cases in depot, but requested to supply ${effectiveDispatchQty} cases.`);
+          return;
+        }
       }
     } else {
-      // Outlet requisition: Dispatched via Delivery Team (from SO purchased buffer or Supplier depot stock)
-      const hasEnoughStock = (fulfillModalReq.supplier_available_stock >= fulfillModalReq.quantity) || ((fulfillModalReq.so_purchased_stock ?? 0) >= fulfillModalReq.quantity);
-      if (!hasEnoughStock) {
-        setActionErrorMsg(`Cannot dispatch: Insufficient stock. Depot available: ${fulfillModalReq.supplier_available_stock} cases, SO buffer: ${fulfillModalReq.so_purchased_stock ?? 0} cases, but outlet requested ${fulfillModalReq.quantity} cases.`);
-        return;
+      // Outlet requisition: Dispatched via Delivery Team (supports single or multi-product bulk outlet request as ONE dispatch)
+      const outletBatchItems =
+        fulfillModalReq.batch_items && fulfillModalReq.batch_items.length > 0
+          ? fulfillModalReq.batch_items
+          : [fulfillModalReq];
+
+      for (const it of outletBatchItems) {
+        const itemHasEnoughStock = (it.supplier_available_stock >= it.quantity) || ((it.so_purchased_stock ?? 0) >= it.quantity);
+        if (!itemHasEnoughStock) {
+          setActionErrorMsg(`Cannot dispatch ${it.product_name}: Insufficient stock. Depot available: ${it.supplier_available_stock} cases, SO buffer: ${it.so_purchased_stock ?? 0} cases, but outlet requested ${it.quantity} cases.`);
+          return;
+        }
       }
       if (!selectedDeliveryTeamId) {
         setActionErrorMsg("Please select an assigned delivery team / fleet vehicle for this outlet dispatch.");
@@ -297,25 +327,23 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
           delivery_team_id: Number(selectedDeliveryTeamId),
           sub_route: subRouteToUse,
           notes: fulfillNotes || `Dispatched to ${fulfillModalReq.outlet_name} from SO ${fulfillModalReq.sales_officer_name || ''} buffer`,
-          items: [
-            {
-              outlet_id: fulfillModalReq.outlet_id,
-              outlet_name: fulfillModalReq.franchise_name ? `${fulfillModalReq.franchise_name} — ${fulfillModalReq.branch_name || fulfillModalReq.outlet_name}` : fulfillModalReq.outlet_name,
-              branch_name: fulfillModalReq.branch_name,
-              location_address: fulfillModalReq.location_address,
-              contact_phone: fulfillModalReq.contact_phone,
-              product_id: fulfillModalReq.product_id,
-              product_name: fulfillModalReq.product_name,
-              category: fulfillModalReq.category,
-              demanded_cases: fulfillModalReq.quantity,
-              assigned_cases: fulfillModalReq.quantity,
-              unit_price: fulfillPrice,
-              requisition_id: fulfillModalReq.id,
-              requisition_code: fulfillModalReq.requisition_code,
-              sales_officer_id: fulfillModalReq.sales_officer_id,
-              stop_status: 'ASSIGNED',
-            },
-          ],
+          items: outletBatchItems.map((it) => ({
+            outlet_id: it.outlet_id,
+            outlet_name: it.franchise_name ? `${it.franchise_name} — ${it.branch_name || it.outlet_name}` : it.outlet_name,
+            branch_name: it.branch_name,
+            location_address: it.location_address,
+            contact_phone: it.contact_phone,
+            product_id: it.product_id,
+            product_name: it.product_name,
+            category: it.category,
+            demanded_cases: it.quantity,
+            assigned_cases: it.quantity,
+            unit_price: outletBatchItems.length > 1 ? Number(it.unit_price || fulfillPrice) : fulfillPrice,
+            requisition_id: it.id,
+            requisition_code: it.requisition_code,
+            sales_officer_id: it.sales_officer_id,
+            stop_status: 'ASSIGNED',
+          })),
         };
 
         const res = await fetch(`http://localhost:8080/api/v1/delivery/dispatches`, {
@@ -381,21 +409,43 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
     setActionSuccessMsg(null);
 
     try {
-      const res = await fetch(`http://localhost:8080/api/inventory/supplier/outlet-requisitions/${fulfillModalReq.id}/dispatch`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          quantity: effectiveDispatchQty,
-          unit_price: fulfillModalReq.is_so_purchase ? Number(fulfillModalReq.unit_price || 35) : fulfillPrice,
-          user_id: userId,
-          sales_officer_id: fulfillModalReq.sales_officer_id,
-          notes: fulfillNotes || `Dispatched to SO ${fulfillModalReq.sales_officer_name || ''} buffer`,
-        }),
-      });
+      let data: any = {};
+      if (soBatchItems) {
+        for (const it of soBatchItems) {
+          const itemRes = await fetch(`http://localhost:8080/api/inventory/supplier/outlet-requisitions/${it.id}/dispatch`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              quantity: it.quantity,
+              unit_price: Number(it.unit_price || 35),
+              user_id: userId,
+              sales_officer_id: it.sales_officer_id || fulfillModalReq.sales_officer_id,
+              notes: fulfillNotes || `Bulk stock delivery to SO ${fulfillModalReq.sales_officer_name || ''} buffer`,
+            }),
+          });
+          const itemData = await itemRes.json();
+          if (!itemRes.ok) {
+            throw new Error(itemData.error || itemData.message || `Failed to dispatch ${it.product_name}`);
+          }
+          data = itemData;
+        }
+      } else {
+        const res = await fetch(`http://localhost:8080/api/inventory/supplier/outlet-requisitions/${fulfillModalReq.id}/dispatch`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            quantity: effectiveDispatchQty,
+            unit_price: fulfillModalReq.is_so_purchase ? Number(fulfillModalReq.unit_price || 35) : fulfillPrice,
+            user_id: userId,
+            sales_officer_id: fulfillModalReq.sales_officer_id,
+            notes: fulfillNotes || `Dispatched to SO ${fulfillModalReq.sales_officer_name || ''} buffer`,
+          }),
+        });
 
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || data.message || 'Failed to dispatch stock');
+        data = await res.json();
+        if (!res.ok) {
+          throw new Error(data.error || data.message || 'Failed to dispatch stock');
+        }
       }
 
       // If price was adjusted for retail outlet orders, broadcast to Superadmin tabs
@@ -440,7 +490,9 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
       } catch (e) {}
 
       setActionSuccessMsg(
-        fulfillModalReq.is_so_purchase
+        soBatchItems
+          ? `Successfully dispatched bulk request ${fulfillModalReq.requisition_code} (${soBatchItems.length} products, ${fulfillModalReq.quantity} cases) to Sales Officer ${fulfillModalReq.sales_officer_name || ''}'s buffer stock!`
+          : fulfillModalReq.is_so_purchase
           ? `Successfully dispatched ${fulfillQty} cases of ${fulfillModalReq.product_name} to Sales Officer ${fulfillModalReq.sales_officer_name || ''}'s buffer stock!`
           : `Successfully dispatched ${fulfillQty} units of ${fulfillModalReq.product_name} to ${fulfillModalReq.outlet_name} from Sales Officer ${fulfillModalReq.sales_officer_name || ''}'s purchased stock!`
       );
@@ -571,6 +623,52 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
       return matchesStatus && matchesUrgency && matchesCategory && matchesSource && matchesSearch;
     });
   }, [requisitions, filterStatus, filterUrgency, filterCategory, filterSource, searchQuery]);
+
+  // Group multi-product SO & Outlet bulk requests (SO-REQ-xxxxxx-*, OUT-REQ-xxxxxx-*) into a single supplier request
+  const groupedRequisitions = useMemo(() => {
+    const groups = new Map<string, OutletRequisitionItem[]>();
+    const order: string[] = [];
+    for (const r of filteredRequisitions) {
+      let groupKey = `row_${r.id}`;
+      if (r.requisition_code) {
+        const m = r.requisition_code.match(/^((?:SO-REQ|OUT-REQ)-\d+)(?:-\d+)?$/i);
+        if (m) {
+          groupKey = `${r.is_so_purchase ? 'so' : 'out'}_bulk_${m[1]}_${r.status}`;
+        }
+      }
+      if (!groups.has(groupKey)) {
+        groups.set(groupKey, []);
+        order.push(groupKey);
+      }
+      groups.get(groupKey)!.push(r);
+    }
+
+    return order.map((k) => {
+      const items = groups.get(k)!;
+      if (items.length === 1) {
+        return { ...items[0], batch_items: items };
+      }
+      const first = items[0];
+      const baseCodeMatch = first.requisition_code?.match(/^((?:SO-REQ|OUT-REQ)-\d+)(?:-\d+)?$/i);
+      const baseCode = baseCodeMatch ? baseCodeMatch[1] : first.requisition_code;
+      const totalQty = items.reduce((s, it) => s + (Number(it.quantity) || 0), 0);
+      const totalAmt = items.reduce((s, it) => s + Number(it.total_amount || Number(it.unit_price || 0) * (it.quantity || 0)), 0);
+      const minStock = Math.min(...items.map((it) => it.supplier_available_stock ?? 0));
+      const minSoBuffer = Math.min(...items.map((it) => it.so_purchased_stock ?? 0));
+      return {
+        ...first,
+        requisition_code: baseCode,
+        quantity: totalQty,
+        total_amount: totalAmt,
+        supplier_available_stock: minStock,
+        so_purchased_stock: minSoBuffer,
+        can_dispatch: first.is_so_purchase
+          ? items.every((it) => it.supplier_available_stock >= it.quantity)
+          : items.every((it) => (it.supplier_available_stock >= it.quantity) || ((it.so_purchased_stock ?? 0) >= it.quantity)),
+        batch_items: items,
+      };
+    });
+  }, [filteredRequisitions]);
 
   // KPIs
   const pendingCount = requisitions.filter((r) => r.status === 'PENDING').length;
@@ -826,7 +924,7 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
         <div className="py-20 flex justify-center">
           <div className="w-8 h-8 border-3 border-emerald-500/30 border-t-emerald-500 rounded-full animate-spin" />
         </div>
-      ) : filteredRequisitions.length === 0 ? (
+      ) : groupedRequisitions.length === 0 ? (
         <div className="p-12 text-center bg-white rounded-3xl border border-slate-200 text-slate-400">
           <Store className="w-12 h-12 mx-auto mb-2 text-slate-300" />
           <p className="font-bold text-slate-600">No outlet requisitions match criteria</p>
@@ -836,7 +934,7 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
         </div>
       ) : (
         <div className="space-y-3.5">
-          {filteredRequisitions.map((req) => {
+          {groupedRequisitions.map((req) => {
             const isPending = req.status === 'PENDING';
             const isDispatched = req.status === 'DISPATCHED' || req.status === 'COMPLETED';
             const hasDepotStock = req.supplier_available_stock > 0;
@@ -859,6 +957,11 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
                     <span className="text-xs font-black font-mono text-slate-900">
                       {req.requisition_code}
                     </span>
+                    {req.batch_items && req.batch_items.length > 1 && (
+                      <span className="text-[10px] px-2 py-0.5 rounded-full font-black uppercase bg-indigo-100 text-indigo-800 border border-indigo-200">
+                        Bulk Request ({req.batch_items.length} Products)
+                      </span>
+                    )}
 
                     {/* Status Pill */}
                     <span
@@ -955,28 +1058,58 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
 
                   {/* Beverage & Quantity Details */}
                   <div>
-
-                    <div className="flex flex-wrap items-center gap-2 text-sm text-slate-800 font-bold mt-1">
-                      <Package className="w-4 h-4 text-blue-600 shrink-0" />
-                      <span>{req.product_name}</span>
-                      {req.category && (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-                          {req.category}
-                        </span>
-                      )}
-                      <span className="text-slate-400 font-normal">•</span>
-                      <span className="font-mono text-blue-700 font-black text-base">
-                        {req.quantity} units requested
-                      </span>
-                    </div>
-
-                    {/* Financial details & wholesale billing */}
-                    {req.unit_price && (
-                      <div className="flex flex-wrap items-center gap-2 text-xs mt-1 text-slate-500 font-mono">
-                        <span>Wholesale: <strong className="text-slate-800">৳{Number(req.unit_price).toFixed(2)}</strong></span>
-                        <span>•</span>
-                        <span>Total: <strong className="text-indigo-700">৳{Number(req.total_amount || (Number(req.unit_price) * req.quantity)).toFixed(2)}</strong></span>
+                    {req.batch_items && req.batch_items.length > 1 ? (
+                      <div className="mt-1.5 space-y-1.5">
+                        <div className="rounded-xl border border-slate-200 bg-slate-50/70 divide-y divide-slate-200/70">
+                          {req.batch_items.map((item) => (
+                            <div key={item.id} className="px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+                              <div className="flex items-center gap-2 font-bold text-slate-800">
+                                <Package className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                                <span>{item.product_name}</span>
+                                {item.category && (
+                                  <span className="text-[10px] font-bold px-1.5 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                    {item.category}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-3 font-mono">
+                                <span className="font-black text-blue-700">{item.quantity} cases</span>
+                                <span className="text-slate-500">৳{Number(item.total_amount || Number(item.unit_price || 0) * item.quantity).toFixed(2)}</span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600 font-mono px-1">
+                          <span>Combined Total: <strong className="text-blue-700">{req.quantity} cases</strong></span>
+                          <span>•</span>
+                          <span>Amount: <strong className="text-indigo-700">৳{Number(req.total_amount || 0).toFixed(2)}</strong></span>
+                        </div>
                       </div>
+                    ) : (
+                      <>
+                        <div className="flex flex-wrap items-center gap-2 text-sm text-slate-800 font-bold mt-1">
+                          <Package className="w-4 h-4 text-blue-600 shrink-0" />
+                          <span>{req.product_name}</span>
+                          {req.category && (
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
+                              {req.category}
+                            </span>
+                          )}
+                          <span className="text-slate-400 font-normal">•</span>
+                          <span className="font-mono text-blue-700 font-black text-base">
+                            {req.quantity} units requested
+                          </span>
+                        </div>
+
+                        {/* Financial details & wholesale billing */}
+                        {req.unit_price && (
+                          <div className="flex flex-wrap items-center gap-2 text-xs mt-1 text-slate-500 font-mono">
+                            <span>Wholesale: <strong className="text-slate-800">৳{Number(req.unit_price).toFixed(2)}</strong></span>
+                            <span>•</span>
+                            <span>Total: <strong className="text-indigo-700">৳{Number(req.total_amount || (Number(req.unit_price) * req.quantity)).toFixed(2)}</strong></span>
+                          </div>
+                        )}
+                      </>
                     )}
 
                     {req.outlet_remarks && (
@@ -989,43 +1122,7 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
 
                 {/* Right: Supplier Stock Health, SO Buffer & Dispatch Actions */}
                 <div className="flex flex-col sm:flex-row sm:items-center gap-3 shrink-0 pt-2 md:pt-0 border-t md:border-t-0 border-slate-100">
-                  {req.is_so_purchase ? (
-                    /* For SO Stock Purchases: Dispatched from Supplier Depot Stock */
-                    <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 text-right min-w-[190px]">
-                      <p className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Your Available Depot Stock
-                      </p>
-                      <div className="flex items-baseline justify-end gap-1.5 mt-0.5">
-                        <span
-                          className={`text-xl font-black font-mono ${
-                            req.supplier_available_stock <= 0
-                              ? 'text-rose-600'
-                              : hasSufficientStock
-                              ? 'text-emerald-700'
-                              : 'text-amber-600'
-                          }`}
-                        >
-                          {req.supplier_available_stock}
-                        </span>
-                        <span className="text-xs text-slate-500 font-medium">cases</span>
-                      </div>
-                      <p
-                        className={`text-[10px] font-bold ${
-                          req.supplier_available_stock <= 0
-                            ? 'text-rose-600'
-                            : hasSufficientStock
-                            ? 'text-emerald-700'
-                            : 'text-amber-600'
-                        }`}
-                      >
-                        {req.supplier_available_stock <= 0
-                          ? '0 Stock in Depot'
-                          : hasSufficientStock
-                          ? 'Depot stock sufficient'
-                          : `Partial: ${req.supplier_available_stock} available`}
-                      </p>
-                    </div>
-                  ) : (
+                  {req.is_so_purchase ? null : (
                     /* For Outlet Requisitions: Dispatched strictly from SO Purchased Stock with Depot Stock Context */
                     <div className="flex items-center gap-2">
                       <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200/80 text-right min-w-[140px]">
@@ -1503,6 +1600,22 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
                     )}
                   </div>
 
+                  {fulfillModalReq.batch_items && fulfillModalReq.batch_items.length > 1 && (
+                    <div className="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5">
+                      <div className="text-xs font-black uppercase tracking-wider text-slate-700">
+                        Combined Bulk Products ({fulfillModalReq.batch_items.length})
+                      </div>
+                      <div className="divide-y divide-slate-200/80 max-h-36 overflow-y-auto">
+                        {fulfillModalReq.batch_items.map((it) => (
+                          <div key={it.id} className="py-1.5 flex items-center justify-between text-xs">
+                            <span className="font-bold text-slate-800">{it.product_name}</span>
+                            <span className="font-mono font-bold text-emerald-700">{it.quantity} cases</span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Dispatch Notes */}
                   <div>
                     <label className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-zinc-300 block mb-1">
@@ -1520,6 +1633,24 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
               ) : (
                 /* SO BUFFER PURCHASE FORM (Dispatched from Depot to SO Buffer) */
                 <div className="space-y-4">
+                  {fulfillModalReq.batch_items && fulfillModalReq.batch_items.length > 1 ? (
+                    <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                      <div className="text-xs font-black uppercase tracking-wider text-slate-700">
+                        Bulk Products Included ({fulfillModalReq.batch_items.length})
+                      </div>
+                      <div className="divide-y divide-slate-200/80 max-h-48 overflow-y-auto">
+                        {fulfillModalReq.batch_items.map((it) => (
+                          <div key={it.id} className="py-2 flex items-center justify-between text-xs">
+                            <span className="font-bold text-slate-800">{it.product_name}</span>
+                            <span className="font-mono font-bold text-blue-700">
+                              {it.quantity} cases • ৳{Number(it.total_amount || Number(it.unit_price || 0) * it.quantity).toFixed(2)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                  <>
                   <div>
                     <div className="flex items-center justify-between mb-1.5">
                       <label className="text-xs font-black uppercase tracking-wider text-slate-700 dark:text-zinc-300">
@@ -1597,6 +1728,8 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
                       </p>
                     )}
                   </div>
+                  </>
+                  )}
 
                   {/* Notes */}
                   <div>

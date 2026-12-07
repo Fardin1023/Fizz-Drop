@@ -786,14 +786,14 @@ public class SalesOfficerController {
         response.put("sales_officer", officer);
         response.put("supplier", supplier);
         response.put("selected_supplier", supplier);
-        response.put("suppliers", (officer.getAllocatedSuppliers() != null && !officer.getAllocatedSuppliers().isEmpty()) ? officer.getAllocatedSuppliers() : allSuppliers);
-        response.put("allocated_suppliers", (officer.getAllocatedSuppliers() != null && !officer.getAllocatedSuppliers().isEmpty()) ? officer.getAllocatedSuppliers() : allSuppliers);
+        List<SupplierProfile> effectiveSuppliers = (officer.getAllocatedSuppliers() != null && !officer.getAllocatedSuppliers().isEmpty())
+                ? officer.getAllocatedSuppliers()
+                : (supplier != null ? List.of(supplier) : List.of());
+        response.put("suppliers", effectiveSuppliers);
+        response.put("allocated_suppliers", effectiveSuppliers);
 
         // Build allocated suppliers hierarchy with nested PSRs and transactions (BATCH-OPTIMIZED)
         List<Map<String, Object>> allocatedSuppliersWithPsrs = new ArrayList<>();
-        List<SupplierProfile> effectiveSuppliers = (officer.getAllocatedSuppliers() != null && !officer.getAllocatedSuppliers().isEmpty())
-                ? officer.getAllocatedSuppliers()
-                : allSuppliers;
 
         // 1. Fetch all PSRs for this Sales Officer once (Single indexed query)
         List<Map<String, Object>> allSoPsrs = jdbcTemplate.queryForList(
@@ -924,9 +924,6 @@ public class SalesOfficerController {
             if (allocSups.isEmpty()) {
                 if (so.getSupplierId() != null && supplierMap.containsKey(so.getSupplierId())) {
                     allocSups.add(supplierMap.get(so.getSupplierId()));
-                }
-                for (SupplierProfile sp : suppliers) {
-                    if (!allocSups.contains(sp)) allocSups.add(sp);
                 }
             }
             so.setAllocatedSuppliers(allocSups);

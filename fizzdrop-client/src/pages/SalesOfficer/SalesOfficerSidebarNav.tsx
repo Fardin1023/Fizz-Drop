@@ -112,18 +112,7 @@ export const SalesOfficerSidebarNav: React.FC<SalesOfficerSidebarNavProps> = ({
       badge: vacantRoutesCount > 0 ? `${vacantRoutesCount} Vacant` : undefined,
       badgeHighlight: vacantRoutesCount > 0 ? true : false,
     },
-    {
-      id: 'network',
-      label: 'Explore Network',
-      sublabel: 'Suppliers & PSRs',
-      icon: GraduationCap,
-    },
-    {
-      id: 'outlets',
-      label: 'Community',
-      sublabel: `Retail Stores (${outletsCount})`,
-      icon: Users,
-    },
+
     {
       id: 'fleet-tracking',
       label: 'Fleet Tracking',

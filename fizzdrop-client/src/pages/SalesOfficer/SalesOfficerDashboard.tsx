@@ -38,6 +38,7 @@ import {
 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { getNotificationDestination } from '../../utils/notificationRouter';
+import { groupBulkOrders } from '../../utils/groupBulkOrders';
 import { useAuth } from '../../context/AuthContext';
 import AdminLogin from '../Admin/AdminLogin';
 import { useNotifications } from '../../hooks/useNotifications';
@@ -244,6 +245,7 @@ export const SalesOfficerDashboard: React.FC = () => {
   // Pre-Sales Officers (PSR) & Sub-Routes Data
   const [psrs, setPsrs] = useState<any[]>([]);
   const [psrOrders, setPsrOrders] = useState<any[]>([]);
+  const groupedPsrOrders = useMemo(() => groupBulkOrders(psrOrders), [psrOrders]);
   const [psrRefunds, setPsrRefunds] = useState<any[]>([]);
   const [psrSummary, setPsrSummary] = useState<any | null>(null);
 
@@ -388,10 +390,9 @@ export const SalesOfficerDashboard: React.FC = () => {
     try {
       const officerParam = targetOfficerId ? `officerId=${targetOfficerId}` : (user?.user_id ? `userId=${user.user_id}` : '');
       const supParam = targetSupplierId ? `&supplierId=${targetSupplierId}` : (selectedSupplierId ? `&supplierId=${selectedSupplierId}` : '');
-      const [dashRes, allOffRes, allSuppliersRes] = await Promise.all([
+      const [dashRes, allOffRes] = await Promise.all([
         fetch(`http://localhost:8080/api/v1/sales-officer/dashboard?${officerParam}${supParam}`),
         fetch('http://localhost:8080/api/v1/sales-officers'),
-        fetch('http://localhost:8080/api/v1/suppliers'),
       ]);
 
       let activeSupId = targetSupplierId || selectedSupplierId;
@@ -405,9 +406,8 @@ export const SalesOfficerDashboard: React.FC = () => {
           activeSupId = resolvedSupplier.id;
           setSelectedSupplierId(resolvedSupplier.id);
         }
-        if (data.suppliers && Array.isArray(data.suppliers)) {
-          setSuppliers(data.suppliers);
-        }
+        const allocatedSups = data.allocated_suppliers || data.suppliers || [];
+        setSuppliers(Array.isArray(allocatedSups) ? allocatedSups : []);
         setSupplierPurchasedStocks(data.supplier_purchased_stocks || []);
         setSupplierTotalCasesPurchased(data.supplier_total_cases_purchased || 0);
         setSupplierPsrs(data.supplier_psrs || []);
@@ -426,13 +426,6 @@ export const SalesOfficerDashboard: React.FC = () => {
           fetchFleetDispatches(data.sales_officer.id);
           fetchVacantRoutes(data.sales_officer.id);
           fetchPsrRequests(data.sales_officer.id);
-        }
-      }
-
-      if (allSuppliersRes.ok) {
-        const supList = await allSuppliersRes.json();
-        if (Array.isArray(supList) && supList.length > 0) {
-          setSuppliers(supList);
         }
       }
 
@@ -566,18 +559,28 @@ export const SalesOfficerDashboard: React.FC = () => {
       const psrObj = psrs.find((p: any) => p.id === ord.psr_id || p.name === ord.psr_name || p.psr_code === ord.psr_code);
       const targetSupplierId = psrObj?.supplier_id || ord.supplier_id || officer?.supplier_id || 1;
 
-      const res = await fetch(`http://localhost:8080/api/v1/psr/orders/${ord.id}/so-request-supplier`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          sales_officer_id: officer?.id,
-          supplier_id: targetSupplierId,
-          order_code: ord.requisition_code || ord.order_code,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || data.message || 'Failed to notify supplier');
+      const itemsToForward =
+        Array.isArray(ord.batch_items) && ord.batch_items.length > 0
+          ? ord.batch_items
+          : [ord];
 
+      let lastData: any = null;
+      for (const item of itemsToForward) {
+        const res = await fetch(`http://localhost:8080/api/v1/psr/orders/${item.id}/so-request-supplier`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            sales_officer_id: officer?.id,
+            supplier_id: targetSupplierId,
+            order_code: item.requisition_code || item.order_code,
+          }),
+        });
+        const resData = await res.json();
+        if (!res.ok) throw new Error(resData.error || resData.message || 'Failed to notify supplier');
+        lastData = resData;
+      }
+
+      const data = lastData || {};
       const targetSupplierName = data.supplier_name || psrObj?.supplier_name || 'Regional Supplier';
 
       // Real-time broadcast to Supplier
@@ -723,11 +726,14 @@ export const SalesOfficerDashboard: React.FC = () => {
         setSubRouteShops(rawSub);
 
         const preSelected = rawAll
-          .filter((s: any) => s.assigned_psr_id === psr.id)
+          .filter((s: any) => Number(s.assigned_psr_id) === Number(psr.id))
           .map((s: any) => s.outlet_id);
 
         if (preSelected.length === 0 && rawSub.length > 0) {
-          setAllotSelectedOutletIds(rawSub.map((s: any) => s.outlet_id));
+          const availableSubIds = rawSub
+            .filter((s: any) => !s.assigned_psr_id || Number(s.assigned_psr_id) === Number(psr.id))
+            .map((s: any) => s.outlet_id);
+          setAllotSelectedOutletIds(availableSubIds);
         } else {
           setAllotSelectedOutletIds(preSelected);
         }
@@ -788,9 +794,11 @@ export const SalesOfficerDashboard: React.FC = () => {
         const data = await res.json();
         const rawSub = (data.subroute_shops || []).map(normalizeShopItem).filter((s: any) => s && s.outlet_id > 0);
         setSubRouteShops(rawSub);
-        // Automatically check shops that belong to this sub-route
+        // Automatically check only unassigned or self-assigned shops that belong to this sub-route
         if (rawSub.length > 0) {
-          const ids = rawSub.map((s: any) => s.outlet_id);
+          const ids = rawSub
+            .filter((s: any) => !s.assigned_psr_id || Number(s.assigned_psr_id) === Number(allotPsr?.id))
+            .map((s: any) => s.outlet_id);
           setAllotSelectedOutletIds((prev) => Array.from(new Set([...prev.filter(Boolean), ...ids])));
         }
       }
@@ -809,8 +817,20 @@ export const SalesOfficerDashboard: React.FC = () => {
     }
   };
 
+  const isShopLockedToOtherPsr = (shop: any) => {
+    const ownerId = shop?.assigned_psr_id ?? shop?.ASSIGNED_PSR_ID;
+    if (ownerId == null || Number(ownerId) <= 0 || Number(ownerId) === Number(allotPsr?.id)) return false;
+    return Boolean(shop?.assigned_psr_name) || psrs.some((p) => Number(p.id) === Number(ownerId));
+  };
+
   const toggleOutletAllotment = (outletId: number) => {
     if (!outletId) return;
+    const shopObj =
+      allAreaShops.find((s) => (s.outlet_id ?? s.OUTLET_ID) === outletId) ||
+      subRouteShops.find((s) => (s.outlet_id ?? s.OUTLET_ID) === outletId);
+    if (shopObj && isShopLockedToOtherPsr(shopObj)) {
+      return;
+    }
     setAllotSelectedOutletIds((prev) => {
       const cleanPrev = prev.filter((id) => typeof id === 'number' && id > 0);
       return cleanPrev.includes(outletId) ? cleanPrev.filter((id) => id !== outletId) : [...cleanPrev, outletId];
@@ -979,7 +999,7 @@ export const SalesOfficerDashboard: React.FC = () => {
 
   // Filtered orders for clean and organized order tracking
   const filteredTrackedOrders = useMemo(() => {
-    return psrOrders.filter((ord) => {
+    return groupedPsrOrders.filter((ord) => {
       // 1. Supplier filter
       if (orderSupplierFilter === 'CURRENT' && selectedSupplierId) {
         const psrObj = psrs.find((p) => p.id === ord.psr_id || p.name === ord.psr_name || p.psr_code === ord.psr_code);
@@ -1018,7 +1038,7 @@ export const SalesOfficerDashboard: React.FC = () => {
 
       return true;
     });
-  }, [psrOrders, orderSupplierFilter, selectedSupplierId, orderTrackingFilter, orderSearchQuery]);
+  }, [groupedPsrOrders, psrs, orderSupplierFilter, selectedSupplierId, orderTrackingFilter, orderSearchQuery]);
 
   // Filtered Territory Outlets
   const filteredOutlets = useMemo(() => {
@@ -1144,8 +1164,8 @@ export const SalesOfficerDashboard: React.FC = () => {
           assignedArea={officer?.assigned_area}
           city={officer?.city}
           unreadCount={unreadCount}
-          pendingRequestsCount={psrOrders.filter((ord) => ord.status === 'SUBMITTED_TO_SO' || ord.status === 'PENDING' || ord.status === 'PENDING_SO_APPROVAL').length}
-          ordersCount={psrOrders.length}
+          pendingRequestsCount={groupedPsrOrders.filter((ord) => ord.status === 'SUBMITTED_TO_SO' || ord.status === 'PENDING' || ord.status === 'PENDING_SO_APPROVAL').length}
+          ordersCount={groupedPsrOrders.length}
           demandsCount={requisitions.length}
           offersCount={tradeOffers.length}
           fleetCount={fleetDispatches.length}
@@ -1658,8 +1678,8 @@ export const SalesOfficerDashboard: React.FC = () => {
         {activeTab === 'requests' && (() => {
           const isOrderPendingSo = (ord: any) =>
             ord.status === 'SUBMITTED_TO_SO' || ord.status === 'PENDING' || ord.status === 'PENDING_SO_APPROVAL';
-          const pendingRequests = psrOrders.filter(isOrderPendingSo);
-          const displayedRequests = requestsFilter === 'pending' ? pendingRequests : psrOrders;
+          const pendingRequests = groupedPsrOrders.filter(isOrderPendingSo);
+          const displayedRequests = requestsFilter === 'pending' ? pendingRequests : groupedPsrOrders;
 
           return (
             <div className="space-y-5 animate-fade-in">
@@ -1702,7 +1722,7 @@ export const SalesOfficerDashboard: React.FC = () => {
                       }
                       className="px-3.5 py-1.5 rounded-xl text-xs font-bold border transition cursor-pointer whitespace-nowrap"
                     >
-                      All Requests ({psrOrders.length})
+                      All Requests ({groupedPsrOrders.length})
                     </button>
                   </div>
                 </div>
@@ -1741,6 +1761,11 @@ export const SalesOfficerDashboard: React.FC = () => {
                             <tr key={ord.id} className="hover:bg-slate-50/70 transition">
                               <td className="px-2.5 py-2.5 whitespace-nowrap">
                                 <div className="font-mono font-bold text-slate-900">{ord.order_code || `ORD-${ord.id}`}</div>
+                                {ord.batch_items && ord.batch_items.length > 1 && (
+                                  <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[9px] font-bold">
+                                    Bulk ({ord.batch_items.length} items)
+                                  </span>
+                                )}
                                 <div className="text-[10px] text-slate-400">{ord.created_at ? new Date(ord.created_at).toLocaleDateString() : 'Today'}</div>
                               </td>
                               <td className="px-2.5 py-2.5 whitespace-nowrap">
@@ -1755,8 +1780,21 @@ export const SalesOfficerDashboard: React.FC = () => {
                                 <div className="text-[10px] text-slate-500 truncate max-w-[140px]">{ord.outlet_address || ord.sub_route}</div>
                               </td>
                               <td className="px-2.5 py-2.5">
-                                <div className="font-semibold text-slate-800 truncate max-w-[110px]" title={ord.product_name}>{ord.product_name}</div>
-                                <div className="text-[10px] text-slate-400 font-mono">{ord.sku || ord.urgency}</div>
+                                {ord.batch_items && ord.batch_items.length > 1 ? (
+                                  <div className="space-y-0.5 max-w-[220px]">
+                                    {ord.batch_items.map((it: any) => (
+                                      <div key={it.id} className="text-[10px] font-semibold text-slate-800 flex items-center justify-between gap-2">
+                                        <span className="truncate">{it.product_name}</span>
+                                        <span className="font-mono text-indigo-700 shrink-0">{it.quantity} cs</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <>
+                                    <div className="font-semibold text-slate-800 truncate max-w-[110px]" title={ord.product_name}>{ord.product_name}</div>
+                                    <div className="text-[10px] text-slate-400 font-mono">{ord.sku || ord.urgency}</div>
+                                  </>
+                                )}
                               </td>
                               <td className="px-2.5 py-2.5 text-right font-black font-mono text-slate-900 whitespace-nowrap">
                                 {ord.quantity} cs
@@ -1984,7 +2022,7 @@ export const SalesOfficerDashboard: React.FC = () => {
               <div className="p-4 rounded-3xl bg-white border border-slate-200/90 shadow-2xs">
                 <p className="text-[10px] uppercase font-bold tracking-wider text-slate-400">Total Field Orders</p>
                 <div className="flex items-baseline gap-2 mt-1">
-                  <span className="text-2xl font-black text-slate-900 font-mono">{psrOrders.length}</span>
+                  <span className="text-2xl font-black text-slate-900 font-mono">{groupedPsrOrders.length}</span>
                   <span className="text-xs text-slate-500 font-medium">orders</span>
                 </div>
                 <p className="text-[10px] text-slate-400 mt-0.5">Across assigned sub-routes</p>
@@ -1994,7 +2032,7 @@ export const SalesOfficerDashboard: React.FC = () => {
                 <p className="text-[10px] uppercase font-bold tracking-wider text-orange-600">Awaiting SO Approval</p>
                 <div className="flex items-baseline gap-2 mt-1">
                   <span className="text-2xl font-black text-orange-600 font-mono">
-                    {psrOrders.filter((o) => o.status === 'SUBMITTED_TO_SO' || o.status === 'PENDING').length}
+                    {groupedPsrOrders.filter((o) => o.status === 'SUBMITTED_TO_SO' || o.status === 'PENDING').length}
                   </span>
                   <span className="text-xs text-orange-500 font-medium">pending</span>
                 </div>
@@ -2005,7 +2043,7 @@ export const SalesOfficerDashboard: React.FC = () => {
                 <p className="text-[10px] uppercase font-bold tracking-wider text-amber-600">Sent to Supplier</p>
                 <div className="flex items-baseline gap-2 mt-1">
                   <span className="text-2xl font-black text-amber-600 font-mono">
-                    {psrOrders.filter((o) => o.status === 'REQUESTED_FROM_SUPPLIER' || o.status === 'APPROVED_BY_SO').length}
+                    {groupedPsrOrders.filter((o) => o.status === 'REQUESTED_FROM_SUPPLIER' || o.status === 'APPROVED_BY_SO').length}
                   </span>
                   <span className="text-xs text-amber-500 font-medium">in queue</span>
                 </div>
@@ -2016,7 +2054,7 @@ export const SalesOfficerDashboard: React.FC = () => {
                 <p className="text-[10px] uppercase font-bold tracking-wider text-emerald-600">Dispatched & Delivered</p>
                 <div className="flex items-baseline gap-2 mt-1">
                   <span className="text-2xl font-black text-emerald-600 font-mono">
-                    {psrOrders.filter((o) => o.status === 'DISPATCHED' || o.status === 'DELIVERED').length}
+                    {groupedPsrOrders.filter((o) => o.status === 'DISPATCHED' || o.status === 'DELIVERED').length}
                   </span>
                   <span className="text-xs text-emerald-500 font-medium">fulfilled</span>
                 </div>
@@ -2166,6 +2204,11 @@ export const SalesOfficerDashboard: React.FC = () => {
                           <span className="font-mono text-xs font-black text-indigo-700 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200">
                             {ord.order_code}
                           </span>
+                          {ord.batch_items && ord.batch_items.length > 1 && (
+                            <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 border border-indigo-200">
+                              Bulk ({ord.batch_items.length} products)
+                            </span>
+                          )}
                           <span className="text-[11px] text-slate-400 font-mono">
                             {ord.created_at ? new Date(ord.created_at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : 'Recent'}
                           </span>
@@ -2240,7 +2283,20 @@ export const SalesOfficerDashboard: React.FC = () => {
                               <Package className="w-3.5 h-3.5 text-indigo-600" />
                               Beverage Order Details
                             </span>
-                            <h5 className="font-bold text-slate-900 text-sm mt-0.5">{ord.product_name}</h5>
+                            {ord.batch_items && ord.batch_items.length > 1 ? (
+                              <div className="mt-1 space-y-1 max-h-28 overflow-y-auto pr-1">
+                                {ord.batch_items.map((it: any) => (
+                                  <div key={it.id} className="flex items-center justify-between text-[11px] bg-white/80 px-2 py-1 rounded border border-indigo-100">
+                                    <span className="font-bold text-slate-800 truncate">{it.product_name}</span>
+                                    <span className="font-mono font-bold text-indigo-700 shrink-0 ml-2">
+                                      {it.quantity} cs · ৳{Number(it.total_amount ?? Number(it.unit_price || 0) * Number(it.quantity || 0)).toLocaleString()}
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            ) : (
+                              <h5 className="font-bold text-slate-900 text-sm mt-0.5">{ord.product_name}</h5>
+                            )}
                             <div className="flex items-center justify-between text-xs mt-1">
                               <span className="text-slate-600 font-medium">Quantity:</span>
                               <span className="font-mono font-black text-indigo-700 text-base">{ord.quantity} Cases</span>
@@ -2483,10 +2539,10 @@ export const SalesOfficerDashboard: React.FC = () => {
                   </span>
                   <div className="flex items-baseline gap-1.5">
                     <span className="text-2xl font-black font-mono text-slate-900">
-                      {(psrOrders.length > 0 ? psrOrders : requisitions).length}
+                      {(groupedPsrOrders.length > 0 ? groupedPsrOrders : requisitions).length}
                     </span>
                     <span className="text-xs text-emerald-700 font-bold font-mono">
-                      ৳{(psrOrders.length > 0 ? psrOrders : requisitions).reduce((sum, d) => sum + (Number(d.total_amount || d.total_price) || 0), 0).toLocaleString()}
+                      ৳{(groupedPsrOrders.length > 0 ? groupedPsrOrders : requisitions).reduce((sum, d) => sum + (Number(d.total_amount || d.total_price) || 0), 0).toLocaleString()}
                     </span>
                   </div>
                 </div>
@@ -2611,7 +2667,7 @@ export const SalesOfficerDashboard: React.FC = () => {
                 });
 
                 // Field demand orders for this supplier's PSRs
-                const activeOrdersList = psrOrders.length > 0 ? psrOrders : requisitions;
+                const activeOrdersList = groupedPsrOrders.length > 0 ? groupedPsrOrders : requisitions;
                 const supplierOrders = activeOrdersList.filter((d) => {
                   const p = psrs.find((psr) => psr.id === d.psr_id || psr.name === d.psr_name || psr.psr_code === d.psr_code);
                   if (p && p.supplier_id) {
@@ -2917,8 +2973,21 @@ export const SalesOfficerDashboard: React.FC = () => {
                                         <div className="text-[10px] text-slate-500 truncate max-w-[140px]">{ord.outlet_address || ord.sub_route}</div>
                                       </td>
                                       <td className="p-3">
-                                        <div className="font-semibold text-slate-800">{ord.product_name}</div>
-                                        <div className="text-[10px] text-slate-400 font-mono">{ord.sku || ord.urgency}</div>
+                                        {ord.batch_items && ord.batch_items.length > 1 ? (
+                                          <div className="space-y-0.5 max-w-[220px]">
+                                            {ord.batch_items.map((it: any) => (
+                                              <div key={it.id} className="text-[11px] font-semibold text-slate-800 flex items-center justify-between gap-2">
+                                                <span className="truncate">{it.product_name}</span>
+                                                <span className="font-mono text-indigo-700 shrink-0">{it.quantity} cs</span>
+                                              </div>
+                                            ))}
+                                          </div>
+                                        ) : (
+                                          <>
+                                            <div className="font-semibold text-slate-800">{ord.product_name}</div>
+                                            <div className="text-[10px] text-slate-400 font-mono">{ord.sku || ord.urgency}</div>
+                                          </>
+                                        )}
                                       </td>
                                       <td className="p-3 text-right font-black font-mono text-slate-900">
                                         {ord.quantity} cs
@@ -3922,6 +3991,7 @@ export const SalesOfficerDashboard: React.FC = () => {
                       onClick={() => {
                         const targetList = subRouteShops.length > 0 ? subRouteShops : allAreaShops;
                         const ids = targetList
+                          .filter((s: any) => !isShopLockedToOtherPsr(s))
                           .map((s: any) => s.outlet_id ?? s.OUTLET_ID)
                           .filter((id: any) => typeof id === 'number' && id > 0);
                         setAllotSelectedOutletIds(ids);
@@ -3956,11 +4026,14 @@ export const SalesOfficerDashboard: React.FC = () => {
                       {subRouteShops.map((shop) => {
                         const sId = shop.outlet_id ?? shop.OUTLET_ID;
                         const isSelected = allotSelectedOutletIds.includes(sId);
+                        const locked = isShopLockedToOtherPsr(shop);
+                        const ownerName = shop.assigned_psr_name || `PSR #${shop.assigned_psr_id}`;
                         const displayName = getShopDisplayName(shop);
                         const addressText = shop.address || shop.ADDRESS || 'Address on file';
                         return (
-                          <option key={`sub-${sId}`} value={sId}>
-                            {isSelected ? '✓ ' : '+ '} {displayName} — {addressText}
+                          <option key={`sub-${sId}`} value={sId} disabled={locked}>
+                            {locked ? `🔒 [Fixed to ${ownerName}] ` : isSelected ? '✓ ' : '+ '}
+                            {displayName} — {addressText}
                           </option>
                         );
                       })}
@@ -3977,11 +4050,14 @@ export const SalesOfficerDashboard: React.FC = () => {
                         {otherShops.map((shop) => {
                           const sId = shop.outlet_id ?? shop.OUTLET_ID;
                           const isSelected = allotSelectedOutletIds.includes(sId);
+                          const locked = isShopLockedToOtherPsr(shop);
+                          const ownerName = shop.assigned_psr_name || `PSR #${shop.assigned_psr_id}`;
                           const displayName = getShopDisplayName(shop);
                           const addressText = shop.address || shop.ADDRESS || 'Address on file';
                           return (
-                            <option key={`area-${sId}`} value={sId}>
-                              {isSelected ? '✓ ' : '+ '} {displayName} — {addressText}
+                            <option key={`area-${sId}`} value={sId} disabled={locked}>
+                              {locked ? `🔒 [Fixed to ${ownerName}] ` : isSelected ? '✓ ' : '+ '}
+                              {displayName} — {addressText}
                             </option>
                           );
                         })}
@@ -4002,29 +4078,42 @@ export const SalesOfficerDashboard: React.FC = () => {
                       {subRouteShops.map((shop) => {
                         const sId = shop.outlet_id ?? shop.OUTLET_ID;
                         const isSelected = allotSelectedOutletIds.includes(sId);
+                        const locked = isShopLockedToOtherPsr(shop);
+                        const ownerName = shop.assigned_psr_name || `PSR #${shop.assigned_psr_id}`;
                         const displayName = getShopDisplayName(shop);
                         const addressText = shop.address || shop.ADDRESS || 'Address on file';
                         return (
                           <label
                             key={`sub-chk-${sId}`}
-                            className={`pt-1.5 first:pt-0 flex items-start gap-2.5 p-2 rounded-lg cursor-pointer transition ${
-                              isSelected ? 'bg-orange-50/90 border border-orange-200' : 'hover:bg-white'
+                            className={`pt-1.5 first:pt-0 flex items-start gap-2.5 p-2 rounded-lg transition ${
+                              locked
+                                ? 'bg-slate-100/80 opacity-65 cursor-not-allowed'
+                                : isSelected
+                                ? 'bg-orange-50/90 border border-orange-200 cursor-pointer'
+                                : 'hover:bg-white cursor-pointer'
                             }`}
                           >
                             <input
                               type="checkbox"
                               checked={isSelected}
+                              disabled={locked}
                               onChange={() => toggleOutletAllotment(sId)}
-                              className="mt-0.5 rounded text-orange-600 focus:ring-orange-500 cursor-pointer"
+                              className="mt-0.5 rounded text-orange-600 focus:ring-orange-500 cursor-pointer disabled:cursor-not-allowed"
                             />
                             <div className="flex-1 min-w-0 text-xs">
                               <div className="flex items-center justify-between gap-1">
                                 <span className="font-bold text-slate-900 truncate">
                                   {displayName}
                                 </span>
-                                <span className="text-[10px] px-1.5 py-0.5 rounded font-mono font-bold bg-orange-100 text-orange-800 shrink-0">
-                                  Sub-Route Shop
-                                </span>
+                                {locked ? (
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded font-mono font-bold bg-slate-200 text-slate-700 shrink-0">
+                                    🔒 Fixed to {ownerName}
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded font-mono font-bold bg-orange-100 text-orange-800 shrink-0">
+                                    Sub-Route Shop
+                                  </span>
+                                )}
                               </div>
                               <p className="text-[11px] text-slate-500 truncate mt-0.5">{addressText}</p>
                             </div>
@@ -4041,29 +4130,42 @@ export const SalesOfficerDashboard: React.FC = () => {
                         .map((shop) => {
                           const sId = shop.outlet_id ?? shop.OUTLET_ID;
                           const isSelected = allotSelectedOutletIds.includes(sId);
+                          const locked = isShopLockedToOtherPsr(shop);
+                          const ownerName = shop.assigned_psr_name || `PSR #${shop.assigned_psr_id}`;
                           const displayName = getShopDisplayName(shop);
                           const addressText = shop.address || shop.ADDRESS || 'Address on file';
                           return (
                             <label
                               key={`area-chk-${sId}`}
-                              className={`pt-1.5 flex items-start gap-2.5 p-2 rounded-lg cursor-pointer transition ${
-                                isSelected ? 'bg-orange-50/90 border border-orange-200' : 'hover:bg-white'
+                              className={`pt-1.5 flex items-start gap-2.5 p-2 rounded-lg transition ${
+                                locked
+                                  ? 'bg-slate-100/80 opacity-65 cursor-not-allowed'
+                                  : isSelected
+                                  ? 'bg-orange-50/90 border border-orange-200 cursor-pointer'
+                                  : 'hover:bg-white cursor-pointer'
                               }`}
                             >
                               <input
                                 type="checkbox"
                                 checked={isSelected}
+                                disabled={locked}
                                 onChange={() => toggleOutletAllotment(sId)}
-                                className="mt-0.5 rounded text-orange-600 focus:ring-orange-500 cursor-pointer"
+                                className="mt-0.5 rounded text-orange-600 focus:ring-orange-500 cursor-pointer disabled:cursor-not-allowed"
                               />
                               <div className="flex-1 min-w-0 text-xs">
                                 <div className="flex items-center justify-between gap-1">
                                   <span className="font-bold text-slate-900 truncate">
                                     {displayName}
                                   </span>
-                                  <span className="text-[10px] px-1.5 py-0.5 rounded font-mono font-semibold bg-slate-100 text-slate-600 shrink-0">
-                                    Area Shop
-                                  </span>
+                                  {locked ? (
+                                    <span className="text-[10px] px-1.5 py-0.5 rounded font-mono font-bold bg-slate-200 text-slate-700 shrink-0">
+                                      🔒 Fixed to {ownerName}
+                                    </span>
+                                  ) : (
+                                    <span className="text-[10px] px-1.5 py-0.5 rounded font-mono font-semibold bg-slate-100 text-slate-600 shrink-0">
+                                      Area Shop
+                                    </span>
+                                  )}
                                 </div>
                                 <p className="text-[11px] text-slate-500 truncate mt-0.5">{addressText}</p>
                               </div>

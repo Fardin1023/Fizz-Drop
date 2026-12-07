@@ -12,6 +12,7 @@ import { SupplierDeliveryManagement } from './SupplierDeliveryManagement';
 import { SupplierWalletModal } from './SupplierWalletModal';
 import { SupplierPriceBoard } from './SupplierPriceBoard';
 import { SupplierOffersView } from './SupplierOffersView';
+import { SupplierMerchandiseView } from './SupplierMerchandiseView';
 import { SupplierSidebarNav, type SupplierTab } from './SupplierSidebarNav';
 import {
   Package,
@@ -464,6 +465,7 @@ export const AdminDashboard: React.FC = () => {
             />
 
           )}
+          {activeTab === 'merchandise' && <SupplierMerchandiseView />}
           {activeTab === 'profile' && (
             <SupplierProfileView
               onViewAllocatedOutlets={() => setActiveTab('outlets')}

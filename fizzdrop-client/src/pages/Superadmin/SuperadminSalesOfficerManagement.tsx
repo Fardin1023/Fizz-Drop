@@ -85,17 +85,33 @@ export const SuperadminSalesOfficerManagement: React.FC = () => {
   const [formStatus, setFormStatus] = useState('ACTIVE');
   const [formNotes, setFormNotes] = useState('');
 
+  const [psrCountBySo, setPsrCountBySo] = useState<Record<number, number>>({});
+
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [officersRes, suppliersRes] = await Promise.all([
+      const [officersRes, suppliersRes, psrRes] = await Promise.all([
         fetch('http://localhost:8080/api/v1/sales-officers'),
         fetch('http://localhost:8080/api/v1/suppliers'),
+        fetch('http://localhost:8080/api/v1/psr/all'),
       ]);
 
       if (officersRes.ok) {
         const data = await officersRes.json();
         setOfficers(Array.isArray(data) ? data : []);
+      }
+      if (psrRes.ok) {
+        const pData = await psrRes.json();
+        const counts: Record<number, number> = {};
+        if (Array.isArray(pData)) {
+          for (const p of pData) {
+            const soId = Number(p.sales_officer_id ?? p.salesOfficerId);
+            if (!Number.isNaN(soId) && soId > 0) {
+              counts[soId] = (counts[soId] || 0) + 1;
+            }
+          }
+        }
+        setPsrCountBySo(counts);
       }
       if (suppliersRes.ok) {
         const data = await suppliersRes.json();
@@ -591,7 +607,7 @@ export const SuperadminSalesOfficerManagement: React.FC = () => {
                   <th className="px-4 py-3.5">Login Credentials</th>
                   <th className="px-4 py-3.5">Linked Supplier</th>
                   <th className="px-4 py-3.5">Assigned Territory</th>
-                  <th className="px-4 py-3.5 text-center">Retail Outlets</th>
+                  <th className="px-4 py-3.5 text-center">Assigned PSRs</th>
                   <th className="px-4 py-3.5 text-center">Monthly Target</th>
                   <th className="px-4 py-3.5">Status</th>
                   <th className="px-5 py-3.5 text-right">Actions</th>
@@ -674,11 +690,11 @@ export const SuperadminSalesOfficerManagement: React.FC = () => {
                       </div>
                     </td>
 
-                    {/* Outlets in Jurisdiction */}
+                    {/* PSRs Assigned to SO */}
                     <td className="px-4 py-4 text-center">
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 font-mono">
-                        <Store className="w-3 h-3 text-emerald-600" />
-                        {so.outlet_count || 0} Stores
+                      <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-xl bg-blue-50 text-blue-800 border border-blue-200 font-mono">
+                        <UserCheck className="w-3 h-3 text-blue-600" />
+                        {psrCountBySo[so.id] || 0} {(psrCountBySo[so.id] || 0) === 1 ? 'PSR' : 'PSRs'}
                       </span>
                     </td>
 

@@ -11,6 +11,9 @@ import {
   TrendingUp,
   Package,
   Calendar,
+  ChevronDown,
+  ChevronUp,
+  ArrowRight,
 } from 'lucide-react';
 import { SupplyStockModal, type ProductOption, type OutletOption } from './SupplyStockModal';
 import pepsiImg from '../../assets/img/pepsi.PNG';
@@ -59,13 +62,20 @@ export const StockDistributionView: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(true);
   const [search, setSearch] = useState<string>('');
   const [selectedOutletFilter, setSelectedOutletFilter] = useState<string>('ALL');
-  const [trackingTab, setTrackingTab] = useState<'matrix' | 'suppliers' | 'so' | 'psr' | 'outlets'>('matrix');
+  const [trackingTab, setTrackingTab] = useState<'flow' | 'matrix'>('flow');
+  const [expandedKeys, setExpandedKeys] = useState<Record<string, boolean>>({});
   const [stockTracking, setStockTracking] = useState<{
     suppliers: any[];
     sales_officers: any[];
     psrs: any[];
     outlets: any[];
-  }>({ suppliers: [], sales_officers: [], psrs: [], outlets: [] });
+    supplier_to_so: any[];
+    so_to_outlet: any[];
+  }>({ suppliers: [], sales_officers: [], psrs: [], outlets: [], supplier_to_so: [], so_to_outlet: [] });
+
+  const toggleExpand = (key: string) => {
+    setExpandedKeys((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
   
   // Supply Stock Modal state
   const [isSupplyModalOpen, setIsSupplyModalOpen] = useState<boolean>(false);
@@ -93,6 +103,8 @@ export const StockDistributionView: React.FC = () => {
           sales_officers: Array.isArray(trackData?.sales_officers) ? trackData.sales_officers : [],
           psrs: Array.isArray(trackData?.psrs) ? trackData.psrs : [],
           outlets: Array.isArray(trackData?.outlets) ? trackData.outlets : [],
+          supplier_to_so: Array.isArray(trackData?.supplier_to_so) ? trackData.supplier_to_so : [],
+          so_to_outlet: Array.isArray(trackData?.so_to_outlet) ? trackData.so_to_outlet : [],
         });
       }
       if (outRes.ok) {
@@ -282,314 +294,261 @@ export const StockDistributionView: React.FC = () => {
         </div>
       </div>
 
-      {/* 4-Tier Stock Tracking Switcher: Product Matrix | Suppliers | SO | PSR | Outlets */}
-      <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-white border border-slate-200 shadow-2xs">
-        {[
-          { id: 'matrix', label: `Product-Outlet Matrix (${distribution.length})` },
-          { id: 'suppliers', label: `By Supplier (${stockTracking.suppliers.length})` },
-          { id: 'so', label: `By Sales Officer / SO (${stockTracking.sales_officers.length})` },
-          { id: 'psr', label: `By PSR (${stockTracking.psrs.length})` },
-          { id: 'outlets', label: `By Outlet (${stockTracking.outlets.length})` },
-        ].map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => setTrackingTab(tab.id as any)}
-            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-              trackingTab === tab.id
-                ? 'bg-slate-900 text-white shadow-xs'
-                : 'text-slate-600 hover:bg-slate-100'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+        <div className="space-y-5">
+          {/* 1. Superadmin -> Supplier (with SKU dropdown under total amount) */}
+          <div className="rounded-2xl bg-white border border-slate-200 shadow-2xs overflow-hidden">
+            <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">1. Stocks Supplied to Suppliers</h3>
+                <p className="text-[11px] text-slate-500">Click the SKU dropdown under each supplier&apos;s total amount to view SKU-wise quantities.</p>
+              </div>
+              <span className="text-xs font-mono font-bold text-slate-600">{stockTracking.suppliers.length} Suppliers</span>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {stockTracking.suppliers
+                .filter((s: any) => {
+                  const q = search.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    (s.name || '').toLowerCase().includes(q) ||
+                    (s.code || '').toLowerCase().includes(q) ||
+                    (s.division || '').toLowerCase().includes(q) ||
+                    (s.products || []).some((p: any) => (p.product_name || '').toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q))
+                  );
+                })
+                .map((sup: any) => {
+                  const key = `sup_${sup.id}`;
+                  const isOpen = Boolean(expandedKeys[key]);
+                  const skus = sup.products || [];
+                  return (
+                    <div key={sup.id} className="p-4">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                          <div className="font-bold text-sm text-slate-900">{sup.name}</div>
+                          <div className="text-[11px] font-mono text-slate-500">
+                            {sup.code} • {sup.division || 'Division'}
+                          </div>
+                        </div>
+                        <div className="sm:text-right">
+                          <div className="font-mono font-black text-base text-emerald-700">
+                            {sup.total_cases_given ?? 0} Cases Supplied
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => toggleExpand(key)}
+                            className="mt-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold cursor-pointer transition-colors"
+                          >
+                            <span>SKU Details ({skus.length})</span>
+                            {isOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                          </button>
+                        </div>
+                      </div>
 
-      {trackingTab !== 'matrix' && (
-        <div className="rounded-3xl bg-white border border-slate-200 shadow-2xs overflow-x-auto">
-          <table className="w-full text-left text-xs min-w-[640px]">
-            <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 uppercase text-[10px] font-mono">
-              <tr>
-                <th className="py-3 px-4">
-                  {trackingTab === 'suppliers'
-                    ? 'Supplier'
-                    : trackingTab === 'so'
-                    ? 'Sales Officer (SO)'
-                    : trackingTab === 'psr'
-                    ? 'Pre-Sales Rep (PSR)'
-                    : 'Retail Outlet'}
-                </th>
-                <th className="py-3 px-4">Territory / Zone</th>
-                <th className="py-3 px-4 text-center">Total Stock Given</th>
-                <th className="py-3 px-4">Product-wise Breakdown</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {(trackingTab === 'suppliers'
-                ? stockTracking.suppliers
-                : trackingTab === 'so'
-                ? stockTracking.sales_officers
-                : trackingTab === 'psr'
-                ? stockTracking.psrs
-                : stockTracking.outlets
-              )
+                      {isOpen && (
+                        <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50/70 overflow-x-auto">
+                          {skus.length === 0 ? (
+                            <p className="p-3 text-xs text-slate-500">No SKUs supplied to this supplier yet.</p>
+                          ) : (
+                            <table className="w-full text-left text-xs">
+                              <thead className="bg-slate-100 text-[10px] font-mono uppercase text-slate-500 border-b border-slate-200">
+                                <tr>
+                                  <th className="py-2 px-3">SKU</th>
+                                  <th className="py-2 px-3">Product Name</th>
+                                  <th className="py-2 px-3 text-right">Quantity Supplied</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-200/70 bg-white">
+                                {skus.map((p: any, idx: number) => (
+                                  <tr key={idx}>
+                                    <td className="py-2 px-3 font-mono font-bold text-slate-700">{p.sku || `#${p.product_id}`}</td>
+                                    <td className="py-2 px-3 font-medium text-slate-900">{p.product_name || 'Product'}</td>
+                                    <td className="py-2 px-3 text-right font-mono font-bold text-emerald-700">{p.cases_given ?? 0} cases</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              {stockTracking.suppliers.length === 0 && (
+                <div className="p-6 text-center text-xs text-slate-500">No suppliers found.</div>
+              )}
+            </div>
+          </div>
+
+          {/* 2. Supplier -> Sales Officer (SO) Sales */}
+          <div className="rounded-2xl bg-white border border-slate-200 shadow-2xs overflow-hidden">
+            <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">2. Stocks Sold by Supplier to Sales Officer (SO)</h3>
+                <p className="text-[11px] text-slate-500">Shows which supplier sold stock to which SO, with SKU quantity details.</p>
+              </div>
+              <span className="text-xs font-mono font-bold text-slate-600">{stockTracking.supplier_to_so.length} Records</span>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {stockTracking.supplier_to_so
                 .filter((row: any) => {
                   const q = search.trim().toLowerCase();
                   if (!q) return true;
                   return (
-                    (row.name || '').toLowerCase().includes(q) ||
-                    (row.code || '').toLowerCase().includes(q) ||
-                    (row.area || row.division || '').toLowerCase().includes(q) ||
-                    (row.products || []).some((p: any) => (p.product_name || '').toLowerCase().includes(q))
+                    (row.supplier_name || '').toLowerCase().includes(q) ||
+                    (row.so_name || '').toLowerCase().includes(q) ||
+                    (row.so_code || '').toLowerCase().includes(q) ||
+                    (row.products || []).some((p: any) => (p.product_name || '').toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q))
                   );
                 })
-                .map((row: any) => (
-                  <tr key={row.id} className="hover:bg-slate-50/70 transition-colors align-top">
-                    <td className="py-3 px-4">
-                      <span className="font-bold text-slate-900 block">{row.name}</span>
-                      {row.code && (
-                        <span className="text-[10px] font-mono text-slate-400">{row.code}</span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-slate-600 text-[11px]">
-                      {row.division || [row.area, row.city].filter(Boolean).join(' • ') || row.sub_route || '—'}
-                    </td>
-                    <td className="py-3 px-4 text-center font-mono">
-                      {trackingTab === 'suppliers' && (
-                        <div>
-                          <span className="font-black text-emerald-700 text-sm">{row.total_cases_given ?? 0} cases</span>
-                          <span className="block text-[10px] text-slate-400">Depot: {row.current_depot_cases ?? 0}</span>
-                        </div>
-                      )}
-                      {trackingTab === 'so' && (
-                        <div>
-                          <span className="font-black text-blue-700 text-sm">{row.total_purchased ?? 0} cases</span>
-                          <span className="block text-[10px] text-slate-400">
-                            Curr: {row.current_stock ?? 0} • Dist: {row.total_distributed ?? 0}
-                          </span>
-                        </div>
-                      )}
-                      {trackingTab === 'psr' && (
-                        <div>
-                          <span className="font-black text-amber-700 text-sm">{row.total_cases ?? 0} cases</span>
-                          <span className="block text-[10px] text-slate-400">{row.orders_count ?? 0} orders</span>
-                        </div>
-                      )}
-                      {trackingTab === 'outlets' && (
-                        <span className="font-black text-indigo-700 text-sm">{row.total_stock ?? 0} units</span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4">
-                      {(row.products || []).length === 0 ? (
-                        <span className="text-[11px] text-slate-400 italic">No stock recorded yet</span>
-                      ) : (
-                        <div className="flex flex-wrap gap-1.5">
-                          {(row.products || []).map((p: any, idx: number) => (
-                            <span
-                              key={idx}
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-slate-100 border border-slate-200 text-[11px] font-medium text-slate-800"
-                            >
-                              <span>{p.product_name || p.sku || `Product #${p.product_id}`}</span>
-                              <strong className="font-mono text-slate-900">
-                                :{' '}
-                                {trackingTab === 'suppliers'
-                                  ? `${p.cases_given ?? 0}c`
-                                  : trackingTab === 'so'
-                                  ? `${p.total_purchased ?? 0}c (curr ${p.current_stock ?? 0})`
-                                  : trackingTab === 'psr'
-                                  ? `${p.cases ?? 0}c`
-                                  : `${p.stock_quantity ?? 0}u`}
-                              </strong>
-                            </span>
-                          ))}
-                        </div>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      {/* Active Branch Filter Banner */}
-      {selectedOutletFilter !== 'ALL' && (
-        <div className="flex items-center justify-between px-4 py-2.5 rounded-2xl bg-blue-50 border border-blue-200 text-xs text-blue-900 shadow-2xs">
-          <div className="flex items-center gap-2">
-            <Store className="w-4 h-4 text-blue-600" />
-            <span>
-              Showing Stock for Branch:{' '}
-              <strong className="text-blue-950 font-bold">
-                {outlets.find((o) => String(o.outlet_id) === String(selectedOutletFilter))?.outlet_name ||
-                  `Branch #${selectedOutletFilter}`}
-              </strong>
-            </span>
-            <span className="text-[11px] text-blue-600 font-mono">
-              ({filtered.length} products currently allocated)
-            </span>
-          </div>
-          <button
-            onClick={() => setSelectedOutletFilter('ALL')}
-            className="text-xs font-semibold text-blue-600 hover:text-blue-800 flex items-center gap-1 cursor-pointer"
-          >
-            <span>Show All Branches</span>
-            <span>✕</span>
-          </button>
-        </div>
-      )}
-
-      {/* Main Stock Allocation Table */}
-      <div className="rounded-2xl bg-white border border-slate-200/90 shadow-2xs overflow-hidden">
-        <div className="p-4 border-b border-slate-100 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <Boxes className="w-4 h-4 text-blue-600" />
-            <h3 className="font-bold text-xs text-zinc-900 uppercase tracking-wider font-mono">
-              Franchise Stock & Supplier Allocation Matrix
-            </h3>
-          </div>
-          <span className="text-[10px] font-mono text-slate-400 font-semibold">
-            Showing {filtered.length} of {distribution.length} Products
-          </span>
-        </div>
-
-        {loading && distribution.length === 0 ? (
-          <div className="py-20 text-center text-xs text-slate-500 space-y-2">
-            <div className="w-6 h-6 border-2 border-blue-600/30 border-t-blue-600 rounded-full animate-spin mx-auto" />
-            <span className="font-mono">Loading inventory distribution across outlets...</span>
-          </div>
-        ) : filtered.length === 0 ? (
-          <div className="py-16 text-center text-xs text-slate-500 space-y-2">
-            <Package className="w-8 h-8 text-slate-300 mx-auto" />
-            <p className="font-bold text-zinc-700">No stock allocations found.</p>
-            <p className="text-[11px] text-slate-400">
-              Click "Supply Stock to Outlet" to dispatch product units to franchise stores.
-            </p>
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-[10px] font-bold font-mono text-slate-500 uppercase tracking-wider border-b border-slate-200">
-                <tr>
-                  <th className="py-3 px-4">Product / SKU</th>
-                  <th className="py-3 px-4">Price</th>
-                  <th className="py-3 px-4 text-center">Total Dispatched</th>
-                  <th className="py-3 px-4">Stock Breakdown by Outlet (From Database)</th>
-                  <th className="py-3 px-4 text-right">Quick Supply</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filtered.map((prod) => {
-                  const displayImg = prod.image_url || getBrandImage(prod.brand);
-
+                .map((row: any) => {
+                  const key = `sup_so_${row.key}`;
+                  const isOpen = Boolean(expandedKeys[key]);
+                  const skus = row.products || [];
                   return (
-                    <tr key={prod.product_id} className="hover:bg-slate-50/70 transition-colors">
-                      {/* Product & SKU */}
-                      <td className="py-3 px-4">
-                        <div className="flex items-center gap-3">
-                          <div className="w-10 h-10 rounded-xl bg-slate-100 border border-slate-200 p-1 flex items-center justify-center shrink-0">
-                            <img
-                              src={displayImg}
-                              alt={prod.brand}
-                              className="max-h-full max-w-full object-contain"
-                              onError={(e) => {
-                                (e.target as HTMLImageElement).src = getBrandImage(prod.brand);
-                              }}
-                            />
-                          </div>
+                    <div key={row.key} className="p-4">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
                           <div>
-                            <span className="font-bold text-zinc-900 block font-oswald text-sm">
-                              {prod.brand} {prod.flavor_variant}
-                            </span>
-                            <span className="text-[10px] font-mono font-semibold text-slate-400 block">
-                              SKU: {prod.sku || `FD-${prod.product_id}`}
-                            </span>
-                            <span className="flex items-center gap-1 text-[10px] font-mono text-slate-500 mt-0.5">
-                              <Calendar className="w-2.5 h-2.5 text-cyan-600" />
-                              <span>Exp: <strong className="text-zinc-700">{prod.expiry_date || '2027-04-15'}</strong></span>
-                            </span>
+                            <span className="font-bold text-slate-900 block">{row.supplier_name}</span>
+                            <span className="text-[10px] font-mono text-slate-400">{row.supplier_code}</span>
+                          </div>
+                          <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
+                          <div>
+                            <span className="font-bold text-blue-700 block">{row.so_name}</span>
+                            <span className="text-[10px] font-mono text-slate-500">{row.so_code} • {row.so_area}</span>
                           </div>
                         </div>
-                      </td>
-
-                      {/* Price */}
-                      <td className="py-3 px-4">
-                        <span className="font-oswald text-sm font-bold text-blue-600">
-                          ৳{Number(prod.base_price || 0).toFixed(2)}
-                        </span>
-                      </td>
-
-                      {/* Total Dispatched */}
-                      <td className="py-3 px-4 text-center">
-                        <span className="px-2.5 py-1 rounded-full text-xs font-mono font-black bg-blue-50 text-blue-700 border border-blue-200">
-                          {prod.total_stock} units
-                        </span>
-                      </td>
-
-                      {/* Outlet Allocations */}
-                      <td className="py-3 px-4">
-                        <div className="flex flex-wrap items-center gap-2">
-                          {prod.outlet_allocations.length === 0 ? (
-                            <span className="text-[11px] text-slate-400 italic">No outlets assigned</span>
-                          ) : (
-                            prod.outlet_allocations.map((alloc) => {
-                              const isSelectedBranch =
-                                selectedOutletFilter !== 'ALL' &&
-                                String(alloc.outlet_id) === String(selectedOutletFilter);
-
-                              return (
-                                <div
-                                  key={alloc.outlet_id}
-                                  className={`px-2.5 py-1.5 rounded-xl border shadow-2xs flex items-center gap-2 transition-all ${
-                                    isSelectedBranch
-                                      ? 'bg-blue-50 border-blue-400 ring-2 ring-blue-500/30'
-                                      : 'bg-slate-50 border-slate-200'
-                                  }`}
-                                >
-                                  <div className="flex items-center gap-1 text-[11px] text-zinc-800 font-semibold">
-                                    <MapPin className={`w-3 h-3 shrink-0 ${isSelectedBranch ? 'text-blue-700 font-bold' : 'text-blue-600'}`} />
-                                    <span className={isSelectedBranch ? 'font-bold text-blue-950' : ''}>{alloc.outlet_name}:</span>
-                                  </div>
-                                  <span
-                                    className={`font-mono font-bold text-xs px-1.5 py-0.5 rounded border ${
-                                      isSelectedBranch
-                                        ? 'bg-blue-600 text-white border-blue-700 shadow-2xs'
-                                        : 'text-emerald-700 bg-emerald-50 border-emerald-200'
-                                    }`}
-                                  >
-                                    {alloc.stock_quantity} units
-                                  </span>
-                                </div>
-                              );
-                            })
-                          )}
+                        <div className="sm:text-right">
+                          <div className="font-mono font-black text-base text-blue-700">
+                            {row.total_cases_sold ?? 0} Cases Sold
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => toggleExpand(key)}
+                            className="mt-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold cursor-pointer transition-colors"
+                          >
+                            <span>SKU Details ({skus.length})</span>
+                            {isOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                          </button>
                         </div>
-                      </td>
+                      </div>
 
-                      {/* Quick Supply Action */}
-                      <td className="py-3 px-4 text-right">
-                        <button
-                          onClick={() =>
-                            handleOpenSupply(
-                              prod.product_id,
-                              selectedOutletFilter !== 'ALL' ? Number(selectedOutletFilter) : undefined
-                            )
-                          }
-                          className="px-3 py-1.5 rounded-xl bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-bold text-xs flex items-center gap-1.5 ml-auto transition-all cursor-pointer active:scale-95"
-                          title="Supply stock to a franchise outlet"
-                        >
-                          <Truck className="w-3.5 h-3.5 text-blue-600" />
-                          <span>Supply</span>
-                        </button>
-                      </td>
-                    </tr>
+                      {isOpen && (
+                        <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50/70 overflow-x-auto">
+                          <table className="w-full text-left text-xs">
+                            <thead className="bg-slate-100 text-[10px] font-mono uppercase text-slate-500 border-b border-slate-200">
+                              <tr>
+                                <th className="py-2 px-3">SKU</th>
+                                <th className="py-2 px-3">Product Name</th>
+                                <th className="py-2 px-3 text-right">Quantity Sold to SO</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-200/70 bg-white">
+                              {skus.map((p: any, idx: number) => (
+                                <tr key={idx}>
+                                  <td className="py-2 px-3 font-mono font-bold text-slate-700">{p.sku || `#${p.product_id}`}</td>
+                                  <td className="py-2 px-3 font-medium text-slate-900">{p.product_name || 'Product'}</td>
+                                  <td className="py-2 px-3 text-right font-mono font-bold text-blue-700">{p.quantity ?? 0} cases</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
                   );
                 })}
-              </tbody>
-            </table>
+              {stockTracking.supplier_to_so.length === 0 && (
+                <div className="p-6 text-center text-xs text-slate-500">No Supplier-to-SO stock sales recorded yet.</div>
+              )}
+            </div>
           </div>
-        )}
-      </div>
+
+          {/* 3. Sales Officer (SO) -> Outlet Sales */}
+          <div className="rounded-2xl bg-white border border-slate-200 shadow-2xs overflow-hidden">
+            <div className="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h3 className="text-sm font-bold text-slate-900">3. Stocks Sold by Sales Officer (SO) to Outlets</h3>
+                <p className="text-[11px] text-slate-500">Shows which SO sold stock to which retail outlet, with SKU quantity details.</p>
+              </div>
+              <span className="text-xs font-mono font-bold text-slate-600">{stockTracking.so_to_outlet.length} Records</span>
+            </div>
+            <div className="divide-y divide-slate-100">
+              {stockTracking.so_to_outlet
+                .filter((row: any) => {
+                  const q = search.trim().toLowerCase();
+                  if (!q) return true;
+                  return (
+                    (row.so_name || '').toLowerCase().includes(q) ||
+                    (row.so_code || '').toLowerCase().includes(q) ||
+                    (row.outlet_name || '').toLowerCase().includes(q) ||
+                    (row.products || []).some((p: any) => (p.product_name || '').toLowerCase().includes(q) || (p.sku || '').toLowerCase().includes(q))
+                  );
+                })
+                .map((row: any) => {
+                  const key = `so_out_${row.key}`;
+                  const isOpen = Boolean(expandedKeys[key]);
+                  const skus = row.products || [];
+                  return (
+                    <div key={row.key} className="p-4">
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <div>
+                            <span className="font-bold text-blue-700 block">{row.so_name}</span>
+                            <span className="text-[10px] font-mono text-slate-500">{row.so_code} • {row.so_area}</span>
+                          </div>
+                          <ArrowRight className="w-4 h-4 text-slate-400 shrink-0" />
+                          <div>
+                            <span className="font-bold text-indigo-700 block">{row.outlet_name}</span>
+                            <span className="text-[10px] font-mono text-slate-500">{[row.outlet_area, row.outlet_city].filter(Boolean).join(', ')}</span>
+                          </div>
+                        </div>
+                        <div className="sm:text-right">
+                          <div className="font-mono font-black text-base text-indigo-700">
+                            {row.total_quantity_sold ?? 0} Cases/Units Sold
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => toggleExpand(key)}
+                            className="mt-1 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-[11px] font-semibold cursor-pointer transition-colors"
+                          >
+                            <span>SKU Details ({skus.length})</span>
+                            {isOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                          </button>
+                        </div>
+                      </div>
+
+                      {isOpen && (
+                        <div className="mt-3 rounded-xl border border-slate-200 bg-slate-50/70 overflow-x-auto">
+                          <table className="w-full text-left text-xs">
+                            <thead className="bg-slate-100 text-[10px] font-mono uppercase text-slate-500 border-b border-slate-200">
+                              <tr>
+                                <th className="py-2 px-3">SKU</th>
+                                <th className="py-2 px-3">Product Name</th>
+                                <th className="py-2 px-3 text-right">Quantity Sold to Outlet</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-slate-200/70 bg-white">
+                              {skus.map((p: any, idx: number) => (
+                                <tr key={idx}>
+                                  <td className="py-2 px-3 font-mono font-bold text-slate-700">{p.sku || `#${p.product_id}`}</td>
+                                  <td className="py-2 px-3 font-medium text-slate-900">{p.product_name || 'Product'}</td>
+                                  <td className="py-2 px-3 text-right font-mono font-bold text-indigo-700">{p.quantity ?? 0}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              {stockTracking.so_to_outlet.length === 0 && (
+                <div className="p-6 text-center text-xs text-slate-500">No SO-to-Outlet stock sales recorded yet.</div>
+              )}
+            </div>
+          </div>
+        </div>
 
       {/* Modal */}
       <SupplyStockModal

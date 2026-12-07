@@ -1048,15 +1048,17 @@ public class AdminController {
                 "WHERE UPPER(sr.status) IN ('APPROVED', 'PARTIALLY_APPROVED') " +
                 "GROUP BY sr.supplier_id, sri.product_id, p.brand, p.flavor_variant, p.sku"
             );
-            List<Map<String, Object>> distStocks = jdbcTemplate.queryForList(
-                "SELECT district_id, COALESCE(SUM(available_stock), 0) AS depot_stock FROM district_inventory GROUP BY district_id"
-            );
             Map<Long, Integer> depotByDist = new HashMap<>();
-            for (Map<String, Object> ds : distStocks) {
-                if (ds.get("district_id") != null) {
-                    depotByDist.put(((Number) ds.get("district_id")).longValue(), ((Number) ds.get("depot_stock")).intValue());
+            try {
+                List<Map<String, Object>> distStocks = jdbcTemplate.queryForList(
+                    "SELECT district_id, COALESCE(SUM(available_stock), 0) AS depot_stock FROM district_inventory GROUP BY district_id"
+                );
+                for (Map<String, Object> ds : distStocks) {
+                    if (ds.get("district_id") != null) {
+                        depotByDist.put(((Number) ds.get("district_id")).longValue(), ((Number) ds.get("depot_stock")).intValue());
+                    }
                 }
-            }
+            } catch (Exception ignored) {}
             Map<Long, List<Map<String, Object>>> prodsBySup = new HashMap<>();
             for (Map<String, Object> row : supReqItems) {
                 if (row.get("supplier_id") == null) continue;
@@ -1186,10 +1188,166 @@ public class AdminController {
             }
         } catch (Exception ignored) {}
 
+        // 5. Supplier -> SO Sales (from SO requisitions fulfilled by Supplier)
+        List<Map<String, Object>> supplierToSo = new ArrayList<>();
+        try {
+            List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT COALESCE(r.supplier_id, so.supplier_id) AS supplier_id, " +
+                "COALESCE(sp.supplier_code, '') AS supplier_code, COALESCE(sp.business_name, 'Central Supplier') AS supplier_name, " +
+                "so.id AS so_id, so.officer_code AS so_code, so.name AS so_name, so.assigned_area AS so_area, " +
+                "r.product_id, COALESCE(p.brand || ' ' || p.flavor_variant, r.product_name) AS product_name, " +
+                "COALESCE(p.sku, '') AS sku, SUM(COALESCE(r.quantity, 0)) AS qty " +
+                "FROM outlet_requisitions r " +
+                "JOIN sales_officers so ON r.sales_officer_id = so.id " +
+                "LEFT JOIN supplier_profiles sp ON COALESCE(r.supplier_id, so.supplier_id) = sp.id " +
+                "LEFT JOIN products p ON r.product_id = p.product_id " +
+                "WHERE r.sales_officer_id IS NOT NULL " +
+                "AND (r.outlet_id IS NULL OR r.requisition_code LIKE 'SO-REQ-%') " +
+                "AND UPPER(r.status) IN ('APPROVED', 'DISPATCHED', 'FULFILLED', 'DELIVERED', 'COMPLETED') " +
+                "GROUP BY COALESCE(r.supplier_id, so.supplier_id), sp.supplier_code, sp.business_name, " +
+                "so.id, so.officer_code, so.name, so.assigned_area, r.product_id, p.brand, p.flavor_variant, r.product_name, p.sku " +
+                "ORDER BY sp.business_name ASC, so.name ASC"
+            );
+            Map<String, Map<String, Object>> grouped = new LinkedHashMap<>();
+            for (Map<String, Object> r : rows) {
+                Long supId = r.get("supplier_id") != null ? ((Number) r.get("supplier_id")).longValue() : 0L;
+                Long soId = ((Number) r.get("so_id")).longValue();
+                String key = supId + "_" + soId;
+                Map<String, Object> entry = grouped.computeIfAbsent(key, k -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("key", key);
+                    m.put("supplier_id", supId);
+                    m.put("supplier_code", r.get("supplier_code"));
+                    m.put("supplier_name", r.get("supplier_name"));
+                    m.put("so_id", soId);
+                    m.put("so_code", r.get("so_code"));
+                    m.put("so_name", r.get("so_name"));
+                    m.put("so_area", r.get("so_area"));
+                    m.put("total_cases_sold", 0);
+                    m.put("products", new ArrayList<Map<String, Object>>());
+                    return m;
+                });
+                int qty = r.get("qty") != null ? ((Number) r.get("qty")).intValue() : 0;
+                entry.put("total_cases_sold", ((Number) entry.get("total_cases_sold")).intValue() + qty);
+                @SuppressWarnings("unchecked")
+                List<Map<String, Object>> prods = (List<Map<String, Object>>) entry.get("products");
+                Map<String, Object> pItem = new LinkedHashMap<>();
+                pItem.put("product_id", r.get("product_id"));
+                pItem.put("product_name", r.get("product_name"));
+                pItem.put("sku", r.get("sku"));
+                pItem.put("quantity", qty);
+                prods.add(pItem);
+            }
+            supplierToSo.addAll(grouped.values());
+        } catch (Exception ignored) {}
+
+        // 6. SO -> Outlet Sales (from sales_officer_distributions)
+        List<Map<String, Object>> soToOutlet = new ArrayList<>();
+        try {
+            List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT so.id AS so_id, so.officer_code AS so_code, so.name AS so_name, so.assigned_area AS so_area, " +
+                "o.outlet_id, o.outlet_name, o.area AS outlet_area, o.city AS outlet_city, " +
+                "d.product_id, COALESCE(p.brand || ' ' || p.flavor_variant, 'Product') AS product_name, " +
+                "COALESCE(p.sku, '') AS sku, SUM(COALESCE(d.quantity, 0)) AS qty " +
+                "FROM sales_officer_distributions d " +
+                "JOIN sales_officers so ON d.sales_officer_id = so.id " +
+                "JOIN outlets o ON d.outlet_id = o.outlet_id " +
+                "LEFT JOIN products p ON d.product_id = p.product_id " +
+                "GROUP BY so.id, so.officer_code, so.name, so.assigned_area, " +
+                "o.outlet_id, o.outlet_name, o.area, o.city, d.product_id, p.brand, p.flavor_variant, p.sku " +
+                "ORDER BY so.name ASC, o.outlet_name ASC"
+            );
+            Map<String, Map<String, Object>> grouped = new LinkedHashMap<>();
+            for (Map<String, Object> r : rows) {
+                Long soId = ((Number) r.get("so_id")).longValue();
+                Long outId = ((Number) r.get("outlet_id")).longValue();
+                String key = soId + "_" + outId;
+                Map<String, Object> entry = grouped.computeIfAbsent(key, k -> {
+                    Map<String, Object> m = new LinkedHashMap<>();
+                    m.put("key", key);
+                    m.put("so_id", soId);
+                    m.put("so_code", r.get("so_code"));
+                    m.put("so_name", r.get("so_name"));
+                    m.put("so_area", r.get("so_area"));
+                    m.put("outlet_id", outId);
+                    m.put("outlet_name", r.get("outlet_name"));
+                    m.put("outlet_area", r.get("outlet_area"));
+                    m.put("outlet_city", r.get("outlet_city"));
+                    m.put("total_quantity_sold", 0);
+                    m.put("products", new ArrayList<Map<String, Object>>());
+                    return m;
+                });
+                int qty = r.get("qty") != null ? ((Number) r.get("qty")).intValue() : 0;
+                entry.put("total_quantity_sold", ((Number) entry.get("total_quantity_sold")).intValue() + qty);
+                @SuppressWarnings("unchecked")
+                List<Map<String, Object>> prods = (List<Map<String, Object>>) entry.get("products");
+                Map<String, Object> pItem = new LinkedHashMap<>();
+                pItem.put("product_id", r.get("product_id"));
+                pItem.put("product_name", r.get("product_name"));
+                pItem.put("sku", r.get("sku"));
+                pItem.put("quantity", qty);
+                prods.add(pItem);
+            }
+            soToOutlet.addAll(grouped.values());
+        } catch (Exception ignored) {}
+
         result.put("suppliers", suppliersOut);
         result.put("sales_officers", soOut);
         result.put("psrs", psrOut);
         result.put("outlets", outletsOut);
+        result.put("supplier_to_so", supplierToSo);
+        result.put("so_to_outlet", soToOutlet);
         return ResponseEntity.ok(result);
+    }
+
+    /**
+     * Daily Login Audit & Report for Superadmin (Supplier, SO, PSR, RSM, ASM).
+     * Automatically prunes older days to keep database storage minimal.
+     */
+    @GetMapping("/login-audit/today")
+    public ResponseEntity<Map<String, Object>> getDailyLoginAuditToday() {
+        String today = java.time.LocalDate.now().toString();
+        try {
+            jdbcTemplate.update("DELETE FROM daily_login_audit_logs WHERE log_date < ?", today);
+        } catch (Exception ignored) {}
+
+        List<Map<String, Object>> logs = new ArrayList<>();
+        try {
+            logs = jdbcTemplate.queryForList(
+                "SELECT id, log_date, user_key, role_type, user_code, user_name, user_email, " +
+                "login_count, first_login_at, last_login_at " +
+                "FROM daily_login_audit_logs WHERE log_date = ? " +
+                "ORDER BY login_count DESC, last_login_at DESC",
+                today
+            );
+        } catch (Exception ignored) {}
+
+        Map<String, Map<String, Integer>> byRole = new LinkedHashMap<>();
+        for (String role : List.of("Supplier", "SO", "PSR", "RSM", "ASM")) {
+            Map<String, Integer> stats = new LinkedHashMap<>();
+            stats.put("unique_users", 0);
+            stats.put("total_logins", 0);
+            byRole.put(role, stats);
+        }
+
+        int totalLogins = 0;
+        for (Map<String, Object> row : logs) {
+            String role = row.get("role_type") != null ? row.get("role_type").toString() : "Supplier";
+            int cnt = row.get("login_count") != null ? ((Number) row.get("login_count")).intValue() : 0;
+            totalLogins += cnt;
+            Map<String, Integer> stats = byRole.get(role);
+            if (stats != null) {
+                stats.put("unique_users", stats.get("unique_users") + 1);
+                stats.put("total_logins", stats.get("total_logins") + cnt);
+            }
+        }
+
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("date", today);
+        resp.put("unique_users", logs.size());
+        resp.put("total_logins", totalLogins);
+        resp.put("by_role", byRole);
+        resp.put("logs", logs);
+        return ResponseEntity.ok(resp);
     }
 }

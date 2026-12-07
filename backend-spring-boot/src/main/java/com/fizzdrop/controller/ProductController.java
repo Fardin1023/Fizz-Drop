@@ -318,11 +318,12 @@ public class ProductController {
             @RequestParam(required = false) Long districtId,
             @RequestParam(required = false) String brand,
             @RequestParam(required = false) String category,
-            @RequestParam(required = false) String search) {
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false, defaultValue = "false") boolean includeInactive) {
 
         Long resolvedDistrictId = resolveDistrictId(districtId, branchId, supplierId, userId);
 
-        boolean isDefaultCatalogQuery = branchId == null && userId == null && supplierId == null && districtId == null &&
+        boolean isDefaultCatalogQuery = !includeInactive && branchId == null && userId == null && supplierId == null && districtId == null &&
                 (brand == null || brand.equalsIgnoreCase("All Brands") || brand.trim().isEmpty()) &&
                 (category == null || category.equalsIgnoreCase("All Categories") || category.trim().isEmpty()) &&
                 (search == null || search.trim().isEmpty());
@@ -343,6 +344,12 @@ public class ProductController {
             products = productRepository.findByCategoryIgnoreCase(category.trim());
         } else {
             products = productRepository.findAll();
+        }
+
+        if (!includeInactive) {
+            products = products.stream()
+                    .filter(p -> !Boolean.FALSE.equals(p.getIsActive()))
+                    .collect(Collectors.toList());
         }
 
         batchPopulateProductMetadata(products, branchId, userId, supplierId);
@@ -588,5 +595,31 @@ public class ProductController {
         productRepository.deleteById(id);
         invalidateCatalogCache();
         return ResponseEntity.ok(ApiResponse.ok("Product deleted successfully", id));
+    }
+
+    @RequestMapping(value = "/{id}/toggle-status", method = {RequestMethod.PATCH, RequestMethod.PUT})
+    public ResponseEntity<?> toggleProductStatus(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, Object> body) {
+        return productRepository.findById(id).map(existing -> {
+            boolean nextActive;
+            if (body != null && body.containsKey("is_active") && body.get("is_active") != null) {
+                nextActive = Boolean.parseBoolean(body.get("is_active").toString());
+            } else {
+                nextActive = !Boolean.TRUE.equals(existing.getIsActive());
+            }
+            existing.setIsActive(nextActive);
+            existing.setUpdatedDate(java.time.LocalDateTime.now());
+            Product saved = productRepository.save(existing);
+            invalidateCatalogCache();
+            return ResponseEntity.ok(Map.of(
+                    "success", true,
+                    "product_id", saved.getProductId(),
+                    "is_active", Boolean.TRUE.equals(saved.getIsActive()),
+                    "message", (saved.getBrand() + " " + saved.getFlavorVariant()).trim() +
+                            (nextActive ? " activated successfully." : " deactivated successfully.")
+            ));
+        }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(Map.of("success", false, "error", "Product with ID " + id + " not found")));
     }
 }
