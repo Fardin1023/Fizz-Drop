@@ -22,6 +22,8 @@ import {
   UserCheck,
   Send,
   Receipt,
+  X,
+  Briefcase,
 } from 'lucide-react';
 import salesOfficerLogo from '../../assets/img/sales-officer-logo.jpg';
 
@@ -81,6 +83,7 @@ export const SalesOfficerSidebarNav: React.FC<SalesOfficerSidebarNavProps> = ({
   onLogout,
 }) => {
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
+  const [isMoreOpen, setIsMoreOpen] = useState<boolean>(false);
   const [searchQuery, setSearchQuery] = useState<string>('');
 
   const navItems = [
@@ -176,37 +179,112 @@ export const SalesOfficerSidebarNav: React.FC<SalesOfficerSidebarNavProps> = ({
       item.sublabel.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
+  const primaryMobileTabs: Array<{ id: string; label: string; icon: React.FC<{ className?: string }> }> = [
+    { id: 'overview', label: 'Home', icon: Home },
+    { id: 'requests', label: 'Requests', icon: Send },
+    { id: 'fleet-tracking', label: 'Fleet Tracker', icon: Navigation },
+    { id: 'network', label: 'Suppliers', icon: Briefcase },
+  ];
+
+  const primaryIds = new Set(primaryMobileTabs.map((t) => t.id));
+  const moreMobileItems = [
+    ...navItems.filter((item) => !primaryIds.has(item.id)),
+  ];
+
   return (
     <>
-      {/* Mobile Horizontal Pill Navigation */}
+      {/* Mobile Fixed Bottom Navigation Bar (< md) */}
       <nav
-        className="md:hidden w-full bg-white/95 backdrop-blur-xl rounded-2xl p-2 border border-[#D7DEE8] shadow-sm flex items-center gap-1.5 overflow-x-auto no-scrollbar"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#D7DEE8] shadow-lg px-2 py-1.5"
         aria-label="Sales Officer Mobile Navigation"
       >
-        {navItems.map((item) => {
-          const Icon = item.icon;
-          const isActive = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => onTabChange(item.id)}
-              className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                isActive
-                  ? 'bg-[#0F172A] text-white shadow-xs'
-                  : 'text-[#334155] hover:bg-slate-100'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5 shrink-0" />
-              <span>{item.label}</span>
-              {item.badge && (
-                <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-orange-500 text-white font-black">
-                  {item.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
+        <div className="grid grid-cols-5 gap-1">
+          {primaryMobileTabs.map((item) => {
+            const Icon = item.icon;
+            const isActive = activeTab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setIsMoreOpen(false);
+                  onTabChange(item.id);
+                }}
+                className={`flex flex-col items-center justify-center py-1 px-1 rounded-xl transition cursor-pointer ${
+                  isActive ? 'text-[#0284c7] font-bold bg-[#EEF5FF]' : 'text-[#475569] hover:text-[#0F172A]'
+                }`}
+              >
+                <Icon className="w-4 h-4 mb-0.5" />
+                <span className="text-[10px] leading-tight truncate max-w-full">{item.label}</span>
+              </button>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => setIsMoreOpen((prev) => !prev)}
+            className={`flex flex-col items-center justify-center py-1 px-1 rounded-xl transition cursor-pointer ${
+              isMoreOpen || (!primaryIds.has(activeTab) && activeTab !== 'supplier-link')
+                ? 'text-[#0284c7] font-bold bg-[#EEF5FF]'
+                : 'text-[#475569] hover:text-[#0F172A]'
+            }`}
+          >
+            <MoreHorizontal className="w-4 h-4 mb-0.5" />
+            <span className="text-[10px] leading-tight">More</span>
+          </button>
+        </div>
+
+        {isMoreOpen && (
+          <div className="absolute bottom-full left-2 right-2 mb-2 rounded-2xl bg-white border border-[#D7DEE8] shadow-2xl p-3 space-y-2 max-h-[65vh] overflow-y-auto">
+            <div className="flex items-center justify-between pb-2 border-b border-[#E6EBF1]">
+              <span className="text-xs font-bold text-[#0F172A]">More Sales Officer Sections</span>
+              <button
+                type="button"
+                onClick={() => setIsMoreOpen(false)}
+                className="p-1 rounded-lg text-[#475569] hover:bg-slate-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="grid grid-cols-2 gap-1.5">
+              {moreMobileItems.map((item) => {
+                const Icon = item.icon;
+                const isActive = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setIsMoreOpen(false);
+                      onTabChange(item.id);
+                    }}
+                    className={`flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer text-left ${
+                      isActive
+                        ? 'bg-[#0F172A] border-[#0F172A] text-white font-bold'
+                        : 'bg-[#F8FAFC] border-[#D7DEE8] text-[#334155] hover:bg-slate-100'
+                    }`}
+                  >
+                    <Icon className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">{item.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+            {onLogout && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMoreOpen(false);
+                  onLogout();
+                }}
+                className="w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold cursor-pointer"
+              >
+                <LogOut className="w-3.5 h-3.5" />
+                <span>Logout</span>
+              </button>
+            )}
+          </div>
+        )}
       </nav>
 
       <aside

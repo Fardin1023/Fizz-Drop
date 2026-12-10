@@ -26,6 +26,7 @@ import {
   ChevronDown,
   ChevronUp,
   CheckCheck,
+  PhoneCall,
 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { VehicleDispatch, DeliveryTeam } from '../Admin/SupplierDeliveryManagement';
@@ -50,6 +51,11 @@ export const DeliveryTeamPortal: React.FC = () => {
   const [trips, setTrips] = useState<VehicleDispatch[]>([]);
   const [activeTrip, setActiveTrip] = useState<VehicleDispatch | null>(null);
   const [isAllInOne, setIsAllInOne] = useState<boolean>(true);
+  const [mobileTab, setMobileTab] = useState<'manifest' | 'history' | 'crew' | 'support'>('manifest');
+  const [isSupportModalOpen, setIsSupportModalOpen] = useState<boolean>(false);
+  const crewSectionRef = useRef<HTMLDivElement | null>(null);
+  const manifestSectionRef = useRef<HTMLDivElement | null>(null);
+  const historySectionRef = useRef<HTMLDivElement | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -700,25 +706,28 @@ export const DeliveryTeamPortal: React.FC = () => {
 
           {/* Quick Team / Vehicle Registration Selector */}
           <div className="flex items-center gap-2 w-full sm:w-auto justify-between sm:justify-end">
-            <select
-              value={regNo || team?.vehicle_registration_no || ''}
-              onChange={(e) => handleSelectTeam(e.target.value)}
-              className="px-3 py-1.5 rounded-xl bg-white border border-[#73a7b3] text-xs text-[#0F172A] font-mono font-bold focus:ring-2 focus:ring-[#0F172A] cursor-pointer max-w-[240px] sm:max-w-xs truncate flex-1 sm:flex-none"
-            >
-              {allTeams.map((t) => (
-                <option key={t.id} value={t.vehicle_registration_no}>
-                  {t.vehicle_registration_no} ({t.team_name}){t.supplier_name ? ` • ${t.supplier_name}` : ''}
-                </option>
-              ))}
-            </select>
+            <div className="relative flex items-center flex-1 sm:flex-none w-full sm:w-auto">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 absolute left-3 pointer-events-none" />
+              <select
+                value={regNo || team?.vehicle_registration_no || ''}
+                onChange={(e) => handleSelectTeam(e.target.value)}
+                className="w-full sm:w-auto sm:max-w-xs pl-7 pr-8 py-2 sm:py-1.5 rounded-xl bg-white border border-[#73a7b3] text-xs text-[#0F172A] font-mono font-bold focus:ring-2 focus:ring-[#0F172A] cursor-pointer truncate"
+              >
+                {allTeams.map((t) => (
+                  <option key={t.id} value={t.vehicle_registration_no}>
+                    {t.vehicle_registration_no} ({t.team_name}){t.supplier_name ? ` • ${t.supplier_name}` : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
 
-            <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
+            <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4 shrink-0" />
           </div>
         </div>
       </header>
 
       {/* Main Container */}
-      <main className="max-w-4xl mx-auto p-4 sm:p-6 w-full flex-1 space-y-5">
+      <main className="max-w-4xl mx-auto p-4 sm:p-6 pb-24 md:pb-6 w-full flex-1 space-y-4 sm:space-y-5">
         {/* Alerts */}
         {successMsg && (
           <div className="p-3.5 rounded-2xl bg-[#EBFFD8] border border-[#8DBCC7] text-[#14532D] text-xs font-semibold flex items-center justify-between">
@@ -741,13 +750,16 @@ export const DeliveryTeamPortal: React.FC = () => {
 
         {/* Vehicle & Team Profile Card */}
         {team && (
-          <div className="p-5 rounded-3xl bg-white border border-[#A4CCD9] shadow-xs space-y-3 relative overflow-hidden">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#164E63] block mb-0.5">
+          <div
+            ref={crewSectionRef}
+            className="p-4 sm:p-5 rounded-3xl bg-white border border-[#A4CCD9] shadow-xs space-y-3 relative overflow-hidden"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="min-w-0">
+                <span className="hidden sm:block text-[10px] font-mono font-bold uppercase tracking-wider text-[#164E63] mb-0.5">
                   ASSIGNED VEHICLE & LOGISTICS CREW
                 </span>
-                <h2 className="font-oswald text-xl font-black text-[#0F172A] tracking-wide flex items-center gap-2">
+                <h2 className="font-oswald text-lg sm:text-xl font-black text-[#0F172A] tracking-wide flex items-center gap-2 flex-wrap">
                   <span>{team.team_name}</span>
                   <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase font-mono ${
                     team.status === 'AVAILABLE'
@@ -759,14 +771,40 @@ export const DeliveryTeamPortal: React.FC = () => {
                 </h2>
               </div>
 
-              <div className="flex items-center gap-2 self-start sm:self-auto">
-                <span className="font-mono text-sm font-black px-3 py-1 rounded-xl bg-[#EBFFD8] text-[#0F172A] border border-[#8DBCC7]">
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="font-mono text-xs sm:text-sm font-black px-2.5 sm:px-3 py-1 rounded-xl bg-[#EBFFD8] text-[#0F172A] border border-[#8DBCC7]">
                   {team.vehicle_registration_no}
                 </span>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-[#C4E1E6] text-xs">
+            {/* Mobile Crew & Call Driver Layout */}
+            <div className="sm:hidden pt-2.5 border-t border-[#C4E1E6] flex items-start justify-between gap-3 text-xs">
+              <div className="space-y-1 min-w-0">
+                <p className="text-[#334155]">
+                  Lead Driver: <strong className="text-[#0F172A]">{team.driver_name}</strong>{' '}
+                  <span className="font-semibold text-[#0F172A]">({team.driver_phone})</span>
+                </p>
+                <p className="text-[#334155] truncate">
+                  Helper: <strong className="text-[#0F172A]">{team.team_members || 'Driver & Loader crew'}</strong>
+                </p>
+                <p className="text-[#334155]">
+                  Vehicle: <strong className="text-[#0F172A]">{team.vehicle_type} • {team.max_capacity_cases} Cases Capacity</strong>
+                </p>
+              </div>
+              {team.driver_phone && (
+                <a
+                  href={`tel:${team.driver_phone}`}
+                  className="px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs shrink-0 active:scale-95 transition-all"
+                >
+                  <Phone className="w-3.5 h-3.5" />
+                  <span>Call Driver</span>
+                </a>
+              )}
+            </div>
+
+            {/* Desktop 3-Column Crew Grid */}
+            <div className="hidden sm:grid sm:grid-cols-3 gap-2.5 pt-2 border-t border-[#C4E1E6] text-xs">
               <div className="p-2.5 rounded-2xl bg-[#d8edf1]/50 border border-[#A4CCD9]">
                 <span className="text-[10px] uppercase font-bold text-[#164E63] block">Lead Driver</span>
                 <span className="font-bold text-[#0F172A] flex items-center gap-1.5 mt-0.5">
@@ -791,6 +829,8 @@ export const DeliveryTeamPortal: React.FC = () => {
             </div>
           </div>
         )}
+
+        <div ref={manifestSectionRef} className="space-y-4">
 
         {/* Multi-Trip / Manifest Selector when team has multiple active runs */}
         {activeTrips.length > 1 && (
@@ -1506,62 +1546,80 @@ export const DeliveryTeamPortal: React.FC = () => {
           </div>
         ) : (
           /* Front Page Cleared: Ready for New Deliveries */
-          <div className="p-8 sm:p-10 text-center bg-white rounded-3xl border border-[#8DBCC7] shadow-xs space-y-4">
-            <div className="w-16 h-16 rounded-3xl bg-[#EBFFD8] border-2 border-[#8DBCC7] flex items-center justify-center mx-auto text-[#14532D] shadow-sm">
-              <CheckCircle2 className="w-8 h-8 text-emerald-700" />
-            </div>
+          <div className="space-y-3">
+            <div className="p-6 sm:p-10 text-center bg-white rounded-3xl border border-[#8DBCC7] shadow-xs space-y-4">
+              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#EBFFD8] border-2 border-emerald-600 flex items-center justify-center mx-auto text-[#14532D] shadow-sm">
+                <Check className="w-7 h-7 sm:w-8 sm:h-8 text-emerald-700 stroke-[2.5]" />
+              </div>
 
-            <div className="space-y-1.5">
-              <span className="px-3 py-1 rounded-full text-[11px] font-mono font-bold uppercase bg-[#EBFFD8] text-[#14532D] border border-[#8DBCC7] inline-block">
-                Front Page Cleared • Ready for New Deliveries
-              </span>
-              <h3 className="font-oswald text-xl font-bold text-[#0F172A]">
-                All Route Deliveries Completed!
-              </h3>
-              <p className="text-xs text-[#334155] max-w-lg mx-auto leading-relaxed font-medium">
-                Vehicle <strong className="text-[#0F172A] font-mono">{team?.vehicle_registration_no}</strong> has finished its assigned runs. The front page has been cleared for new dispatches. When the Supplier assigns new delivery orders, they will appear here instantly.
-              </p>
-            </div>
-
-            <div className="flex items-center justify-center gap-3 pt-1 text-xs">
-              <span className="px-3 py-1 rounded-xl bg-[#d8edf1]/60 border border-[#A4CCD9] text-[#164E63] font-bold flex items-center gap-1.5">
-                <Truck className="w-3.5 h-3.5" />
-                <span>Vehicle Status: Available</span>
-              </span>
-              {completedTrips.length > 0 && (
-                <span className="px-3 py-1 rounded-xl bg-[#EBFFD8] border border-[#8DBCC7] text-[#14532D] font-bold flex items-center gap-1.5">
-                  <CheckCheck className="w-3.5 h-3.5" />
-                  <span>{completedTrips.length} Completed Runs Archived Below</span>
+              <div className="space-y-1.5">
+                <span className="px-3 py-1 rounded-full text-[11px] font-mono font-bold uppercase bg-[#EBFFD8] text-[#14532D] border border-[#8DBCC7] inline-flex items-center gap-1">
+                  <Check className="w-3 h-3" />
+                  <span>READY FOR NEW DELIVERIES</span>
                 </span>
-              )}
+                <h3 className="font-oswald text-xl font-bold text-[#0F172A]">
+                  All Route Deliveries Completed!
+                </h3>
+                <p className="text-xs text-[#334155] max-w-lg mx-auto leading-relaxed font-medium">
+                  Vehicle <strong className="text-[#0F172A] font-mono">{team?.vehicle_registration_no}</strong> has finished its assigned runs. Awaiting new dispatches from the Supplier.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-center gap-2 sm:gap-3 pt-1 text-xs">
+                <span className="px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-xl bg-[#EBFFD8]/60 border border-[#8DBCC7] text-[#14532D] font-bold flex items-center justify-center gap-1.5 truncate">
+                  <Truck className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">Status: Available</span>
+                </span>
+                <span className="px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-xl bg-[#EBFFD8] border border-[#8DBCC7] text-[#14532D] font-bold flex items-center justify-center gap-1.5 truncate">
+                  <Check className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{completedTrips.length} Completed {completedTrips.length === 1 ? 'Run' : 'Runs'}</span>
+                </span>
+              </div>
             </div>
+
+            <button
+              type="button"
+              onClick={() => fetchPortalData(currentRegNoRef.current)}
+              disabled={loading}
+              className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-[#EBFFD8] text-[#0F172A] border border-[#8DBCC7] font-bold text-xs flex items-center justify-center gap-2 shadow-2xs transition-all cursor-pointer active:scale-[0.99] disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+              <span>Refresh for New Orders</span>
+            </button>
           </div>
         )}
+        </div>
 
         {/* ======================================================== */}
         {/* COMPLETED DELIVERIES & TRIP HISTORY ARCHIVE SECTION      */}
         {/* ======================================================== */}
-        <div className="p-5 rounded-3xl bg-white border border-[#A4CCD9] shadow-xs space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#C4E1E6]">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-2xl bg-[#EBFFD8] border border-[#8DBCC7] text-[#14532D] flex items-center justify-center shadow-2xs">
+        <div
+          ref={historySectionRef}
+          className="p-4 sm:p-5 rounded-3xl bg-white border border-[#A4CCD9] shadow-xs space-y-4"
+        >
+          <div className="flex items-start sm:items-center justify-between gap-2 pb-3 border-b border-[#C4E1E6]">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="hidden sm:flex w-9 h-9 rounded-2xl bg-[#EBFFD8] border border-[#8DBCC7] text-[#14532D] items-center justify-center shadow-2xs shrink-0">
                 <History className="w-5 h-5 text-[#14532D]" />
               </div>
-              <div>
-                <h3 className="font-oswald text-base font-bold uppercase tracking-wider text-[#0F172A] flex items-center gap-2">
-                  <span>Completed Deliveries & Trip History</span>
-                  <span className="px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#EBFFD8] text-[#14532D] border border-[#8DBCC7]">
+              <div className="min-w-0">
+                <h3 className="font-oswald text-sm sm:text-base font-bold uppercase tracking-wider text-[#0F172A] flex items-center gap-1.5 flex-wrap">
+                  <span>Completed Deliveries &amp; Trip History</span>
+                  <span className="sm:hidden text-xs font-mono font-bold text-[#164E63]">
+                    ({completedTrips.length})
+                  </span>
+                  <span className="hidden sm:inline-block px-2 py-0.5 rounded-full text-[11px] font-mono font-bold bg-[#EBFFD8] text-[#14532D] border border-[#8DBCC7]">
                     {completedTrips.length} Completed
                   </span>
                 </h3>
-                <p className="text-[11px] text-[#334155]">
+                <p className="hidden sm:block text-[11px] text-[#334155]">
                   Historical archive of all completed delivery runs and successfully supplied outlet stops.
                 </p>
               </div>
             </div>
 
             {completedTrips.length > 0 && (
-              <span className="text-xs font-mono font-bold text-[#14532D] bg-[#EBFFD8] px-3 py-1 rounded-xl border border-[#8DBCC7] self-start sm:self-auto">
+              <span className="text-[11px] sm:text-xs font-mono font-bold text-[#14532D] bg-[#EBFFD8] px-2.5 sm:px-3 py-1 rounded-full sm:rounded-xl border border-[#8DBCC7] shrink-0">
                 Total Delivered: {completedTrips.reduce((acc, t) => acc + (t.total_cases || 0), 0)} Cases
               </span>
             )}
@@ -1607,23 +1665,23 @@ export const DeliveryTeamPortal: React.FC = () => {
                           )}
                         </div>
 
-                        <div className="text-xs text-[#334155] flex items-center gap-x-4 gap-y-1 flex-wrap font-medium">
-                          <span className="flex items-center gap-1 text-[#0F172A] font-bold">
-                            <Route className="w-3.5 h-3.5 text-[#164E63]" />
-                            {trip.sub_route || 'Territory Route'}
+                        <div className="grid grid-cols-2 sm:flex sm:items-center gap-x-3 sm:gap-x-4 gap-y-1.5 sm:flex-wrap text-[11px] sm:text-xs text-[#334155] font-medium">
+                          <span className="flex items-center gap-1 text-[#0F172A] font-bold truncate">
+                            <Route className="w-3.5 h-3.5 text-[#164E63] shrink-0" />
+                            <span className="truncate">{trip.sub_route || 'Territory Route'}</span>
                           </span>
-                          <span className="flex items-center gap-1">
-                            <Boxes className="w-3.5 h-3.5 text-[#164E63]" />
-                            <span>{trip.total_cases} Cases Supplied</span>
+                          <span className="flex items-center gap-1 truncate">
+                            <Boxes className="w-3.5 h-3.5 text-[#164E63] shrink-0" />
+                            <span className="truncate">{trip.total_cases} Cases Supplied</span>
                           </span>
-                          <span className="flex items-center gap-1">
-                            <Store className="w-3.5 h-3.5 text-[#164E63]" />
-                            <span>{deliveredOutlets || distinctOutlets || trip.total_outlets || 1} Outlets Restocked</span>
+                          <span className="flex items-center gap-1 truncate">
+                            <Store className="w-3.5 h-3.5 text-[#164E63] shrink-0" />
+                            <span className="truncate">{deliveredOutlets || distinctOutlets || trip.total_outlets || 1} Outlets Restocked</span>
                           </span>
                           {deliveredDate && (
-                            <span className="flex items-center gap-1 text-slate-500 font-mono text-[11px]">
-                              <Calendar className="w-3 h-3" />
-                              <span>{new Date(deliveredDate).toLocaleString()}</span>
+                            <span className="flex items-center gap-1 text-slate-500 font-mono text-[10px] sm:text-[11px] truncate">
+                              <Calendar className="w-3 h-3 shrink-0" />
+                              <span className="truncate">{new Date(deliveredDate).toLocaleString()}</span>
                             </span>
                           )}
                         </div>
@@ -1633,9 +1691,9 @@ export const DeliveryTeamPortal: React.FC = () => {
                       <button
                         type="button"
                         onClick={() => toggleCompletedTrip(trip.id)}
-                        className="px-3 py-1.5 rounded-xl bg-white hover:bg-[#C4E1E6] text-[#0F172A] border border-[#8DBCC7] font-bold text-xs flex items-center gap-1.5 transition-all cursor-pointer self-start sm:self-center shadow-2xs"
+                        className="w-full sm:w-auto px-3 py-2 sm:py-1.5 rounded-xl bg-white hover:bg-[#C4E1E6] text-[#0F172A] border border-[#8DBCC7] font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer sm:self-center shadow-2xs"
                       >
-                        <span>{isExpanded ? 'Hide Details' : 'View Outlet Receipts'}</span>
+                        <span>{isExpanded ? 'Hide Details' : `View Outlet Receipts (${itemsList.length})`}</span>
                         {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                       </button>
                     </div>
@@ -1814,6 +1872,138 @@ export const DeliveryTeamPortal: React.FC = () => {
               >
                 <Zap className="w-4 h-4 fill-white" />
                 <span>{offeringLoading ? 'Dispatching Offer...' : '🚀 Confirm & Dispatch Stock Offer'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Fixed Bottom Navigation Bar */}
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#A4CCD9] shadow-[0_-4px_16px_rgba(15,23,42,0.08)]">
+        <div className="grid grid-cols-4 h-16">
+          <button
+            type="button"
+            onClick={() => {
+              setMobileTab('manifest');
+              manifestSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+            className={`relative flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-colors cursor-pointer ${
+              mobileTab === 'manifest' ? 'text-[#0F172A]' : 'text-[#475569]'
+            }`}
+          >
+            {mobileTab === 'manifest' && (
+              <span className="absolute top-0 inset-x-4 h-0.5 bg-[#0F172A] rounded-b-full" />
+            )}
+            <Truck className="w-5 h-5" />
+            <span>Manifest</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMobileTab('history');
+              historySectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+            className={`relative flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-colors cursor-pointer ${
+              mobileTab === 'history' ? 'text-[#0F172A]' : 'text-[#475569]'
+            }`}
+          >
+            {mobileTab === 'history' && (
+              <span className="absolute top-0 inset-x-4 h-0.5 bg-[#0F172A] rounded-b-full" />
+            )}
+            <History className="w-5 h-5" />
+            <span>Trip History</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMobileTab('crew');
+              crewSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
+            className={`relative flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-colors cursor-pointer ${
+              mobileTab === 'crew' ? 'text-[#0F172A]' : 'text-[#475569]'
+            }`}
+          >
+            {mobileTab === 'crew' && (
+              <span className="absolute top-0 inset-x-4 h-0.5 bg-[#0F172A] rounded-b-full" />
+            )}
+            <Users className="w-5 h-5" />
+            <span>Crew &amp; Vehicle</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMobileTab('support');
+              setIsSupportModalOpen(true);
+            }}
+            className={`relative flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-colors cursor-pointer ${
+              mobileTab === 'support' ? 'text-[#0F172A]' : 'text-[#475569]'
+            }`}
+          >
+            {mobileTab === 'support' && (
+              <span className="absolute top-0 inset-x-4 h-0.5 bg-[#0F172A] rounded-b-full" />
+            )}
+            <PhoneCall className="w-5 h-5" />
+            <span>Support</span>
+          </button>
+        </div>
+      </nav>
+
+      {/* Mobile Support & Crew Contact Sheet */}
+      {isSupportModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+          <div className="w-full max-w-sm bg-white rounded-3xl border border-[#8DBCC7] p-5 shadow-2xl space-y-4 text-[#0F172A]">
+            <div className="flex items-center justify-between border-b border-[#C4E1E6] pb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-8 h-8 rounded-xl bg-[#EBFFD8] border border-[#8DBCC7] flex items-center justify-center text-[#14532D]">
+                  <PhoneCall className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-oswald text-base font-bold uppercase tracking-wide">
+                    Fleet Support &amp; Crew
+                  </h3>
+                  <p className="text-[11px] text-[#334155]">Quick dispatch &amp; driver contact</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsSupportModalOpen(false)}
+                className="p-1.5 rounded-xl bg-[#d8edf1] text-[#0F172A] cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2.5 text-xs">
+              <div className="p-3 rounded-2xl bg-[#f0f9fa] border border-[#A4CCD9] flex items-center justify-between gap-2">
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-[#164E63] block">Lead Driver</span>
+                  <strong className="text-[#0F172A]">{team?.driver_name || 'Assigned Driver'}</strong>
+                  <p className="text-[11px] font-mono text-[#334155]">{team?.driver_phone || 'N/A'}</p>
+                </div>
+                {team?.driver_phone && (
+                  <a
+                    href={`tel:${team.driver_phone}`}
+                    className="px-3 py-2 rounded-xl bg-emerald-600 text-white font-bold flex items-center gap-1.5"
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    <span>Call</span>
+                  </a>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  fetchPortalData(currentRegNoRef.current);
+                  setIsSupportModalOpen(false);
+                }}
+                className="w-full py-2.5 px-4 rounded-xl bg-[#0F172A] text-white font-bold text-xs flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>Sync &amp; Refresh Manifest</span>
               </button>
             </div>
           </div>

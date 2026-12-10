@@ -72,12 +72,15 @@ export const OutletRequisitionModal: React.FC<OutletRequisitionModalProps> = ({
     setSuccessMsg(null);
 
     const qty = Number(quantity);
-    const itemsToSend =
-      bulkItems.length > 0
-        ? bulkItems
-        : selectedProductId && !isNaN(qty) && qty > 0
-        ? [{ product_id: Number(selectedProductId), quantity: qty }]
-        : [];
+    let itemsToSend = [...bulkItems];
+    if (selectedProductId && !isNaN(qty) && qty > 0) {
+      const pid = Number(selectedProductId);
+      if (itemsToSend.length === 0) {
+        itemsToSend = [{ product_id: pid, quantity: qty }];
+      } else if (!itemsToSend.some((i) => i.product_id === pid)) {
+        itemsToSend.push({ product_id: pid, quantity: qty });
+      }
+    }
 
     if (itemsToSend.length === 0) {
       setError('Please select at least one beverage product and valid order quantity.');

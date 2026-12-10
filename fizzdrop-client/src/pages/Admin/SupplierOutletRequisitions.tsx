@@ -631,7 +631,7 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
     for (const r of filteredRequisitions) {
       let groupKey = `row_${r.id}`;
       if (r.requisition_code) {
-        const m = r.requisition_code.match(/^((?:SO-REQ|OUT-REQ)-\d+)(?:-\d+)?$/i);
+        const m = r.requisition_code.match(/^((?:SO-REQ|OUT-REQ|PSR-ORD)-\d+)(?:-\d+)?$/i);
         if (m) {
           groupKey = `${r.is_so_purchase ? 'so' : 'out'}_bulk_${m[1]}_${r.status}`;
         }
@@ -649,7 +649,7 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
         return { ...items[0], batch_items: items };
       }
       const first = items[0];
-      const baseCodeMatch = first.requisition_code?.match(/^((?:SO-REQ|OUT-REQ)-\d+)(?:-\d+)?$/i);
+      const baseCodeMatch = first.requisition_code?.match(/^((?:SO-REQ|OUT-REQ|PSR-ORD)-\d+)(?:-\d+)?$/i);
       const baseCode = baseCodeMatch ? baseCodeMatch[1] : first.requisition_code;
       const totalQty = items.reduce((s, it) => s + (Number(it.quantity) || 0), 0);
       const totalAmt = items.reduce((s, it) => s + Number(it.total_amount || Number(it.unit_price || 0) * (it.quantity || 0)), 0);
@@ -658,6 +658,9 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
       return {
         ...first,
         requisition_code: baseCode,
+        product_name: items.length > 1
+          ? `${items.length} Products (${items.map((it) => `${it.product_name} ×${it.quantity}`).join(', ')})`
+          : first.product_name,
         quantity: totalQty,
         total_amount: totalAmt,
         supplier_available_stock: minStock,

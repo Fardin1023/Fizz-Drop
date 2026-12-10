@@ -719,4 +719,96 @@ public class AuthController {
             }
         } catch (Exception ignored) {}
     }
+
+    @GetMapping("/superadmin/profile")
+    public ResponseEntity<?> getSuperadminProfile(
+            @RequestParam(required = false) Long userId,
+            @RequestParam(required = false) String email) {
+        User target = resolveSuperadminUser(userId, email);
+        if (target == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("success", false, "error", "Superadmin account not found."));
+        }
+        Map<String, Object> res = new java.util.HashMap<>();
+        res.put("success", true);
+        res.put("user_id", target.getUserId());
+        res.put("email", target.getEmail());
+        res.put("full_name", target.getFullName() != null ? target.getFullName() : "Superadmin");
+        res.put("profile_picture", target.getProfilePicture() != null ? target.getProfilePicture() : "");
+        return ResponseEntity.ok(res);
+    }
+
+    @PutMapping("/superadmin/profile")
+    public ResponseEntity<?> updateSuperadminProfile(@RequestBody Map<String, Object> body) {
+        Long userId = null;
+        if (body != null && body.get("user_id") != null) {
+            try {
+                userId = Long.parseLong(body.get("user_id").toString());
+            } catch (NumberFormatException ignored) {}
+        }
+        String email = body != null && body.get("email") != null ? body.get("email").toString() : null;
+        User target = resolveSuperadminUser(userId, email);
+        if (target == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("success", false, "error", "Superadmin account not found."));
+        }
+
+        if (body != null && body.containsKey("full_name")) {
+            String fullName = body.get("full_name") != null ? body.get("full_name").toString().trim() : "";
+            if (fullName.isEmpty()) {
+                return ResponseEntity.badRequest()
+                        .body(Map.of("success", false, "error", "Real name cannot be empty."));
+            }
+            target.setFullName(fullName);
+        }
+
+        if (body != null && body.containsKey("profile_picture")) {
+            String pic = body.get("profile_picture") != null ? body.get("profile_picture").toString().trim() : "";
+            if (!pic.isEmpty()) {
+                String base64Part = pic.contains(",") ? pic.substring(pic.indexOf(",") + 1) : pic;
+                try {
+                    byte[] decoded = java.util.Base64.getDecoder().decode(base64Part);
+                    if (decoded.length > 100 * 1024) {
+                        return ResponseEntity.badRequest()
+                                .body(Map.of("success", false, "error", "Profile picture size must not exceed 100 KB."));
+                    }
+                } catch (IllegalArgumentException e) {
+                    return ResponseEntity.badRequest()
+                            .body(Map.of("success", false, "error", "Invalid image data."));
+                }
+                target.setProfilePicture(pic);
+            } else {
+                target.setProfilePicture(null);
+            }
+        }
+
+        target.setUpdatedDate(java.time.LocalDateTime.now());
+        User saved = userRepository.save(target);
+
+        Map<String, Object> res = new java.util.HashMap<>();
+        res.put("success", true);
+        res.put("user_id", saved.getUserId());
+        res.put("email", saved.getEmail());
+        res.put("full_name", saved.getFullName() != null ? saved.getFullName() : "Superadmin");
+        res.put("profile_picture", saved.getProfilePicture() != null ? saved.getProfilePicture() : "");
+        res.put("message", "Account settings saved successfully.");
+        return ResponseEntity.ok(res);
+    }
+
+    private User resolveSuperadminUser(Long userId, String email) {
+        if (userId != null) {
+            Optional<User> byId = userRepository.findById(userId);
+            if (byId.isPresent()) return byId.get();
+        }
+        if (email != null && !email.trim().isEmpty()) {
+            Optional<User> byEmail = userRepository.findByEmail(email.trim());
+            if (byEmail.isPresent()) return byEmail.get();
+        }
+        Optional<User> defaultAdmin = userRepository.findByEmail("superadmin@fizzdrop.com");
+        if (defaultAdmin.isPresent()) return defaultAdmin.get();
+        return userRepository.findAll().stream()
+                .filter(u -> Long.valueOf(1L).equals(u.getRoleId()))
+                .findFirst()
+                .orElse(null);
+    }
 }

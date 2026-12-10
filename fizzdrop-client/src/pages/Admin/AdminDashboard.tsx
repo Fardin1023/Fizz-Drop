@@ -94,6 +94,21 @@ export const AdminDashboard: React.FC = () => {
     }
   });
   const [isWalletModalOpen, setIsWalletModalOpen] = useState<boolean>(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
+  const [supplierDepotName, setSupplierDepotName] = useState<string>('Central Beverage Depot');
+
+  useEffect(() => {
+    const uid = user?.user_id || 4;
+    const token = localStorage.getItem('fizzdrop_token');
+    fetch(`http://localhost:8080/api/v1/supplier/profile?userId=${uid}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.business_name) setSupplierDepotName(d.business_name);
+      })
+      .catch(() => {});
+  }, [user?.user_id]);
 
   const fetchWallet = async () => {
     try {
@@ -262,9 +277,9 @@ export const AdminDashboard: React.FC = () => {
     },
     {
       id: 'superadmin-history' as const,
-      label: 'Superadmin History',
-      shortLabel: 'Superadmin History',
-      desc: 'Products purchased from Superadmin by date, price, and size',
+      label: 'Supplier History',
+      shortLabel: 'Supplier History',
+      desc: 'Stocks purchased from Superadmin by supplier & Sales Officer with monthly/yearly spend totals',
       icon: ClipboardList,
       gradient: 'from-emerald-700 via-teal-700 to-emerald-900',
       badge: 'Ledger',
@@ -312,16 +327,26 @@ export const AdminDashboard: React.FC = () => {
       <div className="sticky top-0 z-50 bg-[#DEFDEF]/95 backdrop-blur-md border-b border-[#BFC8C5] shadow-xs">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2">
           {/* Top Row: Title, Role Badge, Home Navigation, and Controls */}
-          <div className="flex items-center justify-between gap-2.5">
+          <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
-              {/* Home / Storefront Navigation Button */}
+              {/* Mobile Hamburger Menu Button */}
+              <button
+                type="button"
+                onClick={() => setIsMobileMenuOpen((prev) => !prev)}
+                className="md:hidden p-1.5 rounded-lg text-[#15221C] hover:bg-[#C8F1E8] border border-[#BFC8C5]/70 bg-[#EEF9FA] shrink-0 cursor-pointer"
+                aria-label="Open Supplier Menu"
+              >
+                <Menu className="w-4 h-4" />
+              </button>
+
+              {/* Home / Storefront Navigation Button (Desktop) */}
               <Link
                 to="/"
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold text-[#15221C] hover:text-[#0E1813] bg-[#EEF9FA] hover:bg-[#C8F1E8] border border-[#BFC8C5] transition-colors shadow-2xs shrink-0"
+                className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold text-[#15221C] hover:text-[#0E1813] bg-[#EEF9FA] hover:bg-[#C8F1E8] border border-[#BFC8C5] transition-colors shadow-2xs shrink-0"
                 title="Return to Customer Storefront / Home"
               >
                 <Home className="w-3.5 h-3.5 text-[#15221C]" />
-                <span className="hidden sm:inline">Storefront</span>
+                <span>Storefront</span>
               </Link>
 
               <img
@@ -330,13 +355,15 @@ export const AdminDashboard: React.FC = () => {
                 className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl object-cover shadow-xs border border-[#BFC8C5] shrink-0 transform hover:scale-105 transition-transform"
               />
 
-              <span className="font-oswald font-bold tracking-tight uppercase text-[#15221C] text-xs sm:text-sm truncate">
-                Regional Supplier & Logistics Portal
-              </span>
+              <div className="flex flex-col md:flex-row md:items-center gap-0.5 md:gap-2 min-w-0">
+                <span className="font-oswald font-bold tracking-tight uppercase text-[#15221C] text-[11px] sm:text-sm truncate leading-tight">
+                  Regional Supplier &amp; Logistics Portal
+                </span>
 
-              <span className="hidden sm:inline-flex rounded-full font-mono font-bold text-[9px] px-2 py-0.5 bg-[#C8F1E8] text-[#15221C] border border-[#BFC8C5] uppercase tracking-wider shrink-0">
-                {isSuperadmin ? 'Role 4: Superadmin' : 'Role 3: Supplier'}
-              </span>
+                <span className="inline-flex self-start md:self-auto rounded-full font-mono font-bold text-[8px] sm:text-[9px] px-1.5 sm:px-2 py-0.5 bg-[#C8F1E8] text-[#15221C] border border-[#BFC8C5] uppercase tracking-wider shrink-0">
+                  {isSuperadmin ? 'Role 4: Superadmin' : 'Role 3: Supplier'}
+                </span>
+              </div>
             </div>
 
             {/* User Controls */}
@@ -363,7 +390,7 @@ export const AdminDashboard: React.FC = () => {
                     ৳{walletBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
                 </div>
-                <span className="text-[9px] px-1.5 py-0.5 rounded-md bg-[#C8F1E8] text-[#15221C] border border-[#BFC8C5] font-sans font-bold ml-0.5 hidden sm:inline">
+                <span className="text-[9px] px-1.5 py-0.5 rounded-md bg-[#C8F1E8] text-[#15221C] border border-[#BFC8C5] font-sans font-bold ml-0.5">
                   + Top Up
                 </span>
               </button>
@@ -380,6 +407,52 @@ export const AdminDashboard: React.FC = () => {
               />
             </div>
           </div>
+
+          {/* Mobile Hamburger Dropdown Menu (< md) */}
+          {isMobileMenuOpen && (
+            <div className="md:hidden mt-2.5 pt-2.5 border-t border-[#BFC8C5] space-y-2">
+              <div className="grid grid-cols-2 gap-1.5">
+                {navSections.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      handleTabChange(t.id);
+                      setIsMobileMenuOpen(false);
+                    }}
+                    className={`px-2.5 py-2 rounded-xl text-xs font-semibold text-left border transition cursor-pointer truncate ${
+                      activeTab === t.id
+                        ? 'bg-[#FFE8BD] border-[#BFC8C5] text-[#15221C] font-bold'
+                        : 'bg-[#EEF9FA] border-[#BFC8C5]/70 text-[#4A5852]'
+                    }`}
+                  >
+                    {t.shortLabel}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-2 pt-1">
+                <Link
+                  to="/"
+                  onClick={() => setIsMobileMenuOpen(false)}
+                  className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl bg-[#EEF9FA] border border-[#BFC8C5] text-xs font-bold text-[#15221C]"
+                >
+                  <Home className="w-3.5 h-3.5" />
+                  <span>Storefront</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMobileMenuOpen(false);
+                    logout();
+                  }}
+                  className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700 cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Logout</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -399,7 +472,32 @@ export const AdminDashboard: React.FC = () => {
         />
 
         {/* Dynamic Main Content Workspace */}
-        <main className="flex-1 min-w-0 overflow-x-hidden">
+        <main className="flex-1 min-w-0 overflow-x-hidden pb-20 md:pb-6 space-y-3">
+          {/* Mobile Supplier Identity & Depot Bar (< md) */}
+          <div className="md:hidden rounded-2xl bg-[#EEF9FA] border border-[#BFC8C5] px-3 py-2.5 flex items-center justify-between gap-2 shadow-2xs">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="relative shrink-0">
+                <img
+                  src={supplierLogo}
+                  alt="Supplier"
+                  className="w-8 h-8 rounded-full object-cover border border-[#BFC8C5]"
+                />
+                <span className="absolute bottom-0 right-0 w-2 h-2 rounded-full bg-[#27C93F] border border-white" />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[#15221C] truncate">
+                  {(() => {
+                    const raw = (user?.email || 'Dhaka supplier1').split('@')[0].replace(/[._-]/g, ' ');
+                    return raw.charAt(0).toUpperCase() + raw.slice(1);
+                  })()}
+                </p>
+                <p className="text-[10px] text-[#4A5852] truncate">{user?.email || 'supplier@fizzdrop.com'}</p>
+              </div>
+            </div>
+            <span className="px-2 py-1 rounded-full bg-[#C8F1E8] border border-[#BFC8C5] text-[10px] font-bold text-[#15221C] truncate max-w-[155px] shrink-0">
+              Depot: {supplierDepotName}
+            </span>
+          </div>
           {activeTab === 'outlet-requests' && (
             <SupplierOutletRequisitions
               userId={user?.user_id || 4}

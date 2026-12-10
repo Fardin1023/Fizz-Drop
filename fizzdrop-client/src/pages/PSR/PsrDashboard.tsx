@@ -1,5 +1,5 @@
 import { LoadingIndicator } from '../../components/common/LoadingIndicator';
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import AdminLogin from '../Admin/AdminLogin';
@@ -10,6 +10,7 @@ import { NotificationDropdown } from '../../components/Notifications/Notificatio
 import { NotificationPopup } from '../../components/Notifications/NotificationPopup';
 import psrLogo from '../../assets/img/psr-logo.jpg';
 import { PsrSidebarNav } from './PsrSidebarNav';
+import { PsrOrderHistoryLedger } from './PsrOrderHistoryLedger';
 import {
   Store,
   ShoppingCart,
@@ -31,6 +32,7 @@ import {
   Calendar,
   Sparkles,
   ChevronRight,
+  ChevronDown,
   ClipboardList,
   Truck,
   Target,
@@ -68,11 +70,12 @@ export default function PsrDashboard() {
   const { user, isAuthenticated, isPsr, isSuperadmin, isLoading, loginAsPsr, logout } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const validTabs = ['outlets', 'orders', 'refunds', 'visits', 'offers'];
+  const validTabs = ['outlets', 'orders', 'order-history', 'refunds', 'visits', 'offers'];
   const initialTab = (searchParams.get('tab') as any) || 'outlets';
-  const [activeTab, setActiveTab] = useState<'outlets' | 'orders' | 'refunds' | 'visits' | 'offers'>(
+  const [activeTab, setActiveTab] = useState<'outlets' | 'orders' | 'order-history' | 'refunds' | 'visits' | 'offers'>(
     validTabs.includes(initialTab) ? initialTab : 'outlets'
   );
+  const [isPsrDetailsOpen, setIsPsrDetailsOpen] = useState<boolean>(false);
 
   useEffect(() => {
     const t = searchParams.get('tab') as any;
@@ -102,6 +105,17 @@ export default function PsrDashboard() {
   };
   const [data, setData] = useState<PsrData | null>(null);
   const groupedOrders = useMemo(() => groupBulkOrders(data?.orders || []), [data?.orders]);
+  const incomingFieldOrders = useMemo(
+    () =>
+      groupedOrders.filter(
+        (ord: any) =>
+          !ord.status ||
+          ord.status === 'SUBMITTED_TO_PSR' ||
+          ord.status === 'PENDING' ||
+          ord.status === 'NEW'
+      ),
+    [groupedOrders]
+  );
   const [loading, setLoading] = useState<boolean>(true);
   
   const [searchQuery, setSearchQuery] = useState('');
@@ -153,6 +167,10 @@ export default function PsrDashboard() {
   const paramPsrId = searchParams.get('psrId') ? Number(searchParams.get('psrId')) : null;
   const authPsrId = user?.pre_sales_officer?.id;
   const activePsrId = paramPsrId || authPsrId || data?.psr?.id || (allPsrs.length > 0 ? allPsrs[0].id : 1);
+  const activePsrIdRef = useRef<number>(activePsrId);
+  useEffect(() => {
+    activePsrIdRef.current = activePsrId;
+  }, [activePsrId]);
   const activeUserId = data?.psr?.user_id || ((user as any)?.role === 'PSR' ? (user as any)?.user_id : undefined) || (activePsrId ? 200 + activePsrId : 201);
 
   // Notifications
@@ -182,10 +200,10 @@ export default function PsrDashboard() {
     }
   }, []);
 
-  const loadDashboard = useCallback(async (overrideId?: number) => {
-    const idToFetch = overrideId || activePsrId;
+  const loadDashboard = useCallback(async (overrideId?: number, silent = false) => {
+    const idToFetch = overrideId || activePsrIdRef.current;
     if (!idToFetch) return;
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const url = `http://localhost:8080/api/v1/psr/dashboard?psrId=${idToFetch}`;
       const res = await fetch(url);
@@ -193,11 +211,13 @@ export default function PsrDashboard() {
         const json = await res.json();
         setData(json);
       }
-      fetchPsrOffers(idToFetch);
+      if (!silent) {
+        fetchPsrOffers(idToFetch);
+      }
     } catch (e) {
       console.error('Error fetching PSR dashboard:', e);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [fetchPsrOffers]);
 
@@ -314,7 +334,7 @@ export default function PsrDashboard() {
 
   const [submittingToSoId, setSubmittingToSoId] = useState<number | null>(null);
 
-  // Real-time listener for incoming Outlet Orders & Sales Officer Responses via BroadcastChannel
+  // Real-time listener & background polling for incoming Outlet Orders & Sales Officer Responses
   useEffect(() => {
     let channel: BroadcastChannel | null = null;
     try {
@@ -322,18 +342,25 @@ export default function PsrDashboard() {
       channel.onmessage = (event) => {
         if (
           event.data?.type === 'OUTLET_ORDER_TO_PSR' ||
+          event.data?.type === 'NEW_REQUISITION' ||
           event.data?.type === 'SO_ORDER_APPROVED' ||
           event.data?.type === 'SO_STOCK_REQUEST_FOR_OUTLET' ||
           event.data?.type === 'SUPPLIER_DISPATCHED_TO_OUTLET' ||
           event.data?.type === 'SO_ORDER_DISPATCHED' ||
           event.data?.type === 'SO_REFUND_APPROVED'
         ) {
-          loadDashboard();
+          loadDashboard(undefined, true);
         }
       };
     } catch (ignored) {}
 
+    // Periodic background sync so cross-browser / cross-device outlet requests appear automatically
+    const pollInterval = setInterval(() => {
+      loadDashboard(undefined, true);
+    }, 4000);
+
     return () => {
+      clearInterval(pollInterval);
       if (channel) channel.close();
     };
   }, [loadDashboard]);
@@ -341,7 +368,7 @@ export default function PsrDashboard() {
   // Auto-refresh when popup notification arrives for this PSR
   useEffect(() => {
     if (popupNotification && popupNotification.recipient_role === 'PSR') {
-      loadDashboard();
+      loadDashboard(undefined, true);
     }
   }, [popupNotification, loadDashboard]);
 
@@ -356,10 +383,18 @@ export default function PsrDashboard() {
           : [order];
 
       let lastData: any = null;
-      for (const item of itemsToSubmit) {
+      for (let i = 0; i < itemsToSubmit.length; i++) {
+        const item = itemsToSubmit[i];
         const res = await fetch(`http://localhost:8080/api/v1/psr/orders/${item.id}/submit-to-so`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            suppress_notification: i > 0,
+            batch_order_code: order.order_code,
+            batch_total_quantity: order.quantity,
+            batch_product_summary: order.product_name,
+            batch_total_amount: order.total_amount,
+          }),
         });
         const resData = await res.json();
         if (!res.ok) throw new Error(resData.error || resData.message || 'Failed to submit order to Sales Officer');
@@ -715,7 +750,100 @@ export default function PsrDashboard() {
 
       {/* Top Navigation Bar */}
       <header className="sticky top-0 z-40 bg-[#f7fbff]/95 backdrop-blur-md border-b border-[#c4dde9] px-4 sm:px-6 py-3 shadow-xs">
-        <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+        {/* Mobile Header (< md): PSR Profile Box (with Details Dropdown) on Left + Notification Icon on Top Right */}
+        <div className="md:hidden space-y-2">
+          <div className="flex items-center justify-between gap-2.5">
+            <button
+              type="button"
+              onClick={() => setIsPsrDetailsOpen((prev) => !prev)}
+              aria-expanded={isPsrDetailsOpen}
+              className="flex-1 min-w-0 rounded-2xl bg-white hover:bg-[#e8f4ff] border border-[#c4dde9] px-3 py-2 shadow-2xs flex items-center justify-between gap-2 transition cursor-pointer text-left"
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <img
+                  src={psrLogo}
+                  alt="PSR Representative"
+                  className="h-8 w-8 rounded-xl object-cover border border-[#c4dde9] shrink-0 bg-white"
+                />
+                <span className="text-sm font-black tracking-tight text-[#0F172A] truncate">
+                  {data?.psr?.name || 'Pre-Sales Officer'}
+                </span>
+              </div>
+              <ChevronDown
+                className={`h-4 w-4 text-[#0284c7] shrink-0 transition-transform duration-200 ${
+                  isPsrDetailsOpen ? 'rotate-180' : ''
+                }`}
+              />
+            </button>
+
+            <div className="shrink-0">
+              <NotificationDropdown
+                notifications={notifications}
+                unreadCount={unreadCount}
+                onMarkAsRead={markAsRead}
+                onMarkAllAsRead={markAllAsRead}
+                onDeleteNotification={deleteNotification}
+                onClearOldNotifications={clearOldNotifications}
+                onSelectNotification={handleNotificationClick}
+                isScrolled={true}
+              />
+            </div>
+          </div>
+
+          {isPsrDetailsOpen && (
+            <div className="w-full rounded-2xl bg-white border border-[#c4dde9] shadow-lg p-3.5 space-y-2.5 text-xs text-[#0F172A]">
+              <div className="flex flex-wrap items-center gap-2 pb-2 border-b border-[#c4dde9]/70">
+                <span className="text-[10px] uppercase tracking-wider font-bold bg-[#f7fbff] text-[#0F172A] border border-[#c4dde9] px-2.5 py-0.5 rounded-full">
+                  Pre-Sales Field Representative
+                </span>
+                <span className="text-[10px] bg-[#d6ecff] text-[#0F172A] border border-[#c4dde9] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1.5">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#0284c7] animate-pulse" /> Live Field Duty
+                </span>
+              </div>
+
+              <div className="space-y-1.5 text-xs">
+                <div className="flex items-center gap-2 text-[#334155]">
+                  <Phone className="h-3.5 w-3.5 text-[#0284c7] shrink-0" />
+                  <span className="font-mono font-semibold text-[#0F172A]">
+                    {data?.psr?.phone || '+8801819001101'}
+                  </span>
+                </div>
+                <div className="flex items-start gap-2 text-[#334155]">
+                  <Building2 className="h-3.5 w-3.5 text-[#0284c7] shrink-0 mt-0.5" />
+                  <span>
+                    Reporting to Sales Officer:{' '}
+                    <strong className="text-[#0F172A]">
+                      {data?.sales_officer?.name || data?.psr?.sales_officer_name || 'Assigned Officer'}
+                    </strong>
+                  </span>
+                </div>
+                <div className="flex items-start gap-2 text-[#334155]">
+                  <Truck className="h-3.5 w-3.5 text-[#0284c7] shrink-0 mt-0.5" />
+                  <span>
+                    Supplier:{' '}
+                    <strong className="text-[#0F172A]">
+                      {data?.psr?.supplier_name || 'Dhaka Metropolitan & Central Beverage Logistics Hub'}
+                    </strong>
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#c4dde9]/70 bg-[#f7fbff] rounded-xl p-2.5 border border-[#c4dde9]">
+                <div>
+                  <p className="text-[#64748B] uppercase font-semibold text-[10px]">Territory Area</p>
+                  <p className="font-bold text-xs text-[#0F172A] mt-0.5">{data?.assigned_area || 'Dhaka Region'}</p>
+                </div>
+                <div>
+                  <p className="text-[#64748B] uppercase font-semibold text-[10px]">Designated Sub-Route</p>
+                  <p className="font-bold text-xs text-[#0F172A] mt-0.5 break-words">{data?.sub_route || 'Daily Outlets Route'}</p>
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Desktop Header (md+): Unchanged */}
+        <div className="hidden md:flex max-w-7xl mx-auto flex-row items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <img
               src={psrLogo}
@@ -740,14 +868,95 @@ export default function PsrDashboard() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 w-full sm:w-auto justify-between sm:justify-end">
-            {/* Logged-in PSR Identity Pill */}
+          <div className="flex items-center gap-2.5 justify-end">
+            {/* Clickable PSR Profile Box with Details Dropdown */}
             {(data?.psr || user?.pre_sales_officer) && (
-              <div className="flex items-center gap-1.5 bg-[#f7fbff] px-3 py-1.5 rounded-xl border border-[#c4dde9] text-xs shadow-2xs font-medium text-[#0F172A] max-w-[230px] sm:max-w-none">
-                <User className="h-3.5 w-3.5 text-[#475569] shrink-0" />
-                <span className="truncate">
-                  {data?.psr?.name || user?.pre_sales_officer?.name} ({data?.psr?.psr_code || user?.pre_sales_officer?.psr_code || 'PSR'} - {data?.psr?.assigned_area || user?.pre_sales_officer?.assigned_area || 'Territory'})
-                </span>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setIsPsrDetailsOpen((prev) => !prev)}
+                  aria-expanded={isPsrDetailsOpen}
+                  className="rounded-xl bg-gradient-to-r from-[#e8f4ff] to-[#f7fbff] hover:from-[#d6ecff] hover:to-[#e8f4ff] border border-[#c4dde9] px-3 py-1.5 shadow-2xs flex items-center gap-2.5 transition cursor-pointer text-left"
+                >
+                  <img
+                    src={psrLogo}
+                    alt="PSR Representative"
+                    className="h-7 w-7 rounded-lg object-cover border border-[#c4dde9] shrink-0 bg-white"
+                  />
+                  <span className="text-xs font-bold tracking-tight text-[#0F172A] truncate max-w-[160px] lg:max-w-[220px]">
+                    {data?.psr?.name || user?.pre_sales_officer?.name || 'Pre-Sales Officer'}
+                  </span>
+                  <ChevronDown
+                    className={`h-3.5 w-3.5 text-[#0284c7] shrink-0 transition-transform duration-200 ${
+                      isPsrDetailsOpen ? 'rotate-180' : ''
+                    }`}
+                  />
+                </button>
+
+                {isPsrDetailsOpen && (
+                  <div className="absolute right-0 top-full mt-2 z-50 w-80 sm:w-96 rounded-2xl bg-white border border-[#c4dde9] shadow-xl p-4 space-y-3 text-xs text-[#0F172A]">
+                    <div className="flex flex-wrap items-center gap-2 pb-2.5 border-b border-[#c4dde9]/70">
+                      <span className="text-[10px] uppercase tracking-wider font-bold bg-[#f7fbff] text-[#0F172A] border border-[#c4dde9] px-2.5 py-0.5 rounded-full">
+                        Pre-Sales Field Representative
+                      </span>
+                      <span className="text-[10px] bg-[#d6ecff] text-[#0F172A] border border-[#c4dde9] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1.5">
+                        <span className="h-1.5 w-1.5 rounded-full bg-[#0284c7] animate-pulse" /> Live Field Duty
+                      </span>
+                    </div>
+
+                    <div className="space-y-2 text-xs">
+                      <div className="flex items-center gap-2 text-[#334155]">
+                        <Phone className="h-3.5 w-3.5 text-[#0284c7] shrink-0" />
+                        <span className="font-mono font-semibold text-[#0F172A]">
+                          {data?.psr?.phone || '+8801819001101'}
+                        </span>
+                      </div>
+
+                      <div className="flex items-start gap-2 text-[#334155]">
+                        <Building2 className="h-3.5 w-3.5 text-[#0284c7] shrink-0 mt-0.5" />
+                        <span>
+                          Reporting to Sales Officer:{' '}
+                          <strong className="text-[#0F172A]">
+                            {data?.sales_officer?.name || data?.psr?.sales_officer_name || 'Assigned Officer'}
+                          </strong>
+                        </span>
+                      </div>
+
+                      <div className="flex items-start gap-2 text-[#334155]">
+                        <Truck className="h-3.5 w-3.5 text-[#0284c7] shrink-0 mt-0.5" />
+                        <span>
+                          Supplier:{' '}
+                          <strong className="text-[#0F172A]">
+                            {data?.psr?.supplier_name || 'Dhaka Metropolitan & Central Beverage Logistics Hub'}
+                          </strong>
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-[#c4dde9]/70 bg-[#f7fbff] rounded-xl p-3 border border-[#c4dde9]">
+                      <div>
+                        <p className="text-[#64748B] uppercase font-semibold text-[10px]">Territory Area</p>
+                        <p className="font-bold text-xs text-[#0F172A] mt-0.5">
+                          {data?.assigned_area || 'Dhaka Region'}
+                        </p>
+                      </div>
+                      <div>
+                        <p className="text-[#64748B] uppercase font-semibold text-[10px]">Designated Sub-Route</p>
+                        <p className="font-bold text-xs text-[#0F172A] mt-0.5 break-words">
+                          {data?.sub_route || 'Daily Outlets Route'}
+                        </p>
+                      </div>
+                      <div className="sm:col-span-2 pt-1.5 border-t border-[#c4dde9]/60">
+                        <p className="text-[#64748B] uppercase font-semibold text-[10px] flex items-center gap-1">
+                          <Truck className="h-3 w-3 text-[#475569]" /> Dedicated Supplier Hub
+                        </p>
+                        <p className="font-bold text-xs text-[#0F172A] mt-0.5 break-words">
+                          {data?.psr?.supplier_name || 'Dhaka Metropolitan & Central Beverage Logistics Hub'}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -785,14 +994,15 @@ export default function PsrDashboard() {
           psrCode={data?.psr?.psr_code || user?.pre_sales_officer?.psr_code || 'PSR'}
           subRoute={data?.sub_route || 'Assigned Sub-Route'}
           outletsCount={data?.outlets?.length || 0}
-          ordersCount={groupedOrders.length}
+          ordersCount={incomingFieldOrders.length}
+          orderHistoryCount={data?.orders?.length || 0}
           refundsCount={data?.refunds?.length || 0}
           visitsCount={data?.visits?.length || 0}
           offersCount={tradeOffers.length}
           onLogout={handleLogout}
         />
 
-      <main className="flex-1 min-w-0 p-4 sm:p-6 flex flex-col gap-5">
+      <main className="flex-1 min-w-0 p-3 sm:p-4 flex flex-col gap-3">
         {loading && !data ? (
           <div className="py-32 flex flex-col items-center justify-center gap-3">
             <RefreshCw className="h-9 w-9 text-[#0284c7] animate-spin" />
@@ -801,66 +1011,9 @@ export default function PsrDashboard() {
           </div>
         ) : (
           <>
-        {/* Assigned Hierarchy Banner */}
-        <div className="rounded-2xl bg-gradient-to-r from-[#d6ecff] via-[#e8f4ff] to-[#f7fbff] p-5 text-[#0F172A] border border-[#c4dde9] shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-4">
-            <img
-              src={psrLogo}
-              alt="PSR Representative"
-              className="h-16 w-16 sm:h-20 sm:w-20 rounded-2xl object-cover shadow-xs border border-[#c4dde9] shrink-0 bg-white"
-            />
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <span className="text-xs uppercase tracking-wider font-bold bg-[#f7fbff] text-[#0F172A] border border-[#c4dde9] px-2.5 py-0.5 rounded-full">
-                  Pre-Sales Field Representative
-                </span>
-                <span className="text-xs bg-[#d6ecff] text-[#0F172A] border border-[#c4dde9] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1.5">
-                  <span className="h-2 w-2 rounded-full bg-[#0284c7] animate-pulse" /> Live Field Duty
-                </span>
-              </div>
-              <h2 className="text-2xl font-black tracking-tight text-[#0F172A]">{data?.psr?.name || 'Pre-Sales Officer'}</h2>
-              <p className="text-sm text-[#334155] flex flex-wrap items-center gap-3">
-                <span className="flex items-center gap-1">
-                  <Phone className="h-3.5 w-3.5 text-[#475569]" /> {data?.psr?.phone || '+8801819001101'}
-                </span>
-                <span>•</span>
-                <span className="flex items-center gap-1">
-                  <Building2 className="h-3.5 w-3.5 text-[#475569]" /> Reporting to Sales Officer: <strong className="underline underline-offset-2 text-[#0F172A]">{data?.sales_officer?.name || data?.psr?.sales_officer_name || 'Assigned Officer'}</strong>
-                </span>
-                <span>•</span>
-                <span className="flex items-center gap-1">
-                  <Truck className="h-3.5 w-3.5 text-[#475569]" /> Supplier: <strong className="underline underline-offset-2 text-[#0F172A]">{data?.psr?.supplier_name || 'Dhaka Metropolitan & Central Beverage Logistics Hub'}</strong>
-                </span>
-              </p>
-            </div>
-          </div>
-
-          <div className="bg-[#f7fbff] rounded-xl p-3 px-4 border border-[#c4dde9] shadow-2xs flex flex-col sm:flex-row sm:items-center gap-4 text-xs">
-            <div>
-              <p className="text-[#64748B] uppercase font-semibold text-[10px]">Territory Area</p>
-              <p className="font-bold text-sm text-[#0F172A]">{data?.assigned_area || 'Dhaka Region'}</p>
-            </div>
-            <div className="hidden sm:block h-8 w-px bg-[#c4dde9]" />
-            <div>
-              <p className="text-[#64748B] uppercase font-semibold text-[10px]">Designated Sub-Route</p>
-              <p className="font-bold text-sm max-w-xs truncate text-[#0F172A]" title={data?.sub_route}>
-                {data?.sub_route || 'Daily Outlets Route'}
-              </p>
-            </div>
-            <div className="hidden sm:block h-8 w-px bg-[#c4dde9]" />
-            <div>
-              <p className="text-[#64748B] uppercase font-semibold text-[10px] flex items-center gap-1">
-                <Truck className="h-3 w-3 text-[#475569]" /> Dedicated Supplier Hub
-              </p>
-              <p className="font-bold text-sm max-w-[220px] truncate text-[#0F172A]" title={data?.psr?.supplier_name || 'Dhaka Metropolitan & Central Beverage Logistics Hub'}>
-                {data?.psr?.supplier_name || 'Dhaka Metropolitan & Central Beverage Logistics Hub'}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        {/* Stats Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        {/* Stats Cards (Desktop Only; Sub-Route Outlets Tab Only) */}
+        {activeTab === 'outlets' && (
+        <div className="hidden md:grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <div className="bg-[#f7fbff] border border-[#c4dde9] hover:border-[#b7c4cd] rounded-xl p-4 shadow-2xs hover:shadow-sm transition flex items-center justify-between">
             <div>
               <p className="text-xs text-[#475569] font-medium">Assigned Outlets</p>
@@ -921,6 +1074,7 @@ export default function PsrDashboard() {
             </div>
           </div>
         </div>
+        )}
 
         {/* Contextual Search & Batch Action Bar */}
         {(activeTab === 'outlets' || activeTab === 'orders') && (
@@ -928,7 +1082,7 @@ export default function PsrDashboard() {
             <span className="text-xs font-bold text-[#0F172A] uppercase tracking-wider">
               {activeTab === 'outlets'
                 ? `Sub-Route Outlets (${data?.outlets?.length || 0})`
-                : `Field Orders (${groupedOrders.length})`}
+                : `Field Orders (${incomingFieldOrders.length})`}
             </span>
 
             {activeTab === 'outlets' && (
@@ -1209,21 +1363,23 @@ export default function PsrDashboard() {
           <div className="bg-[#f7fbff] border border-[#c4dde9] rounded-2xl overflow-hidden shadow-xs">
             <div className="p-4 border-b border-[#c4dde9] bg-[#d6ecff]/30 flex items-center justify-between">
               <div>
-                <h3 className="font-bold text-[#0F172A]">Field Orders Collected from Outlets</h3>
+                <h3 className="font-bold text-[#0F172A]">Incoming Field Order Requests</h3>
                 <p className="text-xs text-[#475569]">
-                  Every order booked physically by this PSR is routed to Sales Officer for fulfillment.
+                  New incoming outlet requests awaiting submission to Sales Officer. Processed records are in Order History.
                 </p>
               </div>
               <span className="text-xs font-bold bg-[#d6ecff] text-[#0F172A] border border-[#c4dde9] px-3 py-1 rounded-full">
-                {groupedOrders.length} Total Orders
+                {incomingFieldOrders.length} Incoming Requests
               </span>
             </div>
 
-            {groupedOrders.length === 0 ? (
+            {incomingFieldOrders.length === 0 ? (
               <div className="p-12 text-center text-[#475569]">
                 <ShoppingCart className="h-10 w-10 mx-auto mb-2 text-[#b7c4cd]" />
-                <p className="font-medium text-[#0F172A]">No field orders taken yet</p>
-                <p className="text-xs mt-1 text-[#475569]">Visit your assigned sub-route outlets and click "Take Order".</p>
+                <p className="font-medium text-[#0F172A]">No incoming field order requests</p>
+                <p className="text-xs mt-1 text-[#475569]">
+                  New outlet requests will appear here. All processed orders are available in Order History.
+                </p>
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -1243,7 +1399,7 @@ export default function PsrDashboard() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#c4dde9]/60">
-                    {groupedOrders.map((ord: any, idx: number) => {
+                    {incomingFieldOrders.map((ord: any, idx: number) => {
                       const ordId = ord.id ?? ord.ID ?? ord.order_code ?? ord.ORDER_CODE ?? idx;
                       const isSubmitted = ord.status === 'SUBMITTED_TO_SO' || ord.status === 'SUBMITTED_TO_PSR';
                       const isApproved = ord.status === 'APPROVED_BY_SO' || ord.status === 'REQUISITIONED_FROM_SUPPLIER';
@@ -1597,6 +1753,15 @@ export default function PsrDashboard() {
               </div>
             )}
           </div>
+        )}
+
+        {/* Tab 6: Order History Ledger */}
+        {activeTab === 'order-history' && (
+          <PsrOrderHistoryLedger
+            orders={data?.orders || []}
+            outlets={data?.outlets || []}
+            products={data?.products || []}
+          />
         )}
           </>
         )}

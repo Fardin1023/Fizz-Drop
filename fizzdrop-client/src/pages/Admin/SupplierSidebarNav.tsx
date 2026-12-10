@@ -17,6 +17,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Sparkles,
+  MoreHorizontal,
+  X,
 } from 'lucide-react';
 import supplierLogo from '../../assets/img/supplier-logo.jpg';
 
@@ -56,6 +58,7 @@ export const SupplierSidebarNav: React.FC<SupplierSidebarNavProps> = ({
   onLogout,
 }) => {
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
+  const [isMoreOpen, setIsMoreOpen] = useState<boolean>(false);
 
   // Formatted User Name
   const rawName = userEmail.split('@')[0].replace(/[._-]/g, ' ');
@@ -111,8 +114,8 @@ export const SupplierSidebarNav: React.FC<SupplierSidebarNavProps> = ({
     },
     {
       id: 'superadmin-history' as SupplierTab,
-      label: 'Superadmin History',
-      shortLabel: 'Superadmin History',
+      label: 'Supplier History',
+      shortLabel: 'Supplier History',
       icon: History,
     },
     {
@@ -141,9 +144,114 @@ export const SupplierSidebarNav: React.FC<SupplierSidebarNavProps> = ({
     },
   ];
 
+  const primaryMobileTabs: Array<{ id: SupplierTab; label: string; icon: React.FC<{ className?: string }> }> = [
+    { id: 'outlet-requests', label: 'Dashboard', icon: Store },
+    { id: 'stock-sales-dispatch', label: 'Sales Insights', icon: TrendingUp },
+    { id: 'delivery-fleet', label: 'Deliveries', icon: Truck },
+    { id: 'request', label: 'Request Stock', icon: Package },
+  ];
+
+  const primaryIds = new Set(primaryMobileTabs.map((t) => t.id));
+  const moreMobileItems = navItems.filter((item) => !primaryIds.has(item.id));
+
   return (
+    <>
+    {/* Mobile Fixed Bottom Navigation Bar (< md) */}
+    <nav
+      className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#DEFDEF]/95 backdrop-blur-md border-t border-[#BFC8C5] shadow-lg px-2 py-1.5"
+      aria-label="Supplier Mobile Navigation"
+    >
+      <div className="grid grid-cols-5 gap-1">
+        {primaryMobileTabs.map((item) => {
+          const Icon = item.icon;
+          const isActive = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => {
+                setIsMoreOpen(false);
+                onTabChange(item.id);
+              }}
+              className={`flex flex-col items-center justify-center py-1 px-1 rounded-xl transition cursor-pointer ${
+                isActive ? 'text-[#15221C] font-bold bg-[#C8F1E8]/80' : 'text-[#4A5852] hover:text-[#15221C]'
+              }`}
+            >
+              <Icon className="w-4 h-4 mb-0.5" />
+              <span className="text-[10px] leading-tight truncate max-w-full">{item.label}</span>
+            </button>
+          );
+        })}
+
+        <button
+          type="button"
+          onClick={() => setIsMoreOpen((prev) => !prev)}
+          className={`flex flex-col items-center justify-center py-1 px-1 rounded-xl transition cursor-pointer ${
+            isMoreOpen || !primaryIds.has(activeTab)
+              ? 'text-[#15221C] font-bold bg-[#C8F1E8]/80'
+              : 'text-[#4A5852] hover:text-[#15221C]'
+          }`}
+        >
+          <MoreHorizontal className="w-4 h-4 mb-0.5" />
+          <span className="text-[10px] leading-tight">More</span>
+        </button>
+      </div>
+
+      {isMoreOpen && (
+        <div className="absolute bottom-full left-2 right-2 mb-2 rounded-2xl bg-[#EEF9FA] border border-[#BFC8C5] shadow-2xl p-3 space-y-1.5 max-h-[65vh] overflow-y-auto">
+          <div className="flex items-center justify-between pb-2 border-b border-[#BFC8C5]/70">
+            <span className="text-xs font-bold text-[#15221C]">More Supplier Sections</span>
+            <button
+              type="button"
+              onClick={() => setIsMoreOpen(false)}
+              className="p-1 rounded-lg text-[#4A5852] hover:bg-[#C8F1E8]"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {moreMobileItems.map((item) => {
+              const Icon = item.icon;
+              const isActive = activeTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setIsMoreOpen(false);
+                    onTabChange(item.id);
+                  }}
+                  className={`flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold border transition cursor-pointer text-left ${
+                    isActive
+                      ? 'bg-[#FFE8BD] border-[#BFC8C5] text-[#15221C] font-bold'
+                      : 'bg-white border-[#BFC8C5]/70 text-[#4A5852] hover:bg-[#C8F1E8]/50'
+                  }`}
+                >
+                  <Icon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{item.shortLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+          {onLogout && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsMoreOpen(false);
+                onLogout();
+              }}
+              className="w-full flex items-center justify-center gap-2 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-bold mt-1 cursor-pointer"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>Logout</span>
+            </button>
+          )}
+        </div>
+      )}
+    </nav>
+
     <aside
-      className={`block shrink-0 select-none transition-all duration-300 ease-in-out ${
+      className={`hidden md:block shrink-0 select-none transition-all duration-300 ease-in-out ${
         isCollapsed ? 'w-14 sm:w-[72px]' : 'w-44 sm:w-56 md:w-64 lg:w-72'
       }`}
       aria-label="Supplier Primary Navigation"
@@ -328,5 +436,6 @@ export const SupplierSidebarNav: React.FC<SupplierSidebarNavProps> = ({
         </div>
       </div>
     </aside>
+    </>
   );
 };

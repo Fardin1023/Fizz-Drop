@@ -30,6 +30,17 @@ public class User {
     @JsonProperty("email")
     private String email;
 
+    @Column(name = "full_name", length = 150)
+    @JsonProperty("full_name")
+    @JsonAlias({"full_name", "fullName"})
+    private String fullName;
+
+    @Lob
+    @Column(name = "profile_picture")
+    @JsonProperty("profile_picture")
+    @JsonAlias({"profile_picture", "profilePicture"})
+    private String profilePicture;
+
     @Column(name = "password_hash", nullable = false, length = 255)
     @JsonProperty(value = "password_hash", access = JsonProperty.Access.WRITE_ONLY)
     @JsonAlias({"password_hash", "passwordHash", "password"})
@@ -76,6 +87,12 @@ public class User {
 
     public Long getBranchId() { return branchId; }
     public void setBranchId(Long branchId) { this.branchId = branchId; }
+
+    public String getFullName() { return fullName; }
+    public void setFullName(String fullName) { this.fullName = fullName; }
+
+    public String getProfilePicture() { return profilePicture; }
+    public void setProfilePicture(String profilePicture) { this.profilePicture = profilePicture; }
 
     public String getEmail() { return email; }
     public void setEmail(String email) { this.email = email; }

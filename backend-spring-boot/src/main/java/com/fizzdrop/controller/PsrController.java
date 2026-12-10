@@ -618,9 +618,21 @@ public class PsrController {
                 );
             } catch (Exception ignored) {}
 
+            boolean suppressNotification = req != null && Boolean.TRUE.equals(req.get("suppress_notification"));
+            String notifCode = (req != null && req.get("batch_order_code") != null) ? req.get("batch_order_code").toString() : orderCode;
+            int notifQty = (req != null && req.get("batch_total_quantity") != null)
+                    ? Integer.parseInt(req.get("batch_total_quantity").toString())
+                    : quantity;
+            String notifProduct = (req != null && req.get("batch_product_summary") != null)
+                    ? req.get("batch_product_summary").toString()
+                    : productName;
+            Object notifAmount = (req != null && req.get("batch_total_amount") != null)
+                    ? req.get("batch_total_amount")
+                    : totalAmount;
+
             // Notify Sales Officer
             Long soId = ord.get("sales_officer_id") != null ? Long.parseLong(ord.get("sales_officer_id").toString()) : (psr != null ? psr.getSalesOfficerId() : null);
-            if (soId != null) {
+            if (!suppressNotification && soId != null) {
                 SalesOfficer so = salesOfficerRepository.findById(soId).orElse(null);
                 Long soUserId = (so != null && so.getUserId() != null) ? so.getUserId() : 100L + soId;
 
@@ -629,10 +641,10 @@ public class PsrController {
                 notif.setRecipientUserId(soUserId);
                 notif.setReferenceId(soId);
                 notif.setTitle("Stock Permission Requested by PSR " + psrName);
-                notif.setMessage("PSR " + psrName + " requested SO permission & stock approval for " + quantity + " cases of " +
-                        productName + " (৳" + totalAmount + ") for " + outletName + ".");
+                notif.setMessage("PSR " + psrName + " requested SO permission & stock approval for " + notifQty + " cases of " +
+                        notifProduct + " (৳" + notifAmount + ") for " + outletName + ".");
                 notif.setType("NEW_PSR_ORDER");
-                notif.setReferenceCode(orderCode);
+                notif.setReferenceCode(notifCode);
                 notificationRepository.save(notif);
             }
 
@@ -928,30 +940,41 @@ public class PsrController {
                 );
             }
 
-            // 3. Create AppNotification for Supplier
-            AppNotification suppNotif = new AppNotification();
-            suppNotif.setRecipientRole("SUPPLIER");
-            suppNotif.setRecipientUserId(supplierUserId);
-            suppNotif.setReferenceId(soId);
-            suppNotif.setTitle("Stock Needed: " + quantity + " cases in " + outletName);
-            suppNotif.setMessage("Sales Officer " + soName + " notified that " + quantity + " cases of " + productName +
-                    " is needed in " + outletName + " (via PSR " + psrName + "). Please dispatch stocks to outlet from SO purchased stock.");
-            suppNotif.setType("SO_STOCK_REQUEST_FOR_OUTLET");
-            suppNotif.setReferenceCode(orderCode);
-            notificationRepository.save(suppNotif);
+            boolean suppressNotification = req != null && Boolean.TRUE.equals(req.get("suppress_notification"));
+            String notifCode = (req != null && req.get("batch_order_code") != null) ? req.get("batch_order_code").toString() : orderCode;
+            int notifQty = (req != null && req.get("batch_total_quantity") != null)
+                    ? Integer.parseInt(req.get("batch_total_quantity").toString())
+                    : quantity;
+            String notifProduct = (req != null && req.get("batch_product_summary") != null)
+                    ? req.get("batch_product_summary").toString()
+                    : productName;
 
-            // 5. Notify PSR as well
-            psrRepository.findById(psrId).ifPresent(p -> {
-                AppNotification psrNotif = new AppNotification();
-                psrNotif.setRecipientRole("PSR");
-                psrNotif.setRecipientUserId(p.getUserId() != null ? p.getUserId() : (200L + p.getId()));
-                psrNotif.setReferenceId(p.getId());
-                psrNotif.setTitle("Order " + orderCode + " - Sent to Supplier " + targetSupplierName);
-                psrNotif.setMessage("Sales Officer " + soName + " approved your order and requested Supplier " + targetSupplierName + " to dispatch " + quantity + " cases of " + productName + " to " + outletName + ".");
-                psrNotif.setType("SO_REQUESTED_SUPPLIER");
-                psrNotif.setReferenceCode(orderCode);
-                notificationRepository.save(psrNotif);
-            });
+            if (!suppressNotification) {
+                // 3. Create AppNotification for Supplier
+                AppNotification suppNotif = new AppNotification();
+                suppNotif.setRecipientRole("SUPPLIER");
+                suppNotif.setRecipientUserId(supplierUserId);
+                suppNotif.setReferenceId(soId);
+                suppNotif.setTitle("Stock Needed: " + notifQty + " cases in " + outletName);
+                suppNotif.setMessage("Sales Officer " + soName + " notified that " + notifQty + " cases of " + notifProduct +
+                        " is needed in " + outletName + " (via PSR " + psrName + "). Please dispatch stocks to outlet from SO purchased stock.");
+                suppNotif.setType("SO_STOCK_REQUEST_FOR_OUTLET");
+                suppNotif.setReferenceCode(notifCode);
+                notificationRepository.save(suppNotif);
+
+                // 5. Notify PSR as well
+                psrRepository.findById(psrId).ifPresent(p -> {
+                    AppNotification psrNotif = new AppNotification();
+                    psrNotif.setRecipientRole("PSR");
+                    psrNotif.setRecipientUserId(p.getUserId() != null ? p.getUserId() : (200L + p.getId()));
+                    psrNotif.setReferenceId(p.getId());
+                    psrNotif.setTitle("Order " + notifCode + " - Sent to Supplier " + targetSupplierName);
+                    psrNotif.setMessage("Sales Officer " + soName + " approved your order and requested Supplier " + targetSupplierName + " to dispatch " + notifQty + " cases of " + notifProduct + " to " + outletName + ".");
+                    psrNotif.setType("SO_REQUESTED_SUPPLIER");
+                    psrNotif.setReferenceCode(notifCode);
+                    notificationRepository.save(psrNotif);
+                });
+            }
 
             Map<String, Object> resp = new HashMap<>();
             resp.put("success", true);

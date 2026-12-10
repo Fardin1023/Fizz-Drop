@@ -35,6 +35,7 @@ import {
   Percent,
   Navigation,
   Gift,
+  Menu,
 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { getNotificationDestination } from '../../utils/notificationRouter';
@@ -174,6 +175,7 @@ export const SalesOfficerDashboard: React.FC = () => {
     validTabs.includes(initialTab) ? initialTab : 'overview'
   );
   const [requestsFilter, setRequestsFilter] = useState<'pending' | 'all'>('pending');
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
 
   // Trade Offers State
   const [tradeOffers, setTradeOffers] = useState<any[]>([]);
@@ -552,7 +554,8 @@ export const SalesOfficerDashboard: React.FC = () => {
           : [ord];
 
       let lastData: any = null;
-      for (const item of itemsToForward) {
+      for (let i = 0; i < itemsToForward.length; i++) {
+        const item = itemsToForward[i];
         const res = await fetch(`http://localhost:8080/api/v1/psr/orders/${item.id}/so-request-supplier`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -560,6 +563,10 @@ export const SalesOfficerDashboard: React.FC = () => {
             sales_officer_id: officer?.id,
             supplier_id: targetSupplierId,
             order_code: item.requisition_code || item.order_code,
+            suppress_notification: i > 0,
+            batch_order_code: ord.order_code,
+            batch_total_quantity: ord.quantity,
+            batch_product_summary: ord.product_name,
           }),
         });
         const resData = await res.json();
@@ -1075,17 +1082,27 @@ export const SalesOfficerDashboard: React.FC = () => {
 
       {/* 1. Top Navbar Fixed Subheader */}
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/90 shadow-2xs">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5">
-          <div className="flex items-center justify-between gap-3">
+        <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2.5">
+          <div className="flex items-center justify-between gap-2 sm:gap-3">
             {/* Left Brand & Home Link */}
             <div className="flex items-center gap-2 sm:gap-3 min-w-0">
+              {/* Mobile Hamburger Menu Button */}
+              <button
+                type="button"
+                onClick={() => setIsMobileMenuOpen((prev) => !prev)}
+                className="md:hidden p-1.5 rounded-xl text-slate-700 hover:bg-slate-100 border border-slate-200 shrink-0 cursor-pointer"
+                aria-label="Open Sales Officer Menu"
+              >
+                <Menu className="w-4 h-4" />
+              </button>
+
               <Link
                 to="/"
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold text-slate-700 hover:text-blue-600 bg-slate-100 hover:bg-slate-200 border border-slate-200 transition-colors shadow-2xs shrink-0"
+                className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-xs font-semibold text-slate-700 hover:text-blue-600 bg-slate-100 hover:bg-slate-200 border border-slate-200 transition-colors shadow-2xs shrink-0"
                 title="Return to Customer Storefront"
               >
                 <Home className="w-3.5 h-3.5 text-blue-600" />
-                <span className="hidden sm:inline">Storefront</span>
+                <span>Storefront</span>
               </Link>
 
               <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
@@ -1096,13 +1113,19 @@ export const SalesOfficerDashboard: React.FC = () => {
                 />
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="font-oswald text-sm sm:text-base font-bold uppercase tracking-wider text-slate-900 truncate">
+                    <span className="md:hidden font-oswald text-xs font-bold uppercase tracking-wider text-slate-900 truncate">
+                      SO Territory Portal
+                    </span>
+                    <span className="hidden md:inline font-oswald text-sm sm:text-base font-bold uppercase tracking-wider text-slate-900 truncate">
                       Sales Officer Territory Portal
                     </span>
                     <span className="hidden sm:inline-flex px-2 py-0.5 rounded-full text-[9px] font-mono font-bold bg-blue-50 text-blue-800 border border-blue-200 shrink-0">
                       Territory Lead
                     </span>
                   </div>
+                  <p className="md:hidden text-[10px] text-slate-500 font-medium truncate">
+                    Territory Lead
+                  </p>
                   <p className="hidden sm:block text-[10px] text-slate-400 font-medium truncate">
                     Wholesale distribution authority between Supplier and Retail Outlets
                   </p>
@@ -1111,8 +1134,22 @@ export const SalesOfficerDashboard: React.FC = () => {
             </div>
 
             {/* Right Officer Info & Switcher */}
-            <div className="flex items-center gap-2.5">
-              {/* Officer Quick Profile Chip */}
+            <div className="flex items-center gap-2 shrink-0">
+              {/* Mobile Compact Officer Info */}
+              {officer && (
+                <div className="flex md:hidden items-center gap-1.5 text-right min-w-0 max-w-[140px]">
+                  <div className="min-w-0">
+                    <span className="font-bold text-slate-900 block text-[10px] leading-tight truncate">
+                      {officer.name} ({officer.officer_code})
+                    </span>
+                    <span className="text-[9px] text-slate-500 font-mono block truncate">
+                      Zone: {officer.city} • {officer.assigned_area}
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Desktop Officer Quick Profile Chip */}
               {officer && (
                 <div className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-slate-50 border border-slate-200/90 text-xs">
                   <div className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
@@ -1127,8 +1164,6 @@ export const SalesOfficerDashboard: React.FC = () => {
                 </div>
               )}
 
-
-
               {/* Notification Center */}
               <NotificationDropdown
                 notifications={notifications}
@@ -1142,6 +1177,61 @@ export const SalesOfficerDashboard: React.FC = () => {
               />
             </div>
           </div>
+
+          {/* Mobile Hamburger Menu Dropdown (< md) */}
+          {isMobileMenuOpen && (
+            <div className="md:hidden mt-2.5 pt-2.5 border-t border-slate-200 space-y-2">
+              <div className="grid grid-cols-2 gap-1.5">
+                {[
+                  { id: 'overview', label: 'Home' },
+                  { id: 'requests', label: 'Requests' },
+                  { id: 'orders-tracking', label: 'Progress Tracker' },
+                  { id: 'psr-team', label: 'PSR Fleet & Routes' },
+                  { id: 'fleet-tracking', label: 'Fleet Tracking' },
+                  { id: 'supplier-purchases', label: 'Supplier Purchases' },
+                  { id: 'distributions', label: 'Distributions' },
+                  { id: 'offers', label: 'Trade Schemes' },
+                ].map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      handleTabChange(item.id);
+                      setIsMobileMenuOpen(false);
+                    }}
+                    className={`px-2.5 py-2 rounded-xl text-xs font-semibold text-left border transition cursor-pointer truncate ${
+                      activeTab === item.id
+                        ? 'bg-[#0F172A] border-[#0F172A] text-white font-bold'
+                        : 'bg-slate-50 border-slate-200 text-slate-700'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-2 pt-1">
+                <Link
+                  to="/"
+                  onClick={() => setIsMobileMenuOpen(false)}
+                  className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl bg-slate-100 border border-slate-200 text-xs font-bold text-slate-800"
+                >
+                  <Home className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Storefront</span>
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMobileMenuOpen(false);
+                    logout();
+                  }}
+                  className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl bg-rose-50 border border-rose-200 text-xs font-bold text-rose-700 cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>Logout</span>
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       </header>
 
@@ -1170,7 +1260,7 @@ export const SalesOfficerDashboard: React.FC = () => {
         />
 
         {/* Main Content Workspace */}
-        <main className="flex-1 min-w-0 space-y-4">
+        <main className="flex-1 min-w-0 space-y-4 pb-20 md:pb-6">
         {/* Toast Alerts */}
         {actionSuccessMsg && (
           <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center justify-between shadow-xs animate-scale-up">

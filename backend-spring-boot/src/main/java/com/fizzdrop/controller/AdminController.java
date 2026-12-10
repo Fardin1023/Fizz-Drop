@@ -1380,4 +1380,107 @@ public class AdminController {
         resp.put("logs", logs);
         return ResponseEntity.ok(resp);
     }
+
+    /**
+     * Superadmin Testing Treasury Wallet:
+     * Aggregates all supplier stock purchase deposits made to Superadmin along with payment method,
+     * reference, and net deposited amounts.
+     */
+    @GetMapping("/wallet")
+    public ResponseEntity<?> getSuperadminWallet() {
+        List<Map<String, Object>> rawDeposits = new ArrayList<>();
+        try {
+            String sql =
+                "SELECT " +
+                "  sr.id AS requisition_id, " +
+                "  sr.requisition_code, " +
+                "  sr.invoice_number, " +
+                "  sr.supplier_id, " +
+                "  COALESCE(sp.business_name, 'Supplier #' || sr.supplier_id) AS supplier_name, " +
+                "  COALESCE(sr.payment_method, 'CORPORATE_BANK_TRANSFER') AS payment_method, " +
+                "  COALESCE(sr.payment_status, 'AUTHORIZED') AS payment_status, " +
+                "  sr.payment_reference, " +
+                "  sr.status, " +
+                "  COALESCE(sr.total_amount, 0) AS total_amount, " +
+                "  sr.fulfilled_amount, " +
+                "  COALESCE(sr.refund_amount, 0) AS refund_amount, " +
+                "  COALESCE(sr.due_amount, 0) AS due_amount, " +
+                "  sr.created_at AS deposit_date, " +
+                "  COALESCE(SUM(COALESCE(sri.approved_quantity, sri.requested_quantity, 0)), 0) AS total_cases, " +
+                "  COUNT(sri.id) AS items_count " +
+                "FROM stock_requisitions sr " +
+                "LEFT JOIN supplier_profiles sp ON sr.supplier_id = sp.id " +
+                "LEFT JOIN stock_requisition_items sri ON sr.id = sri.requisition_id " +
+                "GROUP BY sr.id, sr.requisition_code, sr.invoice_number, sr.supplier_id, sp.business_name, " +
+                "  sr.payment_method, sr.payment_status, sr.payment_reference, sr.status, " +
+                "  sr.total_amount, sr.fulfilled_amount, sr.refund_amount, sr.due_amount, sr.created_at " +
+                "ORDER BY sr.created_at DESC, sr.id DESC";
+            rawDeposits = jdbcTemplate.queryForList(sql);
+        } catch (Exception ex) {
+            System.err.println("[Superadmin Wallet] Failed to query wallet deposits: " + ex.getMessage());
+        }
+
+        double walletBalance = 0.0;
+        double grossDeposited = 0.0;
+        double totalRefunded = 0.0;
+        double totalPendingDue = 0.0;
+        int totalCases = 0;
+
+        Set<String> paymentMethodSet = new LinkedHashSet<>();
+        Map<Long, String> supplierMap = new LinkedHashMap<>();
+        List<Map<String, Object>> deposits = new ArrayList<>();
+
+        for (Map<String, Object> row : rawDeposits) {
+            String status = row.get("status") != null ? row.get("status").toString() : "PENDING";
+            boolean isRejected = "REJECTED".equalsIgnoreCase(status);
+
+            double totalAmt = row.get("total_amount") != null ? ((Number) row.get("total_amount")).doubleValue() : 0.0;
+            double fulfilledAmt = row.get("fulfilled_amount") != null ? ((Number) row.get("fulfilled_amount")).doubleValue() : totalAmt;
+            double refundAmt = row.get("refund_amount") != null ? ((Number) row.get("refund_amount")).doubleValue() : 0.0;
+            double dueAmt = row.get("due_amount") != null ? ((Number) row.get("due_amount")).doubleValue() : 0.0;
+            double depositedAmt = isRejected ? 0.0 : Math.max(0.0, fulfilledAmt - refundAmt);
+            int cases = row.get("total_cases") != null ? ((Number) row.get("total_cases")).intValue() : 0;
+
+            if (!isRejected) {
+                walletBalance += depositedAmt;
+                grossDeposited += fulfilledAmt;
+                totalRefunded += refundAmt;
+                totalPendingDue += dueAmt;
+                totalCases += cases;
+            }
+
+            String pm = row.get("payment_method") != null ? row.get("payment_method").toString() : "CORPORATE_BANK_TRANSFER";
+            paymentMethodSet.add(pm);
+
+            if (row.get("supplier_id") != null) {
+                Long sid = ((Number) row.get("supplier_id")).longValue();
+                String sname = row.get("supplier_name") != null ? row.get("supplier_name").toString() : ("Supplier #" + sid);
+                supplierMap.put(sid, sname);
+            }
+
+            Map<String, Object> item = new LinkedHashMap<>(row);
+            item.put("deposited_amount", BigDecimal.valueOf(depositedAmt).setScale(2, RoundingMode.HALF_UP));
+            deposits.add(item);
+        }
+
+        List<Map<String, Object>> suppliersList = new ArrayList<>();
+        for (Map.Entry<Long, String> e : supplierMap.entrySet()) {
+            Map<String, Object> s = new LinkedHashMap<>();
+            s.put("id", e.getKey());
+            s.put("name", e.getValue());
+            suppliersList.add(s);
+        }
+
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("wallet_balance", BigDecimal.valueOf(walletBalance).setScale(2, RoundingMode.HALF_UP));
+        resp.put("gross_deposited", BigDecimal.valueOf(grossDeposited).setScale(2, RoundingMode.HALF_UP));
+        resp.put("total_refunded", BigDecimal.valueOf(totalRefunded).setScale(2, RoundingMode.HALF_UP));
+        resp.put("total_pending_due", BigDecimal.valueOf(totalPendingDue).setScale(2, RoundingMode.HALF_UP));
+        resp.put("total_cases", totalCases);
+        resp.put("total_transactions", deposits.size());
+        resp.put("deposits", deposits);
+        resp.put("suppliers", suppliersList);
+        resp.put("payment_methods", new ArrayList<>(paymentMethodSet));
+        return ResponseEntity.ok(resp);
+    }
 }

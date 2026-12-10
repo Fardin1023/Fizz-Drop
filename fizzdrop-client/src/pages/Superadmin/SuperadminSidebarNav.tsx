@@ -40,6 +40,7 @@ export type SuperadminTab =
   | 'deliveries'
   | 'fleet-tracker'
   | 'logs'
+  | 'wallet'
   | 'login-audit'
   | 'tables'
   | 'outlets'
@@ -64,6 +65,8 @@ interface SuperadminSidebarNavProps {
   activeTab: SuperadminTab;
   onTabChange: (tab: SuperadminTab) => void;
   userEmail?: string;
+  displayName?: string;
+  avatarUrl?: string;
   unreadCount?: number;
   onOpenProfile?: () => void;
   onOpenDbConfig?: () => void;
@@ -74,6 +77,8 @@ export const SuperadminSidebarNav: React.FC<SuperadminSidebarNavProps> = ({
   activeTab,
   onTabChange,
   userEmail = 'admin@fizzdrop.com',
+  displayName: customDisplayName,
+  avatarUrl,
   unreadCount = 0,
   onOpenProfile,
   onOpenDbConfig,
@@ -133,6 +138,7 @@ export const SuperadminSidebarNav: React.FC<SuperadminSidebarNavProps> = ({
       icon: Activity,
       items: [
         { id: 'logs', label: 'Commercial Logs & Ledger', shortLabel: 'Commercial Logs' },
+        { id: 'wallet', label: 'Superadmin Wallet & Deposits', shortLabel: 'Wallet', badge: 'Treasury' },
         { id: 'login-audit', label: 'Daily Login Audit & Report', shortLabel: 'Login Audit', badge: 'Daily' },
         { id: 'tables', label: 'Database Tables Explorer', shortLabel: 'DB Explorer' },
         { id: 'query', label: 'Live SQL Query Console', shortLabel: 'SQL Console' },
@@ -277,6 +283,19 @@ export const SuperadminSidebarNav: React.FC<SuperadminSidebarNavProps> = ({
             })}
           </div>
 
+          {/* Expand Navigation Button (Inside Left Rail when Collapsed) */}
+          {!isExpanded && (
+            <button
+              type="button"
+              onClick={() => setIsExpanded(true)}
+              className="hidden lg:flex w-9 h-9 rounded-full bg-[#193824]/15 hover:bg-[#193824] text-[#102618] hover:text-[#EBFFD8] border border-[#193824]/25 items-center justify-center transition-all cursor-pointer mt-2"
+              title="Expand Navigation"
+              aria-label="Expand Navigation"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
+          )}
+
           {/* Bottom Avatar with Interactive Hover Profile Pill */}
           <div
             className="relative flex items-center justify-center mt-3"
@@ -285,7 +304,7 @@ export const SuperadminSidebarNav: React.FC<SuperadminSidebarNavProps> = ({
           >
             <div className="w-10 h-10 sm:w-11 sm:h-11 rounded-full p-0.5 bg-[#193824] shadow-md border border-[#8FA996] cursor-pointer hover:scale-105 transition-transform flex items-center justify-center">
               <img
-                src={superadminLogo}
+                src={avatarUrl || superadminLogo}
                 alt="Avatar"
                 className="w-full h-full rounded-full object-cover border-2 border-[#A9C2AF]"
               />
@@ -296,7 +315,7 @@ export const SuperadminSidebarNav: React.FC<SuperadminSidebarNavProps> = ({
               <div className="absolute left-[58px] bottom-0 z-50 flex items-center gap-3 bg-[#FFFDF7] text-[#102618] px-3.5 py-1.5 rounded-full shadow-2xl border border-[#8FA996] animate-fade-in whitespace-nowrap">
                 <div className="flex flex-col">
                   <span className="text-xs font-bold text-[#102618] leading-tight">
-                    {displayName || 'Super Admin'}
+                    {customDisplayName || displayName || 'Super Admin'}
                   </span>
                   <span className="text-[10px] text-[#54735E] leading-tight font-medium">
                     Root Administrator
@@ -394,22 +413,6 @@ export const SuperadminSidebarNav: React.FC<SuperadminSidebarNavProps> = ({
                 Collapse Navigation
               </div>
             </div>
-          </div>
-        )}
-
-        {/* Expand Navigation Button (When Drawer is Collapsed) */}
-        {!isExpanded && (
-          <div className="hidden lg:block ml-2 self-end mb-4">
-            <button
-              onClick={() => setIsExpanded(true)}
-              className="flex items-center gap-1.5 bg-[#A9C2AF] text-[#102618] hover:bg-[#9BB7A2] text-[11px] font-bold px-3 py-1.5 rounded-full shadow-lg border border-[#8FA996] transition-all cursor-pointer hover:scale-105"
-              title="Expand Navigation Drawer"
-            >
-              <div className="w-4 h-4 rounded-full border border-[#102618]/30 flex items-center justify-center">
-                <ChevronRight className="w-3 h-3 text-[#102618]" />
-              </div>
-              <span className="hidden sm:inline">Expand Navigation</span>
-            </button>
           </div>
         )}
       </div>

@@ -312,7 +312,7 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
       </div>
 
       {/* Primary KPI Metrics Grid (5 Key Operational Indicators) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3">
         {/* Card 0: Stock Purchased from Superadmin */}
         <div className="bg-white rounded-2xl p-3 sm:p-3.5 border border-indigo-200/90 shadow-xs relative overflow-hidden group hover:shadow-sm transition-shadow bg-gradient-to-br from-white to-indigo-50/40">
           <div className="flex items-center justify-between">
@@ -410,7 +410,7 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
         </div>
 
         {/* Card 4: Outlet Fulfillment Rate */}
-        <div className="bg-white rounded-2xl p-3 sm:p-3.5 border border-purple-200/90 shadow-xs relative overflow-hidden group hover:shadow-sm transition-shadow bg-gradient-to-br from-white to-purple-50/30">
+        <div className="col-span-2 lg:col-span-1 bg-white rounded-2xl p-3 sm:p-3.5 border border-purple-200/90 shadow-xs relative overflow-hidden group hover:shadow-sm transition-shadow bg-gradient-to-br from-white to-purple-50/30">
           <div className="flex items-center justify-between">
             <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-purple-800">
               Fulfillment Ratio
@@ -419,17 +419,22 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
               <TrendingUp className="w-3.5 h-3.5" />
             </div>
           </div>
-          <div className="mt-1.5">
-            <div className="font-oswald text-xl sm:text-2xl font-black text-purple-900 tracking-tight">
-              {summary.fulfillment_rate_pct.toFixed(1)}%
+          <div className="mt-1.5 flex items-center justify-between gap-4 lg:block">
+            <div className="shrink-0">
+              <div className="font-oswald text-xl sm:text-2xl font-black text-purple-900 tracking-tight">
+                {summary.fulfillment_rate_pct.toFixed(1)}%
+              </div>
+              <p className="text-[10px] text-purple-700/80 mt-0.5 truncate lg:hidden">
+                Sold stock delivered to outlets
+              </p>
             </div>
-            <div className="w-full bg-purple-100 rounded-full h-1.5 mt-1.5 overflow-hidden">
+            <div className="w-28 sm:w-36 lg:w-full bg-purple-100 rounded-full h-1.5 lg:mt-1.5 overflow-hidden shrink-0">
               <div
                 className="bg-purple-600 h-1.5 rounded-full transition-all duration-500"
                 style={{ width: `${Math.min(100, summary.fulfillment_rate_pct)}%` }}
               />
             </div>
-            <p className="text-[10px] text-purple-700/80 mt-1 truncate">
+            <p className="hidden lg:block text-[10px] text-purple-700/80 mt-1 truncate">
               Sold stock delivered to outlets
             </p>
           </div>
@@ -586,8 +591,94 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
             </div>
           )}
 
-          {/* Superadmin Purchases Table */}
-          <div className="overflow-x-auto">
+          {/* Mobile Superadmin Purchases Card List (< md) */}
+          <div className="md:hidden p-3 space-y-3 bg-slate-50/50">
+            {filteredSuperadminPurchased.length === 0 ? (
+              <div className="py-10 text-center text-slate-400">
+                <Warehouse className="w-8 h-8 text-slate-300 mx-auto mb-2" />
+                <p className="font-semibold text-xs text-slate-600">No products purchased from Superadmin found.</p>
+              </div>
+            ) : (
+              filteredSuperadminPurchased.map((p) => {
+                const hasDepotStock = p.current_depot_stock > 0;
+                const isLowStock = p.current_depot_stock > 0 && p.current_depot_stock <= 15;
+                return (
+                  <div
+                    key={p.product_id}
+                    className="rounded-2xl bg-white border border-slate-200 p-3.5 shadow-2xs space-y-3"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <div className="w-11 h-11 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-center shrink-0 overflow-hidden p-1">
+                          {p.image_url ? (
+                            <img src={p.image_url} alt={p.brand} className="w-full h-full object-contain" />
+                          ) : (
+                            <Boxes className="w-5 h-5 text-slate-400" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="font-bold text-sm text-slate-900 leading-tight truncate">
+                            {p.brand} {p.flavor_variant}
+                          </div>
+                          <div className="text-[10px] font-mono text-slate-500 mt-0.5 truncate">
+                            SKU: {p.sku || `FD-${p.product_id}`} {p.size_volume ? `• ${formatOunces(p.size_volume)}` : ''}
+                          </div>
+                          <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#E3EDE5] text-[#101B14] border border-[#B8CBBE]">
+                            <Tag className="w-2.5 h-2.5" /> {p.category || p.brand}
+                          </span>
+                        </div>
+                      </div>
+
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full border shrink-0 ${
+                          !hasDepotStock
+                            ? 'bg-rose-50 text-rose-700 border-rose-200'
+                            : isLowStock
+                            ? 'bg-amber-50 text-amber-700 border-amber-200'
+                            : 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        }`}
+                      >
+                        {!hasDepotStock ? 'Out of Stock' : isLowStock ? 'Low Stock' : 'In Stock'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 pt-2 border-t border-slate-100 text-xs">
+                      <div>
+                        <span className="text-slate-500">Purchased: </span>
+                        <strong className="font-mono text-slate-900">{Number(p.total_cases_purchased || 0).toLocaleString()} cases</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">Depot: </span>
+                        <strong className="font-mono text-slate-900">{Number(p.current_depot_stock || 0).toLocaleString()} cases</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">Rate: </span>
+                        <strong className="font-mono text-slate-900">৳{Number(p.unit_supplier_price || 0).toFixed(2)}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500">Value: </span>
+                        <strong className="font-mono text-slate-900">৳{Number(p.total_purchase_spent || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
+                      </div>
+                    </div>
+
+                    {onRequestStock && (
+                      <button
+                        type="button"
+                        onClick={() => onRequestStock(p.product_id)}
+                        className="w-full py-2 px-3 rounded-xl bg-[#1B7A6E] hover:bg-[#156358] text-white font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer shadow-2xs"
+                      >
+                        <PackagePlus className="w-3.5 h-3.5" />
+                        <span>Reorder</span>
+                      </button>
+                    )}
+                  </div>
+                );
+              })
+            )}
+          </div>
+
+          {/* Superadmin Purchases Table (Desktop md+) */}
+          <div className="hidden md:block overflow-x-auto">
             <table className="w-full text-left text-xs">
               <thead className="bg-slate-50 border-b border-slate-200/80 text-[11px] font-bold uppercase tracking-wider text-slate-600">
                 <tr>
