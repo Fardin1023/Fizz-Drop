@@ -1,5 +1,6 @@
 import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { formatOunces } from '../../utils/formatOunces';
 import { useAuth } from '../../context/AuthContext';
 import { useNavigate, useSearchParams, Link } from 'react-router-dom';
 import { getNotificationDestination } from '../../utils/notificationRouter';
@@ -1185,7 +1186,7 @@ export const OutletDashboard: React.FC = () => {
                               {p.brand} {p.flavor_variant}
                             </h4>
                             <p className="text-[11px] text-[#6B5440] font-mono">
-                              SKU: {p.sku || 'N/A'} • {p.size_volume || '250ml'}
+                              SKU: {p.sku || 'N/A'} • {formatOunces(p.size_volume || '250ml')}
                             </p>
                           </div>
 
@@ -1302,7 +1303,7 @@ export const OutletDashboard: React.FC = () => {
                               {p.brand} {p.flavor_variant}
                             </p>
                             <p className="text-[10px] text-[#6B5440] truncate">
-                              {p.packaging} • {p.size_volume}
+                              {p.packaging} • {formatOunces(p.size_volume)}
                             </p>
                           </div>
 

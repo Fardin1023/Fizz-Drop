@@ -7,6 +7,7 @@ import {
   Truck,
   Package,
   ClipboardList,
+  History,
   Users,
   Building,
   Receipt,
@@ -27,6 +28,7 @@ export type SupplierTab =
   | 'delivery-fleet'
   | 'request'
   | 'history'
+  | 'superadmin-history'
   | 'outlets'
   | 'merchandise'
   | 'profile'
@@ -62,18 +64,18 @@ export const SupplierSidebarNav: React.FC<SupplierSidebarNavProps> = ({
 
   const navItems = [
     {
+      id: 'stock-sales-dispatch' as SupplierTab,
+      label: 'Sales Insights',
+      shortLabel: 'Sales Insights',
+      icon: TrendingUp,
+    },
+    {
       id: 'outlet-requests' as SupplierTab,
       label: 'Dashboard & Demands',
       shortLabel: 'Dashboard',
       icon: Store,
       badge: unreadCount > 0 ? `${unreadCount}` : undefined,
       badgeHighlight: unreadCount > 0,
-    },
-    {
-      id: 'stock-sales-dispatch' as SupplierTab,
-      label: 'Sales Insights',
-      shortLabel: 'Sales Insights',
-      icon: TrendingUp,
     },
     {
       id: 'offers' as SupplierTab,
@@ -108,6 +110,12 @@ export const SupplierSidebarNav: React.FC<SupplierSidebarNavProps> = ({
       icon: ClipboardList,
     },
     {
+      id: 'superadmin-history' as SupplierTab,
+      label: 'Superadmin History',
+      shortLabel: 'Superadmin History',
+      icon: History,
+    },
+    {
       id: 'outlets' as SupplierTab,
       label: 'Assigned SO List',
       shortLabel: 'Assigned SO List',
@@ -134,62 +142,21 @@ export const SupplierSidebarNav: React.FC<SupplierSidebarNavProps> = ({
   ];
 
   return (
-    <>
-      {/* Mobile Horizontal Pill Navigation */}
-      <nav
-        className="md:hidden w-full bg-[#DEFDEF]/95 backdrop-blur-xl rounded-2xl p-2 border border-[#BFC8C5] shadow-md flex items-center gap-1.5 overflow-x-auto no-scrollbar"
-        aria-label="Supplier Mobile Navigation"
-      >
-        {navItems.map((item: any) => {
-          const Icon = item.icon;
-          const isActive = activeTab === item.id;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => onTabChange(item.id)}
-              className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-                isActive
-                  ? 'bg-[#15221C] text-[#DEFDEF] shadow-xs'
-                  : 'text-[#15221C] hover:bg-[#C8F1E8]'
-              }`}
-            >
-              <Icon className="w-3.5 h-3.5 shrink-0" />
-              <span>{item.shortLabel || item.label}</span>
-              {item.badge && (
-                <span className="px-1.5 py-0.5 text-[10px] rounded-full bg-amber-400 text-slate-900 font-black">
-                  {item.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
-        {onOpenWallet && (
-          <button
-            type="button"
-            onClick={onOpenWallet}
-            className="shrink-0 inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold bg-[#FFE8BD] text-[#15221C] border border-[#BFC8C5] whitespace-nowrap cursor-pointer"
-          >
-            <span>Wallet: ৳{Math.round(walletBalance).toLocaleString('en-US')}</span>
-          </button>
-        )}
-      </nav>
-
-      <aside
-        className={`hidden md:block shrink-0 select-none transition-all duration-300 ease-in-out ${
-          isCollapsed ? 'w-16 sm:w-[72px]' : 'w-64 sm:w-72'
-        }`}
-        aria-label="Supplier Primary Navigation"
-      >
-      <div className="bg-[#DEFDEF]/95 backdrop-blur-xl rounded-[32px] p-3 sm:p-4 border border-[#BFC8C5] shadow-xl sticky top-[58px] flex flex-col justify-between min-h-[640px] transition-all">
+    <aside
+      className={`block shrink-0 select-none transition-all duration-300 ease-in-out ${
+        isCollapsed ? 'w-14 sm:w-[72px]' : 'w-44 sm:w-56 md:w-64 lg:w-72'
+      }`}
+      aria-label="Supplier Primary Navigation"
+    >
+      <div className="bg-[#DEFDEF]/95 backdrop-blur-xl rounded-2xl sm:rounded-[32px] p-2 sm:p-4 border border-[#BFC8C5] shadow-xl sticky top-3 sm:top-[58px] flex flex-col justify-between min-h-[480px] sm:min-h-[640px] transition-all">
         {/* ================= TOP SECTION: TRAFFIC LIGHT DOTS & PROFILE CARD ================= */}
         <div>
           {/* macOS Style Window Traffic Light Dots & Collapse Toggle */}
-          <div className="flex items-center justify-between pb-3 px-1 border-b border-[#BFC8C5]/60 mb-3">
-            <div className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-[#FF5F56] shadow-2xs" />
-              <span className="w-2.5 h-2.5 rounded-full bg-[#FFBD2E] shadow-2xs" />
-              <span className="w-2.5 h-2.5 rounded-full bg-[#27C93F] shadow-2xs" />
+          <div className="flex items-center justify-between pb-2 sm:pb-3 px-1 border-b border-[#BFC8C5]/60 mb-2 sm:mb-3">
+            <div className="flex items-center gap-1 sm:gap-1.5">
+              <span className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-[#FF5F56] shadow-2xs" />
+              <span className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-[#FFBD2E] shadow-2xs" />
+              <span className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-[#27C93F] shadow-2xs" />
             </div>
 
             <button
@@ -258,24 +225,24 @@ export const SupplierSidebarNav: React.FC<SupplierSidebarNavProps> = ({
                   key={item.id}
                   onClick={() => onTabChange(item.id)}
                   title={isCollapsed ? item.label : undefined}
-                  className={`group relative flex items-center transition-all duration-150 cursor-pointer rounded-2xl spt-nav-item ${
+                  className={`group relative flex items-center transition-all duration-150 cursor-pointer rounded-xl sm:rounded-2xl spt-nav-item ${
                     isCollapsed
-                      ? 'p-2.5 justify-center'
-                      : 'px-3 py-2.5 gap-3 justify-between'
+                      ? 'p-2 sm:p-2.5 justify-center'
+                      : 'px-2 sm:px-3 py-2 sm:py-2.5 gap-2 sm:gap-3 justify-between'
                   } ${
                     isActive
                       ? 'spt-nav-active'
                       : ''
                   }`}
                 >
-                  <div className="flex items-center gap-3 min-w-0">
+                  <div className="flex items-center gap-2 sm:gap-3 min-w-0">
                     <Icon
                       className={`w-4 h-4 shrink-0 transition-transform group-hover:scale-110 ${
                         isActive ? 'text-[#15221C] stroke-[2.2]' : 'text-[#384640] stroke-[1.8]'
                       }`}
                     />
                     {!isCollapsed && (
-                      <span className="text-xs font-semibold truncate leading-none">
+                      <span className="text-[11px] sm:text-xs font-semibold truncate leading-none">
                         {item.shortLabel}
                       </span>
                     )}
@@ -361,6 +328,5 @@ export const SupplierSidebarNav: React.FC<SupplierSidebarNavProps> = ({
         </div>
       </div>
     </aside>
-    </>
   );
 };

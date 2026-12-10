@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { X, Truck, Check, AlertCircle, Package, Flame, Clock } from 'lucide-react';
 import { type OutletProductItem } from './OutletSaleModal';
+import { formatOunces } from '../../utils/formatOunces';
 
 interface OutletRequisitionModalProps {
   isOpen: boolean;
@@ -220,7 +221,7 @@ export const OutletRequisitionModal: React.FC<OutletRequisitionModalProps> = ({
             >
               {products.map((p) => (
                 <option key={p.product_id} value={p.product_id}>
-                  {p.brand} {p.flavor_variant} ({p.packaging} {p.size_volume}) — Current Stock: {p.stock_quantity}
+                  {p.brand} {p.flavor_variant} ({p.packaging} {formatOunces(p.size_volume)}) — Current Stock: {p.stock_quantity}
                 </option>
               ))}
             </select>

@@ -91,6 +91,18 @@ interface ProductDemandItem {
   total_demand_value: number;
 }
 
+interface SoSupplierSaleItem {
+  so_id: number;
+  so_name: string;
+  officer_code: string;
+  city: string;
+  assigned_area: string;
+  supplier_id?: number;
+  supplier_name: string;
+  cases_sold: number;
+  worth_amount: number;
+}
+
 interface SalesManagerReport {
   id: number;
   report_type: string;
@@ -108,10 +120,21 @@ interface SalesManagerReport {
   active_orders_count: number;
   product_demands_json?: string;
   so_activities_json?: string;
+  so_supplier_sales_json?: string;
   notes: string;
   status: string;
   submitted_at: string;
 }
+
+const parseSoSupplierSales = (raw?: string): SoSupplierSaleItem[] => {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+};
 
 export const RsmDashboard: React.FC = () => {
   const { user, isAuthenticated, isRsm, isSuperadmin, isLoading, logout } = useAuth();
@@ -1260,6 +1283,66 @@ export const RsmDashboard: React.FC = () => {
                 <span className="text-base font-black text-[#b91c1c]">৳{Number(selectedReportModal.overall_loss).toLocaleString()}</span>
               </div>
             </div>
+
+            {(() => {
+              const breakdown = parseSoSupplierSales(selectedReportModal.so_supplier_sales_json);
+              if (breakdown.length === 0) return null;
+              const totalCases = breakdown.reduce((sum, r) => sum + Number(r.cases_sold || 0), 0);
+              const totalWorth = breakdown.reduce((sum, r) => sum + Number(r.worth_amount || 0), 0);
+              return (
+                <div className="space-y-1.5">
+                  <span className="text-xs font-bold text-[#48686A] uppercase block">
+                    Supplier &amp; Sales Officer Breakdown
+                  </span>
+                  <div className="overflow-x-auto rounded-2xl border border-[#CDE2E3]">
+                    <table className="w-full text-left text-xs">
+                      <thead className="bg-[#EAF6F7] text-[10px] font-mono uppercase text-[#48686A] border-b border-[#CDE2E3]">
+                        <tr>
+                          <th className="py-2 px-3">Supplier</th>
+                          <th className="py-2 px-3">Sales Officer</th>
+                          <th className="py-2 px-3">City / Area</th>
+                          <th className="py-2 px-3 text-right">Cases Sold</th>
+                          <th className="py-2 px-3 text-right">Worth (৳)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#E1F0F1] bg-white">
+                        {breakdown.map((item) => (
+                          <tr key={item.so_id} className="hover:bg-[#F4FDFE]">
+                            <td className="py-2 px-3 font-bold text-[#163A3C]">{item.supplier_name}</td>
+                            <td className="py-2 px-3">
+                              <div className="font-semibold text-[#112627]">{item.so_name}</div>
+                              <div className="text-[10px] font-mono text-[#67888A]">{item.officer_code}</div>
+                            </td>
+                            <td className="py-2 px-3 text-[11px] text-[#48686A]">
+                              {[item.city, item.assigned_area].filter(Boolean).join(' • ') || '—'}
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono font-bold text-[#112627]">
+                              {Number(item.cases_sold || 0).toLocaleString()} cs
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono font-bold text-[#167a68]">
+                              ৳{Number(item.worth_amount || 0).toLocaleString()}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                      <tfoot className="bg-[#F4FDFE] border-t border-[#CDE2E3] font-mono text-xs">
+                        <tr>
+                          <td colSpan={3} className="py-2 px-3 font-bold text-[#163A3C] uppercase text-[10px]">
+                            Total ({breakdown.length} Sales Officers)
+                          </td>
+                          <td className="py-2 px-3 text-right font-black text-[#112627]">
+                            {totalCases.toLocaleString()} cs
+                          </td>
+                          <td className="py-2 px-3 text-right font-black text-[#167a68]">
+                            ৳{totalWorth.toLocaleString()}
+                          </td>
+                        </tr>
+                      </tfoot>
+                    </table>
+                  </div>
+                </div>
+              );
+            })()}
 
             {selectedReportModal.notes && (
               <div className="space-y-1">

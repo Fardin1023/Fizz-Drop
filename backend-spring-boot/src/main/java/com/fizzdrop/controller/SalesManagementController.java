@@ -276,6 +276,7 @@ public class SalesManagementController {
 
         // Previous reports submitted by this ASM to RSM
         List<SalesManagerReport> reports = reportRepository.findByAsmIdOrderBySubmittedAtDesc(asm.getId());
+        List<Map<String, Object>> soSupplierSales = getSoSupplierSalesForAsm(asm);
 
         // PSR Allocation / Route Replacement Requests from SOs under this ASM
         List<PsrAllocationRequest> psrRequests = psrAllocationRequestRepository.findByAsmIdOrderByCreatedAtDesc(asm.getId());
@@ -293,6 +294,7 @@ public class SalesManagementController {
         res.put("sales_officers", salesOfficers);
         res.put("so_activities", soActivities);
         res.put("product_demands", productDemands);
+        res.put("so_supplier_sales", soSupplierSales);
         res.put("reports", reports);
         res.put("psr_requests", psrRequests);
         res.put("pending_psr_requests_count", pendingPsrRequestsCount);
@@ -320,6 +322,7 @@ public class SalesManagementController {
         Map<String, Object> dMetrics = calculateDistrictMetrics(asm.getDistrictId());
         List<Map<String, Object>> productDemands = getProductDemandsForDistrict(asm.getDistrictId());
         List<Map<String, Object>> soActivities = getSoActivitiesForDistrict(asm.getDistrictId());
+        List<Map<String, Object>> soSupplierSales = getSoSupplierSalesForAsm(asm);
 
         SalesManagerReport report = new SalesManagerReport();
         report.setReportType("ASM_TO_RSM");
@@ -342,6 +345,7 @@ public class SalesManagementController {
         try {
             report.setProductDemandsJson(objectMapper.writeValueAsString(productDemands));
             report.setSoActivitiesJson(objectMapper.writeValueAsString(soActivities));
+            report.setSoSupplierSalesJson(objectMapper.writeValueAsString(soSupplierSales));
         } catch (Exception ignored) {}
 
         SalesManagerReport saved = reportRepository.save(report);
@@ -873,6 +877,55 @@ public class SalesManagementController {
         m.put("profit_earned", profit);
         m.put("loss_amount", refunds != null ? refunds : BigDecimal.ZERO);
         return m;
+    }
+
+    private List<Map<String, Object>> getSoSupplierSalesForAsm(AreaSalesManager asm) {
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT so.id, so.officer_code, so.name, so.city, so.assigned_area, so.supplier_id, " +
+                "sp.business_name AS supplier_name " +
+                "FROM sales_officers so " +
+                "LEFT JOIN supplier_profiles sp ON so.supplier_id = sp.id " +
+                "WHERE so.asm_id = ? OR (so.asm_id IS NULL AND so.district_id = ?) " +
+                "ORDER BY sp.business_name ASC, so.name ASC",
+                asm.getId(), asm.getDistrictId()
+        );
+
+        String fallbackDistrictSupplier = null;
+        try {
+            List<Map<String, Object>> distSuppliers = jdbcTemplate.queryForList(
+                    "SELECT id, business_name FROM supplier_profiles WHERE primary_district_id = ? ORDER BY id ASC",
+                    asm.getDistrictId()
+            );
+            if (!distSuppliers.isEmpty() && distSuppliers.get(0).get("business_name") != null) {
+                fallbackDistrictSupplier = distSuppliers.get(0).get("business_name").toString();
+            }
+        } catch (Exception ignored) {}
+
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            Long soId = ((Number) row.get("id")).longValue();
+            Map<String, Object> perf = calculateSoPerformance(soId);
+            String supplierName = row.get("supplier_name") != null ? row.get("supplier_name").toString() : null;
+            if ((supplierName == null || supplierName.trim().isEmpty()) && fallbackDistrictSupplier != null) {
+                supplierName = fallbackDistrictSupplier;
+            }
+            if (supplierName == null || supplierName.trim().isEmpty()) {
+                supplierName = "Unassigned Supplier";
+            }
+
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("so_id", soId);
+            item.put("so_name", row.get("name"));
+            item.put("officer_code", row.get("officer_code"));
+            item.put("city", row.get("city"));
+            item.put("assigned_area", row.get("assigned_area"));
+            item.put("supplier_id", row.get("supplier_id"));
+            item.put("supplier_name", supplierName);
+            item.put("cases_sold", perf.getOrDefault("sales_cases", 0));
+            item.put("worth_amount", perf.getOrDefault("sales_revenue", BigDecimal.ZERO));
+            result.add(item);
+        }
+        return result;
     }
 
     private List<Map<String, Object>> getSoActivitiesForDistrict(Long districtId) {

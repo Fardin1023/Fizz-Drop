@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import { formatOunces } from '../../utils/formatOunces';
 import {
   Printer,
   Download,
@@ -447,7 +448,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ invoice, isOpen, onC
                             {item.brand || 'Flagship Beverage'} {item.flavor_variant || ''}
                           </span>
                           <span className="text-[11px] text-slate-500">
-                            {item.packaging || 'Bottle'} ({item.size_volume || '500ml'})
+                            {item.packaging || 'Bottle'} ({formatOunces(item.size_volume || '500ml')})
                           </span>
                         </td>
                         <td className="py-3 px-3 text-center font-mono text-slate-700">

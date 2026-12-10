@@ -1,0 +1,32 @@
+/**
+ * Converts beverage volume strings in ml or litres (e.g., "250ml", "500ml", "1L", "1.5 Litre")
+ * into fluid ounces (oz) for standardized case tracking and ordering.
+ */
+export const formatOunces = (sizeVolume?: string): string => {
+  if (!sizeVolume) return '12 oz';
+  const clean = sizeVolume.toLowerCase().trim();
+  if (clean.includes('oz')) return sizeVolume.trim();
+
+  if (clean === '250ml') return '8.45 oz';
+  if (clean === '330ml') return '11.16 oz';
+  if (clean === '355ml') return '12 oz';
+  if (clean === '400ml') return '13.5 oz';
+  if (clean === '500ml') return '16.9 oz';
+  if (clean === '1l' || clean === '1000ml' || clean === '1 litre' || clean === '1 liter' || clean === '1 ltr') return '33.8 oz';
+  if (clean === '1.5l' || clean === '1.5 litre' || clean === '1.5 liter' || clean === '1.5 ltr') return '50.7 oz';
+  if (clean === '2l' || clean === '2 litre' || clean === '2 liter' || clean === '2 ltr') return '67.6 oz';
+
+  const mlMatch = clean.match(/(\d+(?:\.\d+)?)\s*ml\b/);
+  if (mlMatch) {
+    const ml = parseFloat(mlMatch[1]);
+    return `${(ml * 0.033814).toFixed(1)} oz`;
+  }
+
+  const litreMatch = clean.match(/(\d+(?:\.\d+)?)\s*(?:litres?|liters?|ltrs?|l)\b/);
+  if (litreMatch) {
+    const litres = parseFloat(litreMatch[1]);
+    return `${(litres * 1000 * 0.033814).toFixed(1)} oz`;
+  }
+
+  return sizeVolume;
+};

@@ -2,6 +2,7 @@ package com.fizzdrop.controller;
 
 import com.fizzdrop.dto.ApiResponse;
 import com.fizzdrop.entity.CentralInventory;
+import com.fizzdrop.entity.CentralStockRestockLog;
 import com.fizzdrop.entity.District;
 import com.fizzdrop.entity.DistrictInventory;
 import com.fizzdrop.entity.DistrictProductPricing;
@@ -12,6 +13,7 @@ import com.fizzdrop.entity.ShopInventory;
 import com.fizzdrop.entity.SupplierProfile;
 import com.fizzdrop.entity.User;
 import com.fizzdrop.repository.CentralInventoryRepository;
+import com.fizzdrop.repository.CentralStockRestockLogRepository;
 import com.fizzdrop.repository.DistrictInventoryRepository;
 import com.fizzdrop.repository.DistrictProductPricingRepository;
 import com.fizzdrop.repository.DistrictRepository;
@@ -46,6 +48,7 @@ public class ProductController {
     private final DistrictProductPricingRepository districtProductPricingRepository;
     private final SalesOfficerRepository salesOfficerRepository;
     private final UserRepository userRepository;
+    private final CentralStockRestockLogRepository centralStockRestockLogRepository;
 
     public ProductController(ProductRepository productRepository, 
                              ShopInventoryRepository inventoryRepository,
@@ -56,7 +59,8 @@ public class ProductController {
                              DistrictRepository districtRepository,
                              DistrictProductPricingRepository districtProductPricingRepository,
                              SalesOfficerRepository salesOfficerRepository,
-                             UserRepository userRepository) {
+                             UserRepository userRepository,
+                             CentralStockRestockLogRepository centralStockRestockLogRepository) {
         this.productRepository = productRepository;
         this.inventoryRepository = inventoryRepository;
         this.outletRepository = outletRepository;
@@ -67,6 +71,7 @@ public class ProductController {
         this.districtProductPricingRepository = districtProductPricingRepository;
         this.salesOfficerRepository = salesOfficerRepository;
         this.userRepository = userRepository;
+        this.centralStockRestockLogRepository = centralStockRestockLogRepository;
     }
 
     private static List<Product> cachedCatalog = null;
@@ -621,5 +626,104 @@ public class ProductController {
             ));
         }).orElseGet(() -> ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(Map.of("success", false, "error", "Product with ID " + id + " not found")));
+    }
+
+    @PostMapping("/{id}/add-stock")
+    public ResponseEntity<?> addCentralStock(
+            @PathVariable Long id,
+            @RequestBody Map<String, Object> body) {
+        Product product = productRepository.findById(id).orElse(null);
+        if (product == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                    .body(Map.of("success", false, "error", "Product with ID " + id + " not found"));
+        }
+
+        int addedQuantity = 0;
+        Object qtyObj = body != null ? body.getOrDefault("quantity", body.get("added_quantity")) : null;
+        if (qtyObj != null) {
+            try {
+                addedQuantity = Integer.parseInt(qtyObj.toString().trim());
+            } catch (NumberFormatException ignored) {
+                addedQuantity = 0;
+            }
+        }
+        if (addedQuantity <= 0) {
+            return ResponseEntity.badRequest()
+                    .body(Map.of("success", false, "error", "Quantity to add must be a positive integer."));
+        }
+
+        String notes = body != null && body.get("notes") != null ? body.get("notes").toString().trim() : null;
+        if (notes != null && notes.isEmpty()) {
+            notes = null;
+        }
+
+        CentralInventory ci = centralInventoryRepository.findByProductId(id).orElseGet(() -> {
+            CentralInventory fresh = new CentralInventory();
+            fresh.setProductId(id);
+            fresh.setCategory(product.getBrand() != null ? product.getBrand() : "Beverage");
+            fresh.setAvailableStock(0);
+            fresh.setReservedStock(0);
+            return fresh;
+        });
+
+        int previousStock = ci.getAvailableStock() != null ? ci.getAvailableStock() : 0;
+        int updatedStock = previousStock + addedQuantity;
+        ci.setAvailableStock(updatedStock);
+        ci.setUpdatedAt(java.time.LocalDateTime.now());
+        centralInventoryRepository.save(ci);
+
+        String productName = ((product.getBrand() != null ? product.getBrand() : "") + " "
+                + (product.getFlavorVariant() != null ? product.getFlavorVariant() : "")).trim();
+        CentralStockRestockLog log = new CentralStockRestockLog();
+        log.setProductId(id);
+        log.setProductName(productName.isEmpty() ? "Product #" + id : productName);
+        log.setSku(product.getSku() != null ? product.getSku() : ("SKU-" + id));
+        log.setPreviousStock(previousStock);
+        log.setAddedQuantity(addedQuantity);
+        log.setUpdatedStock(updatedStock);
+        log.setNotes(notes);
+        CentralStockRestockLog savedLog = centralStockRestockLogRepository.save(log);
+
+        invalidateCatalogCache();
+
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "product_id", id,
+                "product_name", savedLog.getProductName(),
+                "previous_stock", previousStock,
+                "added_quantity", addedQuantity,
+                "updated_stock", updatedStock,
+                "log", mapRestockLog(savedLog),
+                "message", String.format("Added %d cases to %s (%d -> %d cases).",
+                        addedQuantity, savedLog.getProductName(), previousStock, updatedStock)
+        ));
+    }
+
+    @GetMapping("/stock-history")
+    public ResponseEntity<?> getCentralStockHistory(@RequestParam(required = false) Long productId) {
+        List<CentralStockRestockLog> logs = productId != null
+                ? centralStockRestockLogRepository.findByProductIdOrderByCreatedAtDesc(productId)
+                : centralStockRestockLogRepository.findAllByOrderByCreatedAtDesc();
+        List<Map<String, Object>> payload = logs.stream()
+                .map(this::mapRestockLog)
+                .collect(Collectors.toList());
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "history", payload
+        ));
+    }
+
+    private Map<String, Object> mapRestockLog(CentralStockRestockLog log) {
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", log.getId());
+        m.put("product_id", log.getProductId());
+        m.put("product_name", log.getProductName());
+        m.put("sku", log.getSku());
+        m.put("previous_stock", log.getPreviousStock());
+        m.put("added_quantity", log.getAddedQuantity());
+        m.put("updated_stock", log.getUpdatedStock());
+        m.put("notes", log.getNotes() != null ? log.getNotes() : "");
+        m.put("created_at", log.getCreatedAt() != null ? log.getCreatedAt().toString() : null);
+        return m;
     }
 }

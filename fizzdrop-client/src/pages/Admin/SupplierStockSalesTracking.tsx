@@ -1,6 +1,7 @@
 import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import { useAuth } from '../../context/AuthContext';
 import React, { useState, useEffect, useMemo } from 'react';
+import { formatOunces } from '../../utils/formatOunces';
 import {
   PackageCheck,
   Truck,
@@ -257,9 +258,9 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
       {/* Header Banner - Ultra-Compact Single Row */}
       <div className="relative overflow-hidden rounded-xl bg-gradient-to-r from-blue-700 via-indigo-700 to-purple-800 py-2 px-3 sm:px-4 text-white shadow-xs border border-white/10">
         <div className="absolute top-0 right-0 -mt-6 -mr-6 w-36 h-36 bg-white/10 rounded-full blur-2xl pointer-events-none" />
-        <div className="relative z-10 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0 flex-wrap sm:flex-nowrap">
-            <h1 className="text-sm sm:text-base font-black font-oswald tracking-tight uppercase whitespace-nowrap">
+        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+            <h1 className="text-sm sm:text-base font-black font-oswald tracking-tight uppercase">
               Superadmin Stock Tracking
             </h1>
             <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 backdrop-blur-md text-blue-100 text-[10px] font-semibold border border-white/20 whitespace-nowrap">
@@ -274,7 +275,7 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 shrink-0 ml-auto">
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
             {isSuperadmin && allSuppliers && allSuppliers.length > 1 && (
               <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-white/20 hover:bg-white/25 border border-white/25 text-[11px] font-bold transition-all">
                 <Warehouse className="w-3 h-3 text-blue-200" />
@@ -630,7 +631,7 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
                                 {p.brand} <span className="font-medium text-slate-600">{p.flavor_variant}</span>
                               </div>
                               <div className="text-[10px] text-slate-400 font-mono mt-0.5">
-                                SKU: {p.sku || `FD-${p.product_id}`} {p.packaging ? `• ${p.packaging}` : ''} {p.size_volume ? `(${p.size_volume})` : ''}
+                                SKU: {p.sku || `FD-${p.product_id}`} {p.packaging ? `• ${p.packaging}` : ''} {p.size_volume ? `(${formatOunces(p.size_volume)})` : ''}
                               </div>
                             </div>
                           </div>

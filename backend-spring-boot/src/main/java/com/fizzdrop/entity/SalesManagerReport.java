@@ -75,6 +75,11 @@ public class SalesManagerReport {
     private String soActivitiesJson;
 
     @Lob
+    @Column(name = "so_supplier_sales_json")
+    @JsonProperty("so_supplier_sales_json")
+    private String soSupplierSalesJson;
+
+    @Lob
     @Column(name = "notes")
     private String notes;
 
@@ -134,6 +139,9 @@ public class SalesManagerReport {
 
     public String getSoActivitiesJson() { return soActivitiesJson; }
     public void setSoActivitiesJson(String soActivitiesJson) { this.soActivitiesJson = soActivitiesJson; }
+
+    public String getSoSupplierSalesJson() { return soSupplierSalesJson; }
+    public void setSoSupplierSalesJson(String soSupplierSalesJson) { this.soSupplierSalesJson = soSupplierSalesJson; }
 
     public String getNotes() { return notes; }
     public void setNotes(String notes) { this.notes = notes; }

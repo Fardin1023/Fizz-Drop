@@ -968,6 +968,35 @@ public class AdminController {
             System.err.println("[Commercial Logs] Failed to query supplier purchased products: " + ex.getMessage());
         }
 
+        // Query Individual Supplier Purchase Ledger (each requisition line item from Superadmin)
+        List<Map<String, Object>> supplierPurchaseLedger = new ArrayList<>();
+        try {
+            String ledgerSql =
+                "SELECT " +
+                "  sr.id AS requisition_id, " +
+                "  sr.requisition_code, " +
+                "  sr.supplier_id, " +
+                "  COALESCE(sp.business_name, 'Supplier #' || sr.supplier_id) AS supplier_name, " +
+                "  p.product_id, " +
+                "  (p.brand || ' ' || p.flavor_variant) AS product_name, " +
+                "  p.sku, " +
+                "  p.brand, " +
+                "  p.size_volume, " +
+                "  COALESCE(sri.approved_quantity, sri.requested_quantity, 0) AS quantity, " +
+                "  COALESCE(p.supplier_price, p.base_price, 0) AS unit_price, " +
+                "  (COALESCE(sri.approved_quantity, sri.requested_quantity, 0) * COALESCE(p.supplier_price, p.base_price, 0)) AS total_price, " +
+                "  sr.status, " +
+                "  sr.created_at AS purchase_date " +
+                "FROM stock_requisitions sr " +
+                "JOIN stock_requisition_items sri ON sr.id = sri.requisition_id " +
+                "JOIN products p ON sri.product_id = p.product_id " +
+                "LEFT JOIN supplier_profiles sp ON sr.supplier_id = sp.id " +
+                "ORDER BY sr.created_at DESC, sr.id DESC";
+            supplierPurchaseLedger = jdbcTemplate.queryForList(ledgerSql);
+        } catch (Exception ex) {
+            System.err.println("[Commercial Logs] Failed to query supplier purchase ledger: " + ex.getMessage());
+        }
+
         // Query Available Stocks Across All Individual Suppliers
         List<Map<String, Object>> allSupplierStocks = new ArrayList<>();
         try {
@@ -1015,6 +1044,7 @@ public class AdminController {
         response.put("supplier_transactions", supplierTxnLogs);
         response.put("outlet_requisitions", outletRequisitionLogs);
         response.put("supplier_purchased_products", supplierPurchasedProducts);
+        response.put("supplier_purchase_ledger", supplierPurchaseLedger);
         response.put("all_supplier_inventory", allSupplierStocks);
 
         if (isUnfiltered) {

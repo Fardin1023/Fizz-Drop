@@ -43,7 +43,6 @@ export type SuperadminTab =
   | 'login-audit'
   | 'tables'
   | 'outlets'
-  | 'inventory'
   | 'query';
 
 interface NavItem {
@@ -135,7 +134,6 @@ export const SuperadminSidebarNav: React.FC<SuperadminSidebarNavProps> = ({
       items: [
         { id: 'logs', label: 'Commercial Logs & Ledger', shortLabel: 'Commercial Logs' },
         { id: 'login-audit', label: 'Daily Login Audit & Report', shortLabel: 'Login Audit', badge: 'Daily' },
-        { id: 'inventory', label: 'Stock Distribution Matrix', shortLabel: 'Distribution' },
         { id: 'tables', label: 'Database Tables Explorer', shortLabel: 'DB Explorer' },
         { id: 'query', label: 'Live SQL Query Console', shortLabel: 'SQL Console' },
       ],

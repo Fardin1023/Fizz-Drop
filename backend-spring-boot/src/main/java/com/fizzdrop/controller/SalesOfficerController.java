@@ -672,8 +672,11 @@ public class SalesOfficerController {
         List<Map<String, Object>> requisitions = new ArrayList<>();
         try {
             requisitions = jdbcTemplate.queryForList(
-                    "SELECT r.* FROM outlet_requisitions r " +
+                    "SELECT r.*, o.outlet_name, o.franchise_name, o.branch_name, o.area, " +
+                    "p.size_volume, p.sku, p.packaging " +
+                    "FROM outlet_requisitions r " +
                     "JOIN outlets o ON r.outlet_id = o.outlet_id " +
+                    "LEFT JOIN products p ON r.product_id = p.product_id " +
                     "WHERE (r.sales_officer_id = ? OR LOWER(o.area) LIKE ? OR LOWER(?) LIKE LOWER(o.area)) " +
                     "ORDER BY r.created_date DESC LIMIT 50",
                     officer.getId(), "%" + targetArea + "%", targetArea
@@ -757,7 +760,7 @@ public class SalesOfficerController {
         List<Map<String, Object>> distributions = new ArrayList<>();
         try {
             distributions = jdbcTemplate.queryForList(
-                "SELECT d.*, o.outlet_name, o.branch_name, o.franchise_name, p.brand, p.flavor_variant, p.sku " +
+                "SELECT d.*, o.outlet_name, o.branch_name, o.franchise_name, p.brand, p.flavor_variant, p.sku, p.size_volume, p.packaging " +
                 "FROM sales_officer_distributions d " +
                 "JOIN outlets o ON d.outlet_id = o.outlet_id " +
                 "JOIN products p ON d.product_id = p.product_id " +
@@ -863,6 +866,25 @@ public class SalesOfficerController {
         response.put("outlet_count", territoryOutlets.size());
         response.put("products", productCatalog);
         response.put("requisitions", requisitions);
+
+        // Query SO's own stock purchases from Regional Suppliers (SO-REQ-%)
+        List<Map<String, Object>> soSupplierPurchases = new ArrayList<>();
+        try {
+            soSupplierPurchases = jdbcTemplate.queryForList(
+                "SELECT r.id, r.requisition_code, r.product_id, " +
+                "COALESCE(r.product_name, p.brand || ' ' || p.flavor_variant) AS product_name, " +
+                "p.size_volume, p.sku, COALESCE(r.supplier_id, ?) AS supplier_id, " +
+                "COALESCE(sp.business_name, 'Regional Supplier') AS supplier_name, " +
+                "r.quantity, r.unit_price, r.total_amount, r.status, r.created_date AS purchase_date " +
+                "FROM outlet_requisitions r " +
+                "LEFT JOIN products p ON r.product_id = p.product_id " +
+                "LEFT JOIN supplier_profiles sp ON COALESCE(r.supplier_id, ?) = sp.id " +
+                "WHERE r.sales_officer_id = ? AND (r.requisition_code LIKE 'SO-REQ-%' OR r.outlet_id IS NULL) " +
+                "ORDER BY r.created_date DESC",
+                activeSupplierId, activeSupplierId, officer.getId()
+            );
+        } catch (Exception ignored) {}
+        response.put("so_supplier_purchases", soSupplierPurchases);
         response.put("financial_target", targetSummary);
         response.put("distributions", distributions);
         response.put("stats", Map.of(

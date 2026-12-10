@@ -589,6 +589,33 @@ public class RequisitionProcessingService {
             throw new IllegalArgumentException("Requisition must contain at least one product item.");
         }
 
+        // Aggregate requested quantities per product and enforce Superadmin central stock limit
+        Map<Long, Integer> requestedByProduct = new LinkedHashMap<>();
+        for (CreateRequisitionDTO.ItemRequest ir : dto.getItems()) {
+            if (ir.getProductId() != null && ir.getRequestedQuantity() != null && ir.getRequestedQuantity() > 0) {
+                requestedByProduct.merge(ir.getProductId(), ir.getRequestedQuantity(), Integer::sum);
+            }
+        }
+        if (requestedByProduct.isEmpty()) {
+            throw new IllegalArgumentException("Requisition must contain at least one product item with a positive quantity.");
+        }
+        for (Map.Entry<Long, Integer> entry : requestedByProduct.entrySet()) {
+            Long prodId = entry.getKey();
+            int reqQty = entry.getValue();
+            int availableCentral = centralInventoryRepository.findByProductId(prodId)
+                    .map(ci -> ci.getAvailableStock() != null ? ci.getAvailableStock() : 0)
+                    .orElse(0);
+            if (reqQty > availableCentral) {
+                Product prod = productRepository.findById(prodId).orElse(null);
+                String prodLabel = prod != null
+                        ? ((prod.getBrand() != null ? prod.getBrand() : "") + " " + (prod.getFlavorVariant() != null ? prod.getFlavorVariant() : "")).trim()
+                        : ("Product #" + prodId);
+                throw new IllegalArgumentException(String.format(
+                        "Requested quantity (%d cases) for %s exceeds Superadmin available stock (%d cases).",
+                        reqQty, prodLabel, availableCentral));
+            }
+        }
+
         // Generate unique tracking token (REQ-YYYY-XXXX)
         String year = String.valueOf(LocalDateTime.now().getYear());
         int randomCode = 1000 + new Random().nextInt(9000);

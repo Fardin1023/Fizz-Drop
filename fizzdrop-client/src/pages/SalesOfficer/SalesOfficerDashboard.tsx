@@ -40,6 +40,8 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { getNotificationDestination } from '../../utils/notificationRouter';
 import { groupBulkOrders } from '../../utils/groupBulkOrders';
 import { useAuth } from '../../context/AuthContext';
+import { SoProgressTrackerLedger } from './SoProgressTrackerLedger';
+import { SoSupplierPurchasesLedger } from './SoSupplierPurchasesLedger';
 import AdminLogin from '../Admin/AdminLogin';
 import { useNotifications } from '../../hooks/useNotifications';
 import { NotificationDropdown } from '../../components/Notifications/NotificationDropdown';
@@ -83,26 +85,8 @@ interface ProductItem {
   size_volume?: string;
 }
 
-export const formatOunces = (sizeVolume?: string): string => {
-  if (!sizeVolume) return '12 oz';
-  const clean = sizeVolume.toLowerCase().trim();
-  if (clean.includes('oz')) return sizeVolume;
-  if (clean === '250ml') return '8.45 oz (250ml)';
-  if (clean === '330ml') return '11.16 oz (330ml)';
-  if (clean === '355ml') return '12 oz (355ml)';
-  if (clean === '400ml') return '13.5 oz (400ml)';
-  if (clean === '500ml') return '16.9 oz (500ml)';
-  if (clean === '1l' || clean === '1000ml') return '33.8 oz (1L)';
-  if (clean === '1.5l') return '50.7 oz (1.5L)';
-  if (clean === '2l') return '67.6 oz (2L)';
-  const match = clean.match(/(\d+(\.\d+)?)\s*ml/);
-  if (match) {
-    const ml = parseFloat(match[1]);
-    const oz = (ml * 0.033814).toFixed(1);
-    return `${oz} oz (${sizeVolume})`;
-  }
-  return sizeVolume;
-};
+import { formatOunces } from '../../utils/formatOunces';
+export { formatOunces };
 
 interface OfficerProfile {
   id: number;
@@ -183,10 +167,10 @@ export const SalesOfficerDashboard: React.FC = () => {
   const { user, isAuthenticated, logout, loginAsSalesOfficer, isSalesOfficer, isSuperadmin } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const validTabs = ['overview', 'requests', 'orders-tracking', 'network', 'fleet-tracking', 'profit-ledger', 'distributions', 'outlets', 'demands', 'psr-team', 'supplier-link', 'offers'];
+  const validTabs = ['overview', 'requests', 'orders-tracking', 'network', 'fleet-tracking', 'profit-ledger', 'distributions', 'outlets', 'supplier-purchases', 'psr-team', 'supplier-link', 'offers'];
   const rawTab = searchParams.get('tab');
   const initialTab = rawTab === 'supplier-link' ? 'network' : ((rawTab as any) || 'overview');
-  const [activeTab, setActiveTab] = useState<'overview' | 'requests' | 'orders-tracking' | 'network' | 'fleet-tracking' | 'profit-ledger' | 'distributions' | 'outlets' | 'demands' | 'psr-team' | 'supplier-link' | 'offers'>(
+  const [activeTab, setActiveTab] = useState<'overview' | 'requests' | 'orders-tracking' | 'network' | 'fleet-tracking' | 'profit-ledger' | 'distributions' | 'outlets' | 'supplier-purchases' | 'psr-team' | 'supplier-link' | 'offers'>(
     validTabs.includes(initialTab) ? initialTab : 'overview'
   );
   const [requestsFilter, setRequestsFilter] = useState<'pending' | 'all'>('pending');
@@ -226,6 +210,7 @@ export const SalesOfficerDashboard: React.FC = () => {
   const [suppliers, setSuppliers] = useState<SupplierInfo[]>([]);
   const [selectedSupplierId, setSelectedSupplierId] = useState<number | null>(null);
   const [supplierPurchasedStocks, setSupplierPurchasedStocks] = useState<SupplierPurchasedStockItem[]>([]);
+  const [soSupplierPurchases, setSoSupplierPurchases] = useState<any[]>([]);
   const [supplierTotalCasesPurchased, setSupplierTotalCasesPurchased] = useState<number>(0);
   const [supplierPsrs, setSupplierPsrs] = useState<any[]>([]);
 
@@ -339,6 +324,7 @@ export const SalesOfficerDashboard: React.FC = () => {
   // Search & Filters
   const [outletSearch, setOutletSearch] = useState('');
   const [demandStatusFilter, setDemandStatusFilter] = useState<'ALL' | 'PENDING' | 'DISPATCHED'>('ALL');
+  const [expandedDemandIds, setExpandedDemandIds] = useState<Record<string, boolean>>({});
 
   // Delivery Fleet & Map Tracking State
   const [fleetDispatches, setFleetDispatches] = useState<VehicleDispatch[]>([]);
@@ -409,6 +395,7 @@ export const SalesOfficerDashboard: React.FC = () => {
         const allocatedSups = data.allocated_suppliers || data.suppliers || [];
         setSuppliers(Array.isArray(allocatedSups) ? allocatedSups : []);
         setSupplierPurchasedStocks(data.supplier_purchased_stocks || []);
+        setSoSupplierPurchases(data.so_supplier_purchases || []);
         setSupplierTotalCasesPurchased(data.supplier_total_cases_purchased || 0);
         setSupplierPsrs(data.supplier_psrs || []);
 
@@ -1054,12 +1041,18 @@ export const SalesOfficerDashboard: React.FC = () => {
     });
   }, [outlets, outletSearch]);
 
-  // Filtered Requisitions
+  // Filtered & Grouped Requisitions (Store Demands)
   const filteredDemands = useMemo(() => {
-    return requisitions.filter((r) => {
+    const grouped = groupBulkOrders(requisitions);
+    return grouped.filter((r) => {
       if (demandStatusFilter === 'ALL') return true;
-      if (demandStatusFilter === 'PENDING') return r.status === 'PENDING';
-      return r.status === 'DISPATCHED' || r.status === 'COMPLETED';
+      if (demandStatusFilter === 'PENDING') return r.status === 'PENDING' || r.status === 'PENDING_PSR';
+      return (
+        r.status === 'DISPATCHED' ||
+        r.status === 'COMPLETED' ||
+        r.status === 'DELIVERED' ||
+        r.status === 'FULFILLED'
+      );
     });
   }, [requisitions, demandStatusFilter]);
 
@@ -1588,88 +1581,6 @@ export const SalesOfficerDashboard: React.FC = () => {
                 </div>
               )}
             </div>
-
-            <div className="rounded-3xl bg-white border border-slate-200/90 p-5 shadow-xs">
-              <div className="flex items-center justify-between mb-4">
-                <div className="flex items-center gap-2.5">
-                  <Boxes className="w-5 h-5 text-blue-600" />
-                  <div>
-                    <h3 className="font-oswald text-lg font-bold uppercase tracking-wide text-slate-900">
-                      Wholesale Beverage Inventory Buffer ({officer?.assigned_area})
-                    </h3>
-                    <p className="text-xs text-slate-500">
-                      Depot beverage cases supplied by {supplier?.business_name || 'Supplier'} to your territory. Outlets restock via designated Pre-Sales Officers.
-                    </p>
-                  </div>
-                </div>
-
-                <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
-              </div>
-
-              {/* Beverage Product Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
-                {products.map((p) => (
-                  <div
-                    key={p.product_id}
-                    className="p-4 rounded-2xl border border-slate-200/90 bg-slate-50/50 hover:bg-white hover:border-blue-400 transition-all flex flex-col justify-between shadow-2xs hover:shadow-xs group"
-                  >
-                    <div>
-                      {/* Top Brand & Category */}
-                      <div className="flex items-center justify-between gap-1 mb-2">
-                        <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200">
-                          {p.sku || `SKU-${p.product_id}`}
-                        </span>
-                        <span className="text-[10px] text-slate-400 font-semibold">{p.category || 'Carbonated'}</span>
-                      </div>
-
-                      <h4 className="font-bold text-sm text-slate-900 group-hover:text-blue-700 transition-colors">
-                        {p.brand} {p.flavor_variant}
-                      </h4>
-
-                      {/* Stock Buffer Badge */}
-                      <div className="mt-3 p-3 rounded-xl bg-white border border-slate-200/80 space-y-1.5">
-                        <div className="flex items-center justify-between">
-                          <div>
-                            <span className="text-[10px] uppercase font-bold text-slate-400 block">Your Purchased Stock</span>
-                            <span className={`text-base font-black font-mono ${(p.so_purchased_stock ?? 0) > 0 ? 'text-indigo-700' : 'text-slate-400'}`}>
-                              {p.so_purchased_stock ?? 0}
-                            </span>
-                            <span className="text-xs text-slate-500 font-medium ml-1">cases</span>
-                          </div>
-
-                          <div className="text-right">
-                            <span className="text-[10px] uppercase font-bold text-slate-400 block">Supplier Depot</span>
-                            <span className="text-sm font-bold text-slate-600 font-mono">
-                              {p.depot_buffer_stock ?? 50}
-                            </span>
-                            <span className="text-xs text-slate-400 font-medium ml-1">cases</span>
-                          </div>
-                        </div>
-
-                        <div className="pt-1 border-t border-slate-100 flex items-center justify-between text-[11px]">
-                          <span className="text-slate-400">Wholesale Rate:</span>
-                          <span className="font-bold text-slate-800 font-mono">
-                            ৳{Number(p.supplier_price || p.base_price || 35).toFixed(2)}
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setReqProductId(p.product_id);
-                        setIsRequestModalOpen(true);
-                      }}
-                      className="mt-3.5 w-full py-2 px-3 rounded-xl bg-blue-50 hover:bg-blue-600 text-blue-700 hover:text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-                    >
-                      <Truck className="w-3.5 h-3.5" />
-                      <span>Request from Supplier</span>
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
           </div>
           </div>
         )}
@@ -2016,402 +1927,14 @@ export const SalesOfficerDashboard: React.FC = () => {
 
         {/* TAB: COMPREHENSIVE ORDERS TRACKING & LIFECYCLE */}
         {activeTab === 'orders-tracking' && (
-          <div className="space-y-5 animate-fade-in">
-            {/* Top Stat Summary Cards */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-              <div className="p-4 rounded-3xl bg-white border border-slate-200/90 shadow-2xs">
-                <p className="text-[10px] uppercase font-bold tracking-wider text-slate-400">Total Field Orders</p>
-                <div className="flex items-baseline gap-2 mt-1">
-                  <span className="text-2xl font-black text-slate-900 font-mono">{groupedPsrOrders.length}</span>
-                  <span className="text-xs text-slate-500 font-medium">orders</span>
-                </div>
-                <p className="text-[10px] text-slate-400 mt-0.5">Across assigned sub-routes</p>
-              </div>
-
-              <div className="p-4 rounded-3xl bg-white border border-slate-200/90 shadow-2xs">
-                <p className="text-[10px] uppercase font-bold tracking-wider text-orange-600">Awaiting SO Approval</p>
-                <div className="flex items-baseline gap-2 mt-1">
-                  <span className="text-2xl font-black text-orange-600 font-mono">
-                    {groupedPsrOrders.filter((o) => o.status === 'SUBMITTED_TO_SO' || o.status === 'PENDING').length}
-                  </span>
-                  <span className="text-xs text-orange-500 font-medium">pending</span>
-                </div>
-                <p className="text-[10px] text-slate-400 mt-0.5">Booked by field PSRs</p>
-              </div>
-
-              <div className="p-4 rounded-3xl bg-white border border-slate-200/90 shadow-2xs">
-                <p className="text-[10px] uppercase font-bold tracking-wider text-amber-600">Sent to Supplier</p>
-                <div className="flex items-baseline gap-2 mt-1">
-                  <span className="text-2xl font-black text-amber-600 font-mono">
-                    {groupedPsrOrders.filter((o) => o.status === 'REQUESTED_FROM_SUPPLIER' || o.status === 'APPROVED_BY_SO').length}
-                  </span>
-                  <span className="text-xs text-amber-500 font-medium">in queue</span>
-                </div>
-                <p className="text-[10px] text-slate-400 mt-0.5">Awaiting supplier fleet dispatch</p>
-              </div>
-
-              <div className="p-4 rounded-3xl bg-white border border-slate-200/90 shadow-2xs">
-                <p className="text-[10px] uppercase font-bold tracking-wider text-emerald-600">Dispatched & Delivered</p>
-                <div className="flex items-baseline gap-2 mt-1">
-                  <span className="text-2xl font-black text-emerald-600 font-mono">
-                    {groupedPsrOrders.filter((o) => o.status === 'DISPATCHED' || o.status === 'DELIVERED').length}
-                  </span>
-                  <span className="text-xs text-emerald-500 font-medium">fulfilled</span>
-                </div>
-                <p className="text-[10px] text-slate-400 mt-0.5">Delivered to retail shelves</p>
-              </div>
-            </div>
-
-            {/* Filter and Search Bar */}
-            <div className="p-5 rounded-3xl bg-white border border-slate-200/90 shadow-xs space-y-4">
-              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <Target className="w-5 h-5 text-indigo-600" />
-                    <h3 className="font-oswald text-lg font-bold uppercase tracking-wide text-slate-900">
-                      Field Orders & Outlet Delivery Tracker
-                    </h3>
-                  </div>
-                  <p className="text-xs text-slate-500">
-                    Track the full lifecycle: PSR books order from outlet &rarr; SO reviews & requests supplier &rarr; Supplier dispatches fleet &rarr; Outlet receives stock.
-                  </p>
-                </div>
-
-                {/* Supplier Binding Filter */}
-                <div className="flex items-center gap-2 bg-slate-100 p-1.5 rounded-2xl border border-slate-200 text-xs shrink-0">
-                  <span className="text-[10px] uppercase font-bold text-slate-400 px-2">Supplier Scope:</span>
-                  <button
-                    type="button"
-                    onClick={() => setOrderSupplierFilter('CURRENT')}
-                    className={`px-3 py-1 rounded-xl font-bold transition-all cursor-pointer ${
-                      orderSupplierFilter === 'CURRENT'
-                        ? 'bg-white text-indigo-700 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    Dealing Supplier ({supplier?.business_name?.split(' ')[0] || 'Current'})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setOrderSupplierFilter('ALL')}
-                    className={`px-3 py-1 rounded-xl font-bold transition-all cursor-pointer ${
-                      orderSupplierFilter === 'ALL'
-                        ? 'bg-white text-indigo-700 shadow-xs'
-                        : 'text-slate-600 hover:text-slate-900'
-                    }`}
-                  >
-                    All Suppliers
-                  </button>
-                </div>
-              </div>
-
-              {/* Search & Status Filter Strip */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 pt-3 border-t border-slate-100">
-                <div className="relative flex-1 max-w-md">
-                  <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="text"
-                    value={orderSearchQuery}
-                    onChange={(e) => setOrderSearchQuery(e.target.value)}
-                    placeholder="Search by order code, outlet, route, PSR, or product..."
-                    className="w-full pl-9 pr-4 py-2 rounded-xl bg-slate-50 border border-slate-200 text-xs focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/30"
-                  />
-                  {orderSearchQuery && (
-                    <button
-                      onClick={() => setOrderSearchQuery('')}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-400 hover:text-slate-600"
-                    >
-                      ✕
-                    </button>
-                  )}
-                </div>
-
-                <div className="flex items-center gap-1 overflow-x-auto pb-1 sm:pb-0">
-                  {[
-                    { id: 'ALL', label: 'All Orders' },
-                    { id: 'SUBMITTED_TO_SO', label: 'Awaiting SO' },
-                    { id: 'REQUESTED_FROM_SUPPLIER', label: 'Sent to Supplier' },
-                    { id: 'DISPATCHED', label: 'Dispatched' },
-                    { id: 'DELIVERED', label: 'Delivered' },
-                  ].map((f) => (
-                    <button
-                      key={f.id}
-                      type="button"
-                      onClick={() => setOrderTrackingFilter(f.id as any)}
-                      className={`px-3 py-1.5 text-xs font-bold rounded-xl transition-all cursor-pointer whitespace-nowrap ${
-                        orderTrackingFilter === f.id
-                          ? 'bg-indigo-600 text-white shadow-xs'
-                          : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                      }`}
-                    >
-                      {f.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {/* Orders Lifecycle List */}
-            {filteredTrackedOrders.length === 0 ? (
-              <div className="p-12 text-center text-slate-400 bg-white rounded-3xl border border-slate-200 space-y-2">
-                <Target className="w-12 h-12 mx-auto text-slate-300" />
-                <h4 className="font-bold text-slate-700 text-base">No Orders Matching Filter</h4>
-                <p className="text-xs text-slate-400 max-w-md mx-auto">
-                  {orderSearchQuery || orderTrackingFilter !== 'ALL' || orderSupplierFilter === 'CURRENT'
-                    ? 'Try clearing the search query or switching the supplier/status filter to view other orders.'
-                    : 'When PSR field agents collect demand orders from retail outlets along their route, they will appear here in real-time.'}
-                </p>
-                {(orderSearchQuery || orderTrackingFilter !== 'ALL' || orderSupplierFilter === 'CURRENT') && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setOrderSearchQuery('');
-                      setOrderTrackingFilter('ALL');
-                      setOrderSupplierFilter('ALL');
-                    }}
-                    className="mt-2 px-4 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
-                  >
-                    Reset All Filters
-                  </button>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-4">
-                {filteredTrackedOrders.map((ord) => {
-                  const isSubmittedToSo = ord.status === 'SUBMITTED_TO_SO' || ord.status === 'PENDING';
-                  const isRequestedFromSupplier = ord.status === 'REQUESTED_FROM_SUPPLIER' || ord.status === 'APPROVED_BY_SO';
-                  const isDispatched = ord.status === 'DISPATCHED';
-                  const isDelivered = ord.status === 'DELIVERED';
-
-                  const linkedPsr = psrs.find((p) => p.id === ord.psr_id || p.name === ord.psr_name || p.psr_code === ord.psr_code);
-                  const linkedSupplierName = linkedPsr?.supplier_name || ord.supplier_name || supplier?.business_name || 'Regional Supplier Hub';
-
-                  // Lifecycle Stage Numbers: 1 (Booked) -> 2 (SO Approved) -> 3 (Requested to Supplier) -> 4 (Dispatched) -> 5 (Delivered)
-                  let currentStage = 1;
-                  if (isDelivered) currentStage = 5;
-                  else if (isDispatched) currentStage = 4;
-                  else if (isRequestedFromSupplier) currentStage = 3;
-                  else if (isSubmittedToSo) currentStage = 1;
-
-                  return (
-                    <div
-                      key={ord.id}
-                      className="p-5 rounded-3xl bg-white border border-slate-200/90 hover:border-indigo-300 transition-all shadow-xs space-y-4"
-                    >
-                      {/* Top Bar: Code, Supplier, PSR, Status */}
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-xs font-black text-indigo-700 px-2.5 py-1 rounded-lg bg-indigo-50 border border-indigo-200">
-                            {ord.order_code}
-                          </span>
-                          {ord.batch_items && ord.batch_items.length > 1 && (
-                            <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-800 border border-indigo-200">
-                              Bulk ({ord.batch_items.length} products)
-                            </span>
-                          )}
-                          <span className="text-[11px] text-slate-400 font-mono">
-                            {ord.created_at ? new Date(ord.created_at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : 'Recent'}
-                          </span>
-                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-slate-100 text-slate-700 font-mono">
-                            {ord.urgency || 'NORMAL'}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          <span
-                            className={`px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider ${
-                              isDelivered
-                                ? 'bg-teal-100 text-teal-800 border border-teal-300'
-                                : isDispatched
-                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                                : isRequestedFromSupplier
-                                ? 'bg-amber-100 text-amber-800 border border-amber-300'
-                                : 'bg-orange-100 text-orange-800 border border-orange-300'
-                            }`}
-                          >
-                            {isDelivered
-                              ? 'Delivered & Confirmed'
-                              : isDispatched
-                              ? 'Dispatched to Outlet'
-                              : isRequestedFromSupplier
-                              ? 'Stock Requested from Supplier'
-                              : 'Awaiting SO Approval'}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Main Details Grid */}
-                      <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-                        {/* Target Outlet & Sub-Route */}
-                        <div className="p-3.5 rounded-2xl bg-slate-50/70 border border-slate-200/80 space-y-1.5">
-                          <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block flex items-center gap-1">
-                            <Store className="w-3.5 h-3.5 text-emerald-600" />
-                            Target Retail Outlet
-                          </span>
-                          <h5 className="font-bold text-slate-900 text-sm">{ord.outlet_name}</h5>
-                          <p className="text-[11px] text-slate-500 font-medium flex items-center gap-1">
-                            <Navigation className="w-3 h-3 text-slate-400 shrink-0" />
-                            <span className="truncate" title={ord.sub_route}>{ord.sub_route}</span>
-                          </p>
-                          <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 inline-block">
-                            Exclusive Dispatch Destination
-                          </span>
-                        </div>
-
-                        {/* Route PSR & Linked Supplier */}
-                        <div className="p-3.5 rounded-2xl bg-slate-50/70 border border-slate-200/80 space-y-1.5">
-                          <span className="text-[10px] uppercase font-bold tracking-wider text-slate-400 block flex items-center gap-1">
-                            <UserCheck className="w-3.5 h-3.5 text-orange-600" />
-                            Route Pre-Sales Officer (PSR)
-                          </span>
-                          <h5 className="font-bold text-slate-900 text-sm">{ord.psr_name || 'Assigned PSR'}</h5>
-                          <div className="pt-1 border-t border-slate-200/60 space-y-0.5">
-                            <span className="text-[10px] uppercase font-bold text-indigo-700 block flex items-center gap-1">
-                              <Building2 className="w-3 h-3 text-indigo-600" />
-                              Providing Supplier Hub
-                            </span>
-                            <p className="text-[11px] font-bold text-slate-800 truncate" title={linkedSupplierName}>
-                              {linkedSupplierName}
-                            </p>
-                          </div>
-                        </div>
-
-                        {/* Beverage & Quantity */}
-                        <div className="p-3.5 rounded-2xl bg-indigo-50/50 border border-indigo-200/70 space-y-1.5 flex flex-col justify-between">
-                          <div>
-                            <span className="text-[10px] uppercase font-bold tracking-wider text-indigo-600 block flex items-center gap-1">
-                              <Package className="w-3.5 h-3.5 text-indigo-600" />
-                              Beverage Order Details
-                            </span>
-                            {ord.batch_items && ord.batch_items.length > 1 ? (
-                              <div className="mt-1 space-y-1 max-h-28 overflow-y-auto pr-1">
-                                {ord.batch_items.map((it: any) => (
-                                  <div key={it.id} className="flex items-center justify-between text-[11px] bg-white/80 px-2 py-1 rounded border border-indigo-100">
-                                    <span className="font-bold text-slate-800 truncate">{it.product_name}</span>
-                                    <span className="font-mono font-bold text-indigo-700 shrink-0 ml-2">
-                                      {it.quantity} cs · ৳{Number(it.total_amount ?? Number(it.unit_price || 0) * Number(it.quantity || 0)).toLocaleString()}
-                                    </span>
-                                  </div>
-                                ))}
-                              </div>
-                            ) : (
-                              <h5 className="font-bold text-slate-900 text-sm mt-0.5">{ord.product_name}</h5>
-                            )}
-                            <div className="flex items-center justify-between text-xs mt-1">
-                              <span className="text-slate-600 font-medium">Quantity:</span>
-                              <span className="font-mono font-black text-indigo-700 text-base">{ord.quantity} Cases</span>
-                            </div>
-                          </div>
-
-                          <div className="pt-2 border-t border-indigo-200/60 flex items-center justify-between text-[11px]">
-                            <span className="text-slate-500">Total Invoiced:</span>
-                            <span className="font-mono font-black text-slate-900 text-sm">৳{Number(ord.total_amount).toLocaleString()}</span>
-                          </div>
-                        </div>
-                      </div>
-
-                      {/* 5-Stage Lifecycle Progress Bar */}
-                      <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/70 space-y-2">
-                        <div className="flex items-center justify-between text-[11px] font-bold text-slate-600">
-                          <span className="flex items-center gap-1.5">
-                            <span className={`w-2 h-2 rounded-full ${currentStage >= 1 ? 'bg-emerald-500' : 'bg-slate-300'}`} />
-                            1. Booked by PSR
-                          </span>
-                          <span className="flex items-center gap-1.5">
-                            <span className={`w-2 h-2 rounded-full ${currentStage >= 2 ? 'bg-emerald-500' : 'bg-slate-300'}`} />
-                            2. Approved by SO
-                          </span>
-                          <span className="flex items-center gap-1.5">
-                            <span className={`w-2 h-2 rounded-full ${currentStage >= 3 ? 'bg-emerald-500' : 'bg-slate-300'}`} />
-                            3. Sent to Supplier
-                          </span>
-                          <span className="flex items-center gap-1.5">
-                            <span className={`w-2 h-2 rounded-full ${currentStage >= 4 ? 'bg-emerald-500' : 'bg-slate-300'}`} />
-                            4. Dispatched Fleet
-                          </span>
-                          <span className="flex items-center gap-1.5">
-                            <span className={`w-2 h-2 rounded-full ${currentStage >= 5 ? 'bg-emerald-500' : 'bg-slate-300'}`} />
-                            5. Delivered
-                          </span>
-                        </div>
-
-                        <div className="w-full h-2 rounded-full bg-slate-200 overflow-hidden">
-                          <div
-                            className={`h-full rounded-full transition-all duration-500 ${
-                              isDelivered
-                                ? 'bg-gradient-to-r from-teal-500 to-emerald-500'
-                                : isDispatched
-                                ? 'bg-gradient-to-r from-blue-500 to-emerald-500'
-                                : isRequestedFromSupplier
-                                ? 'bg-gradient-to-r from-amber-500 to-blue-500'
-                                : 'bg-orange-500'
-                            }`}
-                            style={{
-                              width: `${
-                                currentStage === 5 ? 100 : currentStage === 4 ? 80 : currentStage === 3 ? 60 : currentStage === 2 ? 40 : 20
-                              }%`,
-                            }}
-                          />
-                        </div>
-                      </div>
-
-                      {/* Action Bar */}
-                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-2">
-                        <div className="text-xs text-slate-500">
-                          {isDelivered ? (
-                            <span className="text-teal-700 font-semibold flex items-center gap-1">
-                              <CheckCircle2 className="w-4 h-4 text-teal-600" />
-                              Order fulfilled and shelf stock confirmed in {ord.outlet_name}.
-                            </span>
-                          ) : isDispatched ? (
-                            <span className="text-emerald-700 font-semibold flex items-center gap-1">
-                              <Truck className="w-4 h-4 text-emerald-600" />
-                              Supplier dispatched fleet. Delivery team is en route to {ord.outlet_name}.
-                            </span>
-                          ) : isRequestedFromSupplier ? (
-                            <span className="text-amber-800 font-semibold flex items-center gap-1">
-                              <Clock className="w-4 h-4 text-amber-600 animate-pulse" />
-                              Awaiting {linkedSupplierName} logistics team to dispatch stock from SO purchased buffer to {ord.outlet_name}.
-                            </span>
-                          ) : (
-                            <span className="text-orange-800 font-semibold flex items-center gap-1">
-                              <AlertCircle className="w-4 h-4 text-orange-600" />
-                              Awaiting your approval to requisition stock from {linkedSupplierName}.
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-2 shrink-0">
-                          {isSubmittedToSo ? (
-                            <button
-                              type="button"
-                              disabled={loadingActionId === ord.id}
-                              onClick={() => handleTellSupplier(ord)}
-                              className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold text-xs transition shadow-sm cursor-pointer flex items-center gap-1.5 active:scale-95 disabled:opacity-50"
-                              title={`Tell ${linkedSupplierName} that ${ord.quantity} cases of ${ord.product_name} is needed in ${ord.outlet_name}`}
-                            >
-                              <Send className="w-3.5 h-3.5" />
-                              <span>Tell Supplier (Stock Needed)</span>
-                            </button>
-                          ) : isRequestedFromSupplier ? (
-                            <span className="px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 font-bold text-xs border border-amber-200 flex items-center gap-1.5">
-                              <Clock className="w-3.5 h-3.5 text-amber-600 animate-pulse" />
-                              <span>Supplier Notified (Pending Fleet)</span>
-                            </span>
-                          ) : (
-                            <span className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 font-bold text-xs border border-emerald-200 flex items-center gap-1.5">
-                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                              <span>Consignment Dispatched</span>
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+          <SoProgressTrackerLedger
+            requisitions={requisitions}
+            distributions={distributions}
+            suppliers={suppliers}
+            defaultSupplier={supplier}
+            outlets={outlets}
+            products={products}
+          />
         )}
 
         {/* TAB: DEDICATED PSR FLEET & ROUTE VACANCY MANAGEMENT */}
@@ -3479,102 +3002,12 @@ export const SalesOfficerDashboard: React.FC = () => {
         )}
 
         {/* 7. TAB 3: BRANCH RESTOCK DEMANDS */}
-        {activeTab === 'demands' && (
-          <div className="space-y-4">
-            <div className="rounded-3xl bg-white border border-slate-200/90 p-5 shadow-xs space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-2.5">
-                  <Clock className="w-5 h-5 text-amber-600" />
-                  <div>
-                    <h3 className="font-oswald text-lg font-bold uppercase tracking-wide text-slate-900">
-                      Incoming Branch Restock Demands
-                    </h3>
-                    <p className="text-xs text-slate-500">
-                      Store requisition orders placed by retail branches in your {officer?.assigned_area} territory.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-2xl border border-slate-200">
-                  {['ALL', 'PENDING', 'DISPATCHED'].map((st) => (
-                    <button
-                      key={st}
-                      type="button"
-                      onClick={() => setDemandStatusFilter(st as any)}
-                      className={`px-3 py-1 text-xs font-bold rounded-xl transition-all cursor-pointer ${
-                        demandStatusFilter === st
-                          ? 'bg-white text-slate-900 shadow-xs'
-                          : 'text-slate-500 hover:text-slate-800'
-                      }`}
-                    >
-                      {st === 'ALL' ? 'All Orders' : st}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {filteredDemands.length === 0 ? (
-                <div className="p-10 text-center text-slate-400 bg-slate-50/50 rounded-2xl border border-slate-200">
-                  <Clock className="w-10 h-10 mx-auto mb-2 text-slate-300" />
-                  <p className="font-bold text-slate-600">No Branch Demands Found</p>
-                  <p className="text-xs text-slate-400 mt-1">
-                    When outlets in {officer?.assigned_area} place restock orders, they will appear here for your fulfillment.
-                  </p>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  {filteredDemands.map((req) => (
-                    <div
-                      key={req.id}
-                      className="p-4 rounded-2xl border border-slate-200/90 bg-white hover:border-blue-400 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-2xs transition-all"
-                    >
-                      <div className="space-y-1.5 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono font-bold text-xs text-slate-900">
-                            {req.requisition_code}
-                          </span>
-                          <span
-                            className={`text-[9px] font-bold uppercase px-2 py-0.5 rounded-full ${
-                              req.status === 'PENDING'
-                                ? 'bg-amber-50 text-amber-800 border border-amber-200'
-                                : 'bg-emerald-50 text-emerald-800 border border-emerald-200'
-                            }`}
-                          >
-                            {req.status}
-                          </span>
-                          <span className="text-[10px] text-slate-400 font-mono">
-                            {new Date(req.created_date).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
-                          </span>
-                        </div>
-
-                        <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                          <Store className="w-4 h-4 text-emerald-600 shrink-0" />
-                          <span>{req.franchise_name || req.outlet_name}</span>
-                          <span className="text-slate-400 font-normal">—</span>
-                          <span className="text-blue-700">{req.product_name}</span>
-                          <span className="font-mono text-slate-900 font-black">
-                            ({req.quantity} units requested)
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center gap-2 shrink-0">
-                        {req.status === 'PENDING' ? (
-                          <span className="text-xs font-semibold text-amber-700 bg-amber-50 px-3 py-1.5 rounded-xl border border-amber-200">
-                            Awaiting Supplier Dispatch
-                          </span>
-                        ) : (
-                          <span className="text-xs font-bold text-emerald-700 bg-emerald-50 px-3 py-1.5 rounded-xl border border-emerald-200">
-                            Dispatched by Supplier to Outlet
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </div>
+        {activeTab === 'supplier-purchases' && (
+          <SoSupplierPurchasesLedger
+            purchases={soSupplierPurchases}
+            suppliers={suppliers}
+            products={products}
+          />
         )}
 
         {/* TAB: TERRITORY TRADE OFFERS & BONUS SCHEMES */}
@@ -3760,7 +3193,7 @@ export const SalesOfficerDashboard: React.FC = () => {
                       <option value="">-- Choose Product --</option>
                       {products.map((p) => (
                         <option key={p.product_id} value={p.product_id}>
-                          {p.brand} {p.flavor_variant} (৳{Number(p.supplier_price || p.base_price || 35).toFixed(2)})
+                          {p.brand} {p.flavor_variant} ({formatOunces(p.size_volume)}) (৳{Number(p.supplier_price || p.base_price || 35).toFixed(2)})
                         </option>
                       ))}
                     </select>

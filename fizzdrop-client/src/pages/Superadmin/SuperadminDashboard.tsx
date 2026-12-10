@@ -78,9 +78,6 @@ const DatabaseExplorer = lazy(() =>
 const SqlQueryConsole = lazy(() =>
   import('../Admin/SqlQueryConsole').then((m) => ({ default: m.SqlQueryConsole }))
 );
-const StockDistributionView = lazy(() =>
-  import('../Admin/StockDistributionView').then((m) => ({ default: m.StockDistributionView }))
-);
 const DatabaseConfigModal = lazy(() =>
   import('../Admin/DatabaseConfigModal').then((m) => ({ default: m.DatabaseConfigModal }))
 );
@@ -106,7 +103,7 @@ export const SuperadminDashboard: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const validTabs: SuperadminTab[] = ['products', 'merchandise', 'offers', 'free-stocks', 'requisitions', 'access-rights', 'suppliers', 'sales-officers', 'psr-officers', 'deliveries', 'fleet-tracker', 'logs', 'tables', 'outlets', 'inventory', 'query'];
+  const validTabs: SuperadminTab[] = ['products', 'merchandise', 'offers', 'free-stocks', 'requisitions', 'access-rights', 'suppliers', 'sales-officers', 'psr-officers', 'deliveries', 'fleet-tracker', 'logs', 'tables', 'outlets', 'query'];
   
   const pathSubTab = location.pathname.replace('/superadmin/', '').replace('/superadmin', '').trim();
   const initialTab = (pathSubTab && validTabs.includes(pathSubTab as any))
@@ -320,15 +317,6 @@ export const SuperadminDashboard: React.FC = () => {
       badge: 'Retail',
     },
     {
-      id: 'inventory' as const,
-      label: 'Stock & Supply Distribution',
-      shortLabel: 'Stock Distribution',
-      desc: 'Outlet inventory balances & live levels',
-      icon: Boxes,
-      gradient: 'from-emerald-600 via-teal-600 to-cyan-600',
-      badge: 'Inventory',
-    },
-    {
       id: 'tables' as const,
       label: 'Database Entity Explorer',
       shortLabel: 'Entity Explorer',
@@ -505,7 +493,6 @@ export const SuperadminDashboard: React.FC = () => {
               <DatabaseExplorer onOpenQueryWithTable={handleOpenQueryWithTable} />
             )}
             {activeTab === 'outlets' && <OutletManagement />}
-            {activeTab === 'inventory' && <StockDistributionView />}
             {activeTab === 'query' && (
               <SqlQueryConsole initialQuery={consoleInitialQuery} />
             )}

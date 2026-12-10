@@ -549,44 +549,6 @@ export const SupplierDeliveryManagement: React.FC<SupplierDeliveryManagementProp
         </div>
       )}
 
-      {/* Top Banner & Header */}
-      <div className="bg-white p-5 rounded-3xl border border-slate-200/90 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-blue-100 text-blue-800 border border-blue-200 uppercase tracking-wider">
-              FLEET & OUTLET LOGISTICS
-            </span>
-            <span className="text-xs text-slate-400">•</span>
-            <span className="text-xs text-slate-500 font-semibold">Sub-Route Fulfillments</span>
-          </div>
-          <h2 className="font-oswald text-2xl font-black text-slate-900 tracking-tight flex items-center gap-2">
-            <Truck className="w-6 h-6 text-blue-600" />
-            <span>Vehicle Delivery Teams & Outlet Dispatches</span>
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Create supplier delivery teams, assign product cases demanded by specific outlets, and dispatch vehicles along targeted subroutes with live registration tracking.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 self-start md:self-auto flex-wrap">
-          <button
-            onClick={() => setIsNewTeamModalOpen(true)}
-            className="px-4 py-2.5 rounded-2xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 text-white font-bold text-xs shadow-md shadow-emerald-600/20 flex items-center gap-1.5 transition-all cursor-pointer active:scale-95"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Create Delivery Team</span>
-          </button>
-          <button
-            onClick={() => setActiveSubTab('new-dispatch')}
-            className="px-4 py-2.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-xs shadow-md shadow-blue-600/20 flex items-center gap-2 transition-all cursor-pointer active:scale-95"
-          >
-            <Send className="w-3.5 h-3.5" />
-            <span>Dispatch Vehicle to Outlets</span>
-          </button>
-          <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
-        </div>
-      </div>
-
       {/* Notifications / Alerts */}
       {successMsg && (
         <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center justify-between">

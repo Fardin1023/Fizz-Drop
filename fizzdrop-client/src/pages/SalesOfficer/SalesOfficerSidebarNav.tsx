@@ -21,6 +21,7 @@ import {
   Store,
   UserCheck,
   Send,
+  Receipt,
 } from 'lucide-react';
 import salesOfficerLogo from '../../assets/img/sales-officer-logo.jpg';
 
@@ -33,7 +34,7 @@ export type SalesOfficerTab =
   | 'profit-ledger'
   | 'distributions'
   | 'outlets'
-  | 'demands'
+  | 'supplier-purchases'
   | 'offers'
   | 'psr-team'
   | 'supplier-link';
@@ -120,10 +121,10 @@ export const SalesOfficerSidebarNav: React.FC<SalesOfficerSidebarNavProps> = ({
       icon: Navigation,
     },
     {
-      id: 'demands',
-      label: 'Store Demands',
-      sublabel: `Pending Demands (${demandsCount})`,
-      icon: Clock,
+      id: 'supplier-purchases',
+      label: 'Supplier Purchases',
+      sublabel: 'Bought from Suppliers',
+      icon: Receipt,
     },
     {
       id: 'distributions',
@@ -164,8 +165,8 @@ export const SalesOfficerSidebarNav: React.FC<SalesOfficerSidebarNavProps> = ({
     {
       id: 'perf-forge',
       label: 'Idea forge',
-      sublabel: 'Performance & Demand',
-      onClick: () => onTabChange('demands'),
+      sublabel: 'Performance & Progress',
+      onClick: () => onTabChange('orders-tracking'),
     },
   ];
 
@@ -402,39 +403,6 @@ export const SalesOfficerSidebarNav: React.FC<SalesOfficerSidebarNavProps> = ({
             )}
           </nav>
 
-          {/* ================= SECONDARY SECTION ("My Courses +" style) ================= */}
-          {!isCollapsed && (
-            <div className="mt-5 pt-4 border-t border-[#E6EBF1] space-y-2">
-              <div className="flex items-center justify-between px-3 text-xs">
-                <span className="font-semibold text-slate-400">My Territory</span>
-                {onOpenRequestStockModal && (
-                  <button
-                    type="button"
-                    onClick={onOpenRequestStockModal}
-                    className="p-1 rounded-lg text-slate-400 hover:text-slate-700 hover:bg-[#F4F6F8] transition-colors cursor-pointer"
-                    title="Request Wholesale Stock Buffer (+)"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                  </button>
-                )}
-              </div>
-
-              <div className="space-y-0.5">
-                {folderItems.map((f) => (
-                  <button
-                    key={f.id}
-                    type="button"
-                    onClick={f.onClick}
-                    className="w-full px-3 py-1.5 rounded-xl flex items-center gap-2.5 text-xs text-slate-600 hover:text-[#0F172A] hover:bg-[#F4F6F8] transition-colors cursor-pointer group text-left"
-                    title={f.sublabel}
-                  >
-                    <Folder className="w-4 h-4 text-slate-400 group-hover:text-slate-600 shrink-0" />
-                    <span className="truncate">{f.label}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
         </div>
 
         {/* ================= BOTTOM LOGOUT SECTION ================= */}

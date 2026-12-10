@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { formatOunces } from '../../utils/formatOunces';
 import {
   MapPin,
   Search,
@@ -13,6 +14,9 @@ import {
   CreditCard,
   Printer,
   Wallet,
+  ChevronDown,
+  ChevronUp,
+  Receipt,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { broadcastRealtimeEvent } from '../../utils/broadcast';
@@ -107,6 +111,7 @@ export const SupplierRequestStock: React.FC<SupplierRequestStockProps> = ({
   const [isWalletModalOpen, setIsWalletModalOpen] = useState<boolean>(false);
   const [isStripeModalOpen, setIsStripeModalOpen] = useState<boolean>(false);
   const [pendingStripeReq, setPendingStripeReq] = useState<any>(null);
+  const [showPriceBreakdown, setShowPriceBreakdown] = useState<boolean>(true);
 
   const refreshWallet = async () => {
     try {
@@ -218,10 +223,22 @@ export const SupplierRequestStock: React.FC<SupplierRequestStockProps> = ({
     }
   }, [initialProductId, products]);
 
+  const getCentralAvailable = (productId: number): number => {
+    const prod = products.find((p) => p.product_id === productId);
+    return Math.max(0, Number(prod?.central_stock ?? 0));
+  };
+
   const handleQtyChange = (productId: number, delta: number) => {
+    const prod = products.find((p) => p.product_id === productId);
+    const maxCentral = getCentralAvailable(productId);
     setQuantities((prev) => {
       const current = prev[productId] || 0;
-      const next = Math.max(0, current + delta);
+      const rawNext = Math.max(0, current + delta);
+      if (rawNext > maxCentral) {
+        const label = prod ? `${prod.brand} ${prod.flavor_variant}`.trim() : 'this product';
+        setErrorMsg(`Cannot order more than Superadmin available stock (${maxCentral} cases) for ${label}.`);
+      }
+      const next = Math.min(maxCentral, rawNext);
       if (next === 0) {
         const copy = { ...prev };
         delete copy[productId];
@@ -232,8 +249,15 @@ export const SupplierRequestStock: React.FC<SupplierRequestStockProps> = ({
   };
 
   const handleManualQty = (productId: number, val: string) => {
+    const prod = products.find((p) => p.product_id === productId);
+    const maxCentral = getCentralAvailable(productId);
     const num = parseInt(val, 10);
-    const safe = isNaN(num) ? 0 : Math.max(0, num);
+    const rawSafe = isNaN(num) ? 0 : Math.max(0, num);
+    if (rawSafe > maxCentral) {
+      const label = prod ? `${prod.brand} ${prod.flavor_variant}`.trim() : 'this product';
+      setErrorMsg(`Cannot order more than Superadmin available stock (${maxCentral} cases) for ${label}.`);
+    }
+    const safe = Math.min(maxCentral, rawSafe);
     setQuantities((prev) => {
       if (safe === 0) {
         const copy = { ...prev };
@@ -265,6 +289,15 @@ export const SupplierRequestStock: React.FC<SupplierRequestStockProps> = ({
     e.preventDefault();
     if (selectedEntries.length === 0) {
       setErrorMsg('Please select at least one beverage line and quantity before submitting.');
+      return;
+    }
+
+    const overLimit = selectedEntries.find((entry) => entry.quantity > Math.max(0, Number(entry.product?.central_stock ?? 0)));
+    if (overLimit && overLimit.product) {
+      const maxAvail = Math.max(0, Number(overLimit.product.central_stock ?? 0));
+      setErrorMsg(
+        `Requested quantity (${overLimit.quantity} cases) for ${overLimit.product.brand} ${overLimit.product.flavor_variant} exceeds Superadmin available stock (${maxAvail} cases).`
+      );
       return;
     }
 
@@ -520,7 +553,7 @@ export const SupplierRequestStock: React.FC<SupplierRequestStockProps> = ({
                       </div>
 
                       <h3 className="font-bold text-sm text-zinc-900 truncate mt-0.5">
-                        {p.brand} {p.flavor_variant}
+                        {p.brand} {p.flavor_variant} <span className="text-[11px] font-mono text-slate-500">({formatOunces(p.size_volume)})</span>
                       </h3>
 
                       <div className="flex items-center justify-between text-xs mt-1">
@@ -554,7 +587,11 @@ export const SupplierRequestStock: React.FC<SupplierRequestStockProps> = ({
                           }`}></span>
                           Depot Stock: {p.supplier_stock || 0} cases
                         </span>
-                        <span className="text-[9px] font-mono text-slate-500 bg-slate-50 border border-slate-200 px-1.5 py-0.5 rounded-md">
+                        <span className={`text-[9px] font-mono px-1.5 py-0.5 rounded-md border ${
+                          (p.central_stock ?? 0) > 0
+                            ? 'text-slate-600 bg-slate-50 border-slate-200'
+                            : 'text-rose-700 bg-rose-50 border-rose-200 font-bold'
+                        }`}>
                           Central Pool: {p.central_stock ?? 0}
                         </span>
                       </div>
@@ -571,7 +608,8 @@ export const SupplierRequestStock: React.FC<SupplierRequestStockProps> = ({
                       <button
                         type="button"
                         onClick={() => handleQtyChange(p.product_id, -10)}
-                        className="w-7 h-7 rounded-lg bg-white text-slate-700 font-bold hover:bg-slate-50 flex items-center justify-center transition-colors shadow-2xs cursor-pointer active:scale-90"
+                        disabled={qty <= 0}
+                        className="w-7 h-7 rounded-lg bg-white text-slate-700 font-bold hover:bg-slate-50 flex items-center justify-center transition-colors shadow-2xs cursor-pointer active:scale-90 disabled:opacity-40 disabled:cursor-not-allowed"
                         title="Subtract 10 cases"
                       >
                         <Minus className="w-3 h-3" />
@@ -580,17 +618,20 @@ export const SupplierRequestStock: React.FC<SupplierRequestStockProps> = ({
                       <input
                         type="number"
                         min="0"
+                        max={Math.max(0, Number(p.central_stock ?? 0))}
+                        disabled={(p.central_stock ?? 0) <= 0}
                         value={qty || ''}
                         onChange={(e) => handleManualQty(p.product_id, e.target.value)}
                         placeholder="0"
-                        className="w-12 text-center text-xs font-mono font-bold bg-transparent text-zinc-900 focus:outline-none"
+                        className="w-12 text-center text-xs font-mono font-bold bg-transparent text-zinc-900 focus:outline-none disabled:opacity-50"
                       />
 
                       <button
                         type="button"
                         onClick={() => handleQtyChange(p.product_id, 10)}
-                        className="w-7 h-7 rounded-lg bg-blue-600 text-white font-bold hover:bg-blue-500 flex items-center justify-center transition-colors shadow-2xs cursor-pointer active:scale-90"
-                        title="Add 10 cases"
+                        disabled={qty >= Math.max(0, Number(p.central_stock ?? 0))}
+                        className="w-7 h-7 rounded-lg bg-blue-600 text-white font-bold hover:bg-blue-500 flex items-center justify-center transition-colors shadow-2xs cursor-pointer active:scale-90 disabled:opacity-40 disabled:cursor-not-allowed"
+                        title={(p.central_stock ?? 0) <= 0 ? 'Out of Superadmin central stock' : 'Add 10 cases'}
                       >
                         <Plus className="w-3 h-3" />
                       </button>
@@ -638,7 +679,7 @@ export const SupplierRequestStock: React.FC<SupplierRequestStockProps> = ({
                         {e.product!.brand} {e.product!.flavor_variant}
                       </p>
                       <p className="text-[10px] font-mono text-slate-400">
-                        {e.product!.size_volume} • {e.product!.packaging}
+                        {formatOunces(e.product!.size_volume)} • {e.product!.packaging}
                       </p>
                     </div>
                     <span className="font-mono font-bold text-xs text-blue-700 bg-blue-100/70 px-2 py-0.5 rounded-lg shrink-0">
@@ -663,6 +704,72 @@ export const SupplierRequestStock: React.FC<SupplierRequestStockProps> = ({
                 {totalCasesRequested} <span className="text-xs font-sans font-bold">cases</span>
               </span>
             </div>
+
+            {/* Per-Product Price Breakdown Dropdown */}
+            {selectedEntries.length > 0 && (
+              <div className="rounded-2xl border border-emerald-200 bg-emerald-50/50 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setShowPriceBreakdown((prev) => !prev)}
+                  className="w-full px-3.5 py-2.5 flex items-center justify-between text-left hover:bg-emerald-100/50 transition-colors cursor-pointer"
+                  aria-expanded={showPriceBreakdown}
+                >
+                  <span className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-emerald-900">
+                    <Receipt className="w-3.5 h-3.5 text-emerald-700" />
+                    <span>Per-Product Price Breakdown</span>
+                  </span>
+                  <span className="flex items-center gap-1.5 text-xs font-mono font-bold text-emerald-800">
+                    <span>৳{grandTotal.toFixed(2)}</span>
+                    {showPriceBreakdown ? (
+                      <ChevronUp className="w-3.5 h-3.5 text-emerald-700" />
+                    ) : (
+                      <ChevronDown className="w-3.5 h-3.5 text-emerald-700" />
+                    )}
+                  </span>
+                </button>
+
+                {showPriceBreakdown && (
+                  <div className="px-3.5 pb-3 pt-1 border-t border-emerald-200/80 bg-white space-y-2">
+                    <div className="divide-y divide-slate-100 max-h-44 overflow-y-auto">
+                      {selectedEntries.map((e) => {
+                        const unitRate = Number(e.product!.supplier_price || e.product!.base_price || 48);
+                        const lineTotal = unitRate * e.quantity;
+                        return (
+                          <div key={e.product!.product_id} className="py-1.5 flex items-start justify-between gap-2 text-[11px]">
+                            <div className="min-w-0">
+                              <p className="font-bold text-zinc-900 truncate">
+                                {e.product!.brand} {e.product!.flavor_variant}
+                              </p>
+                              <p className="text-[10px] font-mono text-slate-500">
+                                {formatOunces(e.product!.size_volume)} • {e.quantity} × ৳{unitRate.toFixed(2)}
+                              </p>
+                            </div>
+                            <span className="font-mono font-bold text-emerald-800 shrink-0">
+                              ৳{lineTotal.toFixed(2)}
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    <div className="pt-2 border-t border-slate-200 space-y-1 text-[11px] font-mono">
+                      <div className="flex items-center justify-between text-slate-600">
+                        <span>Subtotal</span>
+                        <span>৳{subtotal.toFixed(2)}</span>
+                      </div>
+                      <div className="flex items-center justify-between text-slate-600">
+                        <span>Wholesale VAT (5%)</span>
+                        <span>৳{vatAmount.toFixed(2)}</span>
+                      </div>
+                      <div className="flex items-center justify-between font-bold text-xs text-emerald-900 pt-1 border-t border-dashed border-slate-200">
+                        <span>Total Payable</span>
+                        <span>৳{grandTotal.toFixed(2)}</span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Destination City Selection within Supplier's Single Division */}
             <div className="space-y-1.5 p-3.5 rounded-2xl bg-gradient-to-r from-blue-50/70 to-indigo-50/50 border border-blue-200/80">
@@ -801,26 +908,6 @@ export const SupplierRequestStock: React.FC<SupplierRequestStockProps> = ({
                 </div>
               )}
             </div>
-
-            {/* Live Financial Breakdown Box */}
-            {selectedEntries.length > 0 && (
-              <div className="p-3.5 rounded-2xl bg-indigo-50/60 border border-indigo-100 space-y-1.5 text-xs">
-                <div className="flex justify-between text-slate-600">
-                  <span>Merchandise Subtotal:</span>
-                  <span className="font-mono font-bold">৳ {subtotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}</span>
-                </div>
-                <div className="flex justify-between text-slate-600">
-                  <span>Wholesale VAT (5% Mushak):</span>
-                  <span className="font-mono font-bold">৳ {vatAmount.toLocaleString('en-US', { minimumFractionDigits: 2 })}</span>
-                </div>
-                <div className="flex justify-between items-center text-sm font-black text-indigo-950 border-t border-indigo-200/80 pt-1.5">
-                  <span>Estimated Total:</span>
-                  <span className="font-mono text-indigo-600 font-black">
-                    ৳ {grandTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-              </div>
-            )}
 
             {/* Urgency Radio Selector */}
             <div className="space-y-1.5">

@@ -3,6 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import AdminLogin from './AdminLogin';
 import { SupplierRequestStock } from './SupplierRequestStock';
 import { SupplierRequisitionHistory } from './SupplierRequisitionHistory';
+import { SupplierSuperadminHistory } from './SupplierSuperadminHistory';
 import { SupplierProfileView } from './SupplierProfileView';
 import { SupplierTransactionsView } from './SupplierTransactionsView';
 import { SupplierAllocatedOutlets } from './SupplierAllocatedOutlets';
@@ -48,10 +49,10 @@ export const AdminDashboard: React.FC = () => {
   const { user, isSupplier, isSuperadmin, isAuthenticated, logout, isLoading } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const initialTab = (searchParams.get('tab') as any) || 'outlet-requests';
-  const validTabs = ['outlet-requests', 'stock-sales-dispatch', 'price-board', 'offers', 'delivery-fleet', 'request', 'history', 'outlets', 'profile', 'transactions'];
-  const [activeTab, setActiveTab] = useState<'outlet-requests' | 'stock-sales-dispatch' | 'price-board' | 'offers' | 'delivery-fleet' | 'request' | 'history' | 'outlets' | 'profile' | 'transactions'>(
-    validTabs.includes(initialTab) ? initialTab : 'outlet-requests'
+  const initialTab = (searchParams.get('tab') as any) || 'stock-sales-dispatch';
+  const validTabs: SupplierTab[] = ['stock-sales-dispatch', 'outlet-requests', 'price-board', 'offers', 'delivery-fleet', 'request', 'history', 'superadmin-history', 'outlets', 'merchandise', 'profile', 'transactions'];
+  const [activeTab, setActiveTab] = useState<SupplierTab>(
+    validTabs.includes(initialTab) ? initialTab : 'stock-sales-dispatch'
   );
 
   useEffect(() => {
@@ -260,6 +261,15 @@ export const AdminDashboard: React.FC = () => {
       badgeHighlight: unreadCount > 0,
     },
     {
+      id: 'superadmin-history' as const,
+      label: 'Superadmin History',
+      shortLabel: 'Superadmin History',
+      desc: 'Products purchased from Superadmin by date, price, and size',
+      icon: ClipboardList,
+      gradient: 'from-emerald-700 via-teal-700 to-emerald-900',
+      badge: 'Ledger',
+    },
+    {
       id: 'outlets' as const,
       label: 'Assigned Sales Officers & Territory',
       shortLabel: 'Sales Officers',
@@ -374,7 +384,7 @@ export const AdminDashboard: React.FC = () => {
       </div>
 
       {/* Workspace Container with Animated Left Navbar */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mt-3.5 sm:mt-4 flex-1 w-full min-w-0 flex flex-col md:flex-row gap-4 sm:gap-6">
+      <div className="max-w-7xl mx-auto px-2 sm:px-6 lg:px-8 mt-3.5 sm:mt-4 flex-1 w-full min-w-0 flex flex-row items-start gap-2.5 sm:gap-4 md:gap-6">
         
         {/* Modern Jimmy Shergill Style Sleek Supplier Navbar */}
         <SupplierSidebarNav
@@ -389,7 +399,7 @@ export const AdminDashboard: React.FC = () => {
         />
 
         {/* Dynamic Main Content Workspace */}
-        <main className="flex-1 min-w-0 w-full">
+        <main className="flex-1 min-w-0 overflow-x-hidden">
           {activeTab === 'outlet-requests' && (
             <SupplierOutletRequisitions
               userId={user?.user_id || 4}
@@ -455,6 +465,7 @@ export const AdminDashboard: React.FC = () => {
           {activeTab === 'history' && (
             <SupplierRequisitionHistory onNewRequisitionClick={() => setActiveTab('request')} />
           )}
+          {activeTab === 'superadmin-history' && <SupplierSuperadminHistory />}
           {activeTab === 'outlets' && (
             <SupplierAllocatedOutlets
               onNavigateToCatalog={() => setActiveTab('request')}

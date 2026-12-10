@@ -1,5 +1,6 @@
 import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useState, useEffect } from 'react';
+import { formatOunces } from '../../utils/formatOunces';
 import {
   Package,
   Search,
@@ -463,7 +464,7 @@ export const SupplierAvailableProducts: React.FC<SupplierAvailableProductsProps>
                           {p.packaging}
                         </span>
                         <span className="text-[10px] font-mono text-slate-500">
-                          {p.size_volume}
+                          {formatOunces(p.size_volume)}
                         </span>
                       </td>
 

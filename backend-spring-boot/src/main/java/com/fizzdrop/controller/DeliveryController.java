@@ -1606,7 +1606,16 @@ public class DeliveryController {
 
                     if (modified) {
                         String updatedJson = objectMapper.writeValueAsString(items);
-                        String newDispStatus = (activeStopsCount == 0) ? "CANCELLED" : trip.get("status").toString();
+                        String currentTripStatus = trip.get("status") != null ? trip.get("status").toString() : "DISPATCHED";
+                        boolean isOnboardedMidway = "BOARDED".equalsIgnoreCase(currentTripStatus)
+                                || "IN_TRANSIT".equalsIgnoreCase(currentTripStatus)
+                                || "DELIVERING".equalsIgnoreCase(currentTripStatus);
+                        String newDispStatus;
+                        if (activeStopsCount == 0) {
+                            newDispStatus = isOnboardedMidway ? "IN_TRANSIT" : "CANCELLED";
+                        } else {
+                            newDispStatus = currentTripStatus;
+                        }
                         jdbcTemplate.update(
                             "UPDATE supplier_delivery_dispatches SET items_json = ?, status = ?, updated_at = NOW() WHERE id = ?",
                             updatedJson, newDispStatus, tripId
@@ -1689,6 +1698,8 @@ public class DeliveryController {
             return ResponseEntity.badRequest().body(ApiResponse.fail("Missing target_outlet_id."));
         }
         Long targetOutletId = Long.parseLong(body.get("target_outlet_id").toString());
+        Long sourceOutletId = body.containsKey("source_outlet_id") && body.get("source_outlet_id") != null
+                ? Long.parseLong(body.get("source_outlet_id").toString()) : null;
         int casesToOffer = body.containsKey("cases") && body.get("cases") != null
                 ? Integer.parseInt(body.get("cases").toString()) : 1;
         String driverNotes = body.containsKey("driver_notes") && body.get("driver_notes") != null
@@ -1742,6 +1753,13 @@ public class DeliveryController {
         for (Map<String, Object> it : items) {
             String st = String.valueOf(it.get("stop_status"));
             String ost = String.valueOf(it.get("offer_status"));
+            Long itOutletId = it.get("outlet_id") != null ? Long.parseLong(it.get("outlet_id").toString()) : null;
+            if (sourceOutletId != null && itOutletId != null && !sourceOutletId.equals(itOutletId)) {
+                continue;
+            }
+            if ("REALLOCATED".equalsIgnoreCase(st) || it.get("reallocated_to_outlet_id") != null) {
+                continue;
+            }
             if ("CANCELLED".equalsIgnoreCase(st)
                     || "OFFER_DENIED".equalsIgnoreCase(st)
                     || "DENIED".equalsIgnoreCase(ost)
@@ -1795,8 +1813,9 @@ public class DeliveryController {
             sourceItem.put("reallocated_to_outlet_id", targetOutletId);
             sourceItem.put("reallocated_to_outlet_name", targetOutletName);
             sourceItem.put("reallocated_at", LocalDateTime.now().toString());
-            // If the source item was previously OFFER_DENIED, re-mark as REALLOCATED to allow clean chaining
-            if ("OFFER_DENIED".equalsIgnoreCase(String.valueOf(sourceItem.get("stop_status")))) {
+            // Mark cancelled or denied source item as REALLOCATED so it cannot be re-offered twice
+            String sSt = String.valueOf(sourceItem.get("stop_status"));
+            if ("OFFER_DENIED".equalsIgnoreCase(sSt) || "CANCELLED".equalsIgnoreCase(sSt) || Boolean.TRUE.equals(sourceItem.get("is_cancelled"))) {
                 sourceItem.put("stop_status", "REALLOCATED");
             }
         }
@@ -1804,7 +1823,11 @@ public class DeliveryController {
         boolean targetExists = false;
         for (Map<String, Object> it : items) {
             Long oid = it.get("outlet_id") != null ? Long.parseLong(it.get("outlet_id").toString()) : -1L;
-            if (oid.equals(targetOutletId) && !"CANCELLED".equalsIgnoreCase(String.valueOf(it.get("stop_status"))) && !"OFFER_DENIED".equalsIgnoreCase(String.valueOf(it.get("stop_status")))) {
+            String st = String.valueOf(it.get("stop_status"));
+            if (oid.equals(targetOutletId)
+                    && !"CANCELLED".equalsIgnoreCase(st)
+                    && !"OFFER_DENIED".equalsIgnoreCase(st)
+                    && !"REALLOCATED".equalsIgnoreCase(st)) {
                 // An active order already exists for this outlet. Attach pending offer so when accepted, stock count increases.
                 it.put("pending_extra_cases", casesToOffer);
                 it.put("offered_cases", casesToOffer);
@@ -1843,7 +1866,8 @@ public class DeliveryController {
 
         Set<Object> activeOutlets = new HashSet<>();
         for (Map<String, Object> it : items) {
-            if (!"CANCELLED".equalsIgnoreCase(String.valueOf(it.get("stop_status")))) {
+            String st = String.valueOf(it.get("stop_status"));
+            if (!"CANCELLED".equalsIgnoreCase(st) && !"REALLOCATED".equalsIgnoreCase(st) && !"OFFER_DENIED".equalsIgnoreCase(st)) {
                 activeOutlets.add(it.get("outlet_id"));
             }
         }
@@ -2052,11 +2076,22 @@ public class DeliveryController {
                         }
                     }
 
+                    if (isAccept && outletId != null) {
+                        // Replace the previous cancelled/reallocated outlet stop with the confirmed outlet
+                        items.removeIf(it -> {
+                            String st = String.valueOf(it.get("stop_status"));
+                            Object reallocatedTo = it.get("reallocated_to_outlet_id");
+                            return ("REALLOCATED".equalsIgnoreCase(st) || "CANCELLED".equalsIgnoreCase(st))
+                                    && reallocatedTo != null
+                                    && String.valueOf(outletId).equals(String.valueOf(reallocatedTo));
+                        });
+                    }
+
                     Set<Object> activeOutlets = new HashSet<>();
                     int recalcTotalCases = 0;
                     for (Map<String, Object> it : items) {
                         String st = String.valueOf(it.get("stop_status"));
-                        if (!"CANCELLED".equalsIgnoreCase(st) && !"OFFER_DENIED".equalsIgnoreCase(st)) {
+                        if (!"CANCELLED".equalsIgnoreCase(st) && !"OFFER_DENIED".equalsIgnoreCase(st) && !"REALLOCATED".equalsIgnoreCase(st)) {
                             activeOutlets.add(it.get("outlet_id"));
                             int c = it.get("assigned_cases") != null ? Integer.parseInt(it.get("assigned_cases").toString()) : 0;
                             recalcTotalCases += c;
