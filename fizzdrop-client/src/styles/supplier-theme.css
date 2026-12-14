@@ -524,11 +524,18 @@
   color: #697872 !important;
 }
 
-/* Ensure no text-white leaks on light cards in supplier */
-.supplier-theme .bg-white .text-white,
-.supplier-theme .bg-\[\#EEF9FA\] .text-white,
-.supplier-theme .bg-\[\#DEFDEF\] .text-white {
+/* Ensure no text-white leaks on light cards in supplier, except buttons/elements with their own bg */
+.supplier-theme .bg-white .text-white:not(button):not([class*="bg-"]):not(button *),
+.supplier-theme .bg-\[\#EEF9FA\] .text-white:not(button):not([class*="bg-"]):not(button *),
+.supplier-theme .bg-\[\#DEFDEF\] .text-white:not(button):not([class*="bg-"]):not(button *) {
   color: #15221C !important;
+}
+
+.supplier-theme button.bg-\[\#1B4332\],
+.supplier-theme button.bg-\[\#1B4332\] *,
+.supplier-theme button.bg-\[\#1E3A2F\],
+.supplier-theme button.bg-\[\#1E3A2F\] * {
+  color: #FFFFFF !important;
 }
 
 /* =====================================================================

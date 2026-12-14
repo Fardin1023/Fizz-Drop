@@ -24,6 +24,8 @@ import {
   Receipt,
   X,
   Briefcase,
+  GitBranch,
+  History,
 } from 'lucide-react';
 import salesOfficerLogo from '../../assets/img/sales-officer-logo.jpg';
 
@@ -39,6 +41,8 @@ export type SalesOfficerTab =
   | 'supplier-purchases'
   | 'offers'
   | 'psr-team'
+  | 'chain-of-so'
+  | 'history-logs'
   | 'supplier-link';
 
 interface SalesOfficerSidebarNavProps {
@@ -115,6 +119,18 @@ export const SalesOfficerSidebarNav: React.FC<SalesOfficerSidebarNavProps> = ({
       icon: UserCheck,
       badge: vacantRoutesCount > 0 ? `${vacantRoutesCount} Vacant` : undefined,
       badgeHighlight: vacantRoutesCount > 0 ? true : false,
+    },
+    {
+      id: 'chain-of-so',
+      label: 'Chain of SO',
+      sublabel: 'Supplier → PSR → Outlets',
+      icon: GitBranch,
+    },
+    {
+      id: 'history-logs',
+      label: 'History Logs',
+      sublabel: 'Outlet Purchase Audit',
+      icon: History,
     },
 
     {
@@ -454,31 +470,6 @@ export const SalesOfficerSidebarNav: React.FC<SalesOfficerSidebarNavProps> = ({
                 </button>
               );
             })}
-
-            {/* Notification Tab Item (matching Notifications 02 pill badge in mockup) */}
-            {isCollapsed ? (
-              <button
-                type="button"
-                onClick={() => onTabChange('demands')}
-                className="w-full py-2.5 flex items-center justify-center rounded-2xl text-slate-600 hover:bg-[#F4F6F8] hover:text-[#0F172A] transition-all cursor-pointer relative"
-                title={`Notifications (${unreadCount})`}
-              >
-                <Bell className="w-5 h-5 text-slate-600" />
-                {unreadCount > 0 && (
-                  <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white" />
-                )}
-              </button>
-            ) : (
-              <div className="w-full px-3 py-2 rounded-2xl flex items-center justify-between text-xs font-semibold text-slate-600 hover:bg-[#F4F6F8] hover:text-[#0F172A] transition-all">
-                <div className="flex items-center gap-3">
-                  <Bell className="w-4 h-4 text-slate-500" />
-                  <span>Notifications</span>
-                </div>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#DCFCE7] text-[#166534] border border-[#BBF7D0]">
-                  {unreadCount < 10 ? `0${unreadCount}` : unreadCount}
-                </span>
-              </div>
-            )}
           </nav>
 
         </div>

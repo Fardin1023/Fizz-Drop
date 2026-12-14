@@ -1666,11 +1666,19 @@ public class PsrController {
     }
 
     private List<Map<String, Object>> getOutletsForPsr(PreSalesOfficer psr) {
-        List<Map<String, Object>> list = jdbcTemplate.queryForList(
+        String psrSubRoute = psr.getSubRoute() != null ? psr.getSubRoute().trim() : "";
+        boolean hasSpecificRoute = !psrSubRoute.isEmpty() && !"General Sub-Route".equalsIgnoreCase(psrSubRoute);
+        List<Map<String, Object>> list = hasSpecificRoute
+            ? jdbcTemplate.queryForList(
+                "SELECT outlet_id, franchise_name, branch_name, outlet_name, location_address AS address, contact_phone AS phone_number, district_id, sub_route, assigned_psr_id " +
+                "FROM outlets WHERE assigned_psr_id = ? OR LOWER(TRIM(COALESCE(sub_route, ''))) = LOWER(?) ORDER BY outlet_id ASC",
+                psr.getId(), psrSubRoute
+              )
+            : jdbcTemplate.queryForList(
                 "SELECT outlet_id, franchise_name, branch_name, outlet_name, location_address AS address, contact_phone AS phone_number, district_id, sub_route, assigned_psr_id " +
                 "FROM outlets WHERE assigned_psr_id = ? ORDER BY outlet_id ASC",
                 psr.getId()
-        );
+              );
 
         // Enrich outlets with real-time shop inventory for visits
         List<Product> allProds = productRepository.findAll();
@@ -1938,7 +1946,7 @@ public class PsrController {
             psr.setUpdatedAt(LocalDateTime.now());
             psrRepository.save(psr);
 
-            // Process outlet allotments
+            // Process outlet allotments (automatically include all shops on the assigned sub_route)
             List<Long> outletIds = new ArrayList<>();
             if (req.containsKey("outlet_ids") && req.get("outlet_ids") instanceof List<?>) {
                 List<?> rawList = (List<?>) req.get("outlet_ids");
@@ -1947,6 +1955,17 @@ public class PsrController {
                         try {
                             outletIds.add(Long.parseLong(item.toString()));
                         } catch (Exception ignored) {}
+                    }
+                }
+            }
+            if (outletIds.isEmpty() && subRoute != null && !subRoute.isEmpty() && !"General Sub-Route".equalsIgnoreCase(subRoute)) {
+                List<Map<String, Object>> routeShops = jdbcTemplate.queryForList(
+                    "SELECT outlet_id FROM outlets WHERE LOWER(TRIM(COALESCE(sub_route, ''))) = LOWER(?) AND (assigned_psr_id IS NULL OR assigned_psr_id = ?)",
+                    subRoute, psr.getId()
+                );
+                for (Map<String, Object> rs : routeShops) {
+                    if (rs.get("outlet_id") != null) {
+                        outletIds.add(Long.parseLong(rs.get("outlet_id").toString()));
                     }
                 }
             }

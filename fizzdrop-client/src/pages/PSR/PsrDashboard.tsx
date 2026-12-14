@@ -104,6 +104,17 @@ export default function PsrDashboard() {
     }
   };
   const [data, setData] = useState<PsrData | null>(null);
+  const assignedSubRoutesCount = useMemo(() => {
+    const routes = new Set<string>();
+    (data?.outlets || []).forEach((o: any) => {
+      const sr = String(o?.sub_route || '').trim();
+      if (sr) routes.add(sr.toLowerCase());
+    });
+    if (routes.size === 0 && data?.sub_route && data.sub_route !== 'General Sub-Route') {
+      routes.add(data.sub_route.trim().toLowerCase());
+    }
+    return routes.size;
+  }, [data?.outlets, data?.sub_route]);
   const groupedOrders = useMemo(() => groupBulkOrders(data?.orders || []), [data?.orders]);
   const incomingFieldOrders = useMemo(
     () =>
@@ -1016,16 +1027,17 @@ export default function PsrDashboard() {
         <div className="hidden md:grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           <div className="bg-[#f7fbff] border border-[#c4dde9] hover:border-[#b7c4cd] rounded-xl p-4 shadow-2xs hover:shadow-sm transition flex items-center justify-between">
             <div>
-              <p className="text-xs text-[#475569] font-medium">Assigned Outlets</p>
+              <p className="text-xs text-[#475569] font-medium">Assigned Sub-Routes</p>
               <h3 className="text-2xl font-bold text-[#0F172A] mt-1">
-                {data?.stats?.total_outlets || data?.outlets?.length || 0}
+                {assignedSubRoutesCount}
               </h3>
-              <p className="text-[11px] text-[#334155] mt-1 font-medium flex items-center gap-1">
-                <Store className="h-3 w-3 text-[#0284c7]" /> Along sub-route
+              <p className="text-[11px] text-[#334155] mt-1 font-medium flex items-center gap-1 truncate max-w-[160px]" title={data?.sub_route || 'Assigned sub-route'}>
+                <MapPin className="h-3 w-3 text-[#0284c7] shrink-0" />
+                <span className="truncate">{data?.sub_route || 'Active sub-route'}</span>
               </p>
             </div>
             <div className="h-11 w-11 rounded-xl bg-[#d6ecff] border border-[#c4dde9] text-[#0F172A] flex items-center justify-center shadow-2xs">
-              <Store className="h-5 w-5" />
+              <MapPin className="h-5 w-5" />
             </div>
           </div>
 

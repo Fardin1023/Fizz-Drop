@@ -1036,6 +1036,29 @@ public class DeliveryController {
                     if (it.containsKey("product_name") && it.get("product_name") != null) {
                         confirmedProductName = it.get("product_name").toString();
                     }
+
+                    // Sync outlet_requisitions status to DELIVERED when driver delivers the stop
+                    try {
+                        Long reqId = it.get("requisition_id") != null ? Long.parseLong(it.get("requisition_id").toString()) : null;
+                        String reqCode = it.get("requisition_code") != null ? it.get("requisition_code").toString() : null;
+                        Long syncProdId = it.get("product_id") != null ? Long.parseLong(it.get("product_id").toString()) : null;
+                        if (reqId != null) {
+                            jdbcTemplate.update(
+                                "UPDATE outlet_requisitions SET status = 'DELIVERED', updated_date = NOW() WHERE id = ? AND status IN ('PENDING', 'APPROVED', 'DISPATCHED', 'BOARDED', 'IN_TRANSIT')",
+                                reqId
+                            );
+                        } else if (reqCode != null && !reqCode.isEmpty()) {
+                            jdbcTemplate.update(
+                                "UPDATE outlet_requisitions SET status = 'DELIVERED', updated_date = NOW() WHERE requisition_code = ? AND status IN ('PENDING', 'APPROVED', 'DISPATCHED', 'BOARDED', 'IN_TRANSIT')",
+                                reqCode
+                            );
+                        } else if (syncProdId != null) {
+                            jdbcTemplate.update(
+                                "UPDATE outlet_requisitions SET status = 'DELIVERED', updated_date = NOW() WHERE outlet_id = ? AND product_id = ? AND status IN ('PENDING', 'APPROVED', 'DISPATCHED', 'BOARDED', 'IN_TRANSIT')",
+                                outId, syncProdId
+                            );
+                        }
+                    } catch (Exception ignored) {}
                 }
             }
         }
@@ -1259,10 +1282,23 @@ public class DeliveryController {
                         System.err.println("[DeliveryController] Error updating shop_inventory: " + ex.getMessage());
                     }
 
-                    // Mark outlet_requisitions COMPLETED
+                    // Mark outlet_requisitions COMPLETED (including BOARDED / IN_TRANSIT / DELIVERED)
                     try {
+                        Long reqId = it.get("requisition_id") != null ? Long.parseLong(it.get("requisition_id").toString()) : null;
+                        String reqCode = it.get("requisition_code") != null ? it.get("requisition_code").toString() : null;
+                        if (reqId != null) {
+                            jdbcTemplate.update(
+                                "UPDATE outlet_requisitions SET status = 'COMPLETED', updated_date = NOW() WHERE id = ? AND status IN ('PENDING', 'APPROVED', 'DISPATCHED', 'BOARDED', 'IN_TRANSIT', 'DELIVERED')",
+                                reqId
+                            );
+                        } else if (reqCode != null && !reqCode.isEmpty()) {
+                            jdbcTemplate.update(
+                                "UPDATE outlet_requisitions SET status = 'COMPLETED', updated_date = NOW() WHERE requisition_code = ? AND status IN ('PENDING', 'APPROVED', 'DISPATCHED', 'BOARDED', 'IN_TRANSIT', 'DELIVERED')",
+                                reqCode
+                            );
+                        }
                         jdbcTemplate.update(
-                            "UPDATE outlet_requisitions SET status = 'COMPLETED', updated_date = NOW() WHERE outlet_id = ? AND product_id = ? AND status IN ('PENDING', 'APPROVED', 'DISPATCHED')",
+                            "UPDATE outlet_requisitions SET status = 'COMPLETED', updated_date = NOW() WHERE outlet_id = ? AND product_id = ? AND status IN ('PENDING', 'APPROVED', 'DISPATCHED', 'BOARDED', 'IN_TRANSIT', 'DELIVERED')",
                             outletId, prodId
                         );
                     } catch (Exception ignored) {}

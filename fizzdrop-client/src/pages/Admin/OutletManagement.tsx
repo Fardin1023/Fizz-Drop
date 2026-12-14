@@ -2,6 +2,7 @@ import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Plus,
+  Edit3,
   MapPin,
   Phone,
   Trash2,
@@ -65,6 +66,7 @@ export const OutletManagement: React.FC<OutletManagementProps> = ({ onOutletChan
   const [expandedFranchises, setExpandedFranchises] = useState<Record<string, boolean>>({});
 
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingOutletId, setEditingOutletId] = useState<number | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
 
   // Form states
@@ -75,12 +77,51 @@ export const OutletManagement: React.FC<OutletManagementProps> = ({ onOutletChan
   const [locationAddress, setLocationAddress] = useState('');
   const [city, setCity] = useState('Dhaka');
   const [area, setArea] = useState('');
+  const [subRoute, setSubRoute] = useState('');
+  const [customSubRoute, setCustomSubRoute] = useState('');
+  const [areaSubRoutes, setAreaSubRoutes] = useState<string[]>([]);
   const [contactPhone, setContactPhone] = useState('');
   const [status, setStatus] = useState('Active');
   const [districtId, setDistrictId] = useState<number | ''>('');
   const [allDistricts, setAllDistricts] = useState<{ id: number; name: string; division: string }[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const targetArea = area.trim();
+    const existingInArea = outlets
+      .filter((o) => (!targetArea || (o.area || '').trim().toLowerCase() === targetArea.toLowerCase()) && (o as any).sub_route)
+      .map((o) => String((o as any).sub_route));
+
+    const buildDefaults = (extra: string[] = []) => {
+      const base = targetArea
+        ? [
+            `${targetArea}-Circle North Route`,
+            `${targetArea}-Avenue South Route`,
+            `${targetArea}-Commercial Center Route`,
+            `${targetArea}-Retail Market Route`,
+          ]
+        : ['Circle North Route', 'Avenue South Route', 'Commercial Center Route', 'Retail Market Route'];
+      const merged = Array.from(new Set([...extra, ...existingInArea, ...base].map((s) => s.trim()).filter(Boolean)));
+      setAreaSubRoutes(merged);
+      if (merged.length > 0 && (!subRoute || (targetArea && !merged.includes(subRoute) && subRoute !== 'CUSTOM'))) {
+        setSubRoute(merged[0]);
+      }
+    };
+
+    buildDefaults();
+
+    if (targetArea) {
+      fetch(`http://localhost:8080/api/v1/psr/subroute-shops?area=${encodeURIComponent(targetArea)}`)
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d && Array.isArray(d.sub_routes)) {
+            buildDefaults(d.sub_routes.map((x: any) => String(x)));
+          }
+        })
+        .catch(() => {});
+    }
+  }, [area, outlets.length]);
 
   const fetchDistricts = async () => {
     try {
@@ -122,6 +163,7 @@ export const OutletManagement: React.FC<OutletManagementProps> = ({ onOutletChan
             location_address: o.location_address ?? o.locationAddress ?? '',
             city: oCity,
             area: oArea,
+            sub_route: o.sub_route ?? o.subRoute ?? '',
             contact_phone: o.contact_phone ?? o.contactPhone ?? '',
             status: o.status ?? 'Active',
             created_date: o.created_date ?? o.createdDate,
@@ -169,6 +211,7 @@ export const OutletManagement: React.FC<OutletManagementProps> = ({ onOutletChan
   };
 
   const openAddModalForFranchise = (fName?: string) => {
+    setEditingOutletId(null);
     setFormError(null);
     if (fName) {
       setFranchiseName(fName);
@@ -182,6 +225,30 @@ export const OutletManagement: React.FC<OutletManagementProps> = ({ onOutletChan
     setOutletName('');
     setLocationAddress('');
     setContactPhone('');
+    setIsModalOpen(true);
+  };
+
+  const openEditModalForOutlet = (outlet: any) => {
+    setFormError(null);
+    setEditingOutletId(outlet.outlet_id);
+    const fName = outlet.franchise_name || '';
+    if (COMMON_FRANCHISE_BRANDS.includes(fName)) {
+      setFranchiseName(fName);
+      setCustomFranchiseName('');
+    } else {
+      setFranchiseName('CUSTOM');
+      setCustomFranchiseName(fName);
+    }
+    setBranchName(outlet.branch_name || '');
+    setOutletName(outlet.outlet_name || '');
+    setLocationAddress(outlet.location_address || '');
+    setCity(outlet.city || 'Dhaka');
+    setArea(outlet.area || '');
+    setSubRoute(outlet.sub_route || '');
+    setCustomSubRoute('');
+    setContactPhone(outlet.contact_phone || '');
+    setStatus(outlet.status || 'Active');
+    setDistrictId(outlet.district_id || '');
     setIsModalOpen(true);
   };
 
@@ -217,8 +284,8 @@ export const OutletManagement: React.FC<OutletManagementProps> = ({ onOutletChan
         headers['Authorization'] = `Bearer ${authToken}`;
       }
 
-      const res = await fetch('http://localhost:8080/api/outlets', {
-        method: 'POST',
+      const res = await fetch(editingOutletId ? `http://localhost:8080/api/outlets/${editingOutletId}` : 'http://localhost:8080/api/outlets', {
+        method: editingOutletId ? 'PUT' : 'POST',
         headers,
         body: JSON.stringify({
           outlet_name: resolvedOutletName,
@@ -227,6 +294,7 @@ export const OutletManagement: React.FC<OutletManagementProps> = ({ onOutletChan
           location_address: locationAddress.trim(),
           city: city.trim(),
           area: area.trim(),
+          sub_route: (subRoute === 'CUSTOM' ? customSubRoute.trim() : subRoute.trim()) || (area.trim() ? `${area.trim()}-Circle North Route` : 'General Sub-Route'),
           contact_phone: contactPhone.trim(),
           status,
           district_id: districtId ? Number(districtId) : null,
@@ -239,7 +307,8 @@ export const OutletManagement: React.FC<OutletManagementProps> = ({ onOutletChan
       }
 
       setIsModalOpen(false);
-      setActionMsg(`Successfully added ${resolvedFranchise} (${resolvedBranch}) to database!`);
+      setEditingOutletId(null);
+      setActionMsg(editingOutletId ? `Successfully updated ${resolvedFranchise} (${resolvedBranch})!` : `Successfully added ${resolvedFranchise} (${resolvedBranch}) to database!`);
       setTimeout(() => setActionMsg(null), 4000);
       fetchOutlets();
       if (onOutletChanged) onOutletChanged();
@@ -771,14 +840,14 @@ export const OutletManagement: React.FC<OutletManagementProps> = ({ onOutletChan
                             <span className="text-[10px] font-mono text-slate-400">
                               Registered Branch
                             </span>
-                            <button
+                            <div className="flex items-center gap-1"><button type="button" onClick={() => openEditModalForOutlet(outlet)} className="text-slate-500 hover:text-blue-600 p-1.5 rounded-lg hover:bg-blue-50 transition-colors cursor-pointer" title="Edit branch"><Edit3 className="w-3.5 h-3.5" /></button><button
                               type="button"
                               onClick={() => handleDeleteOutlet(outlet.outlet_id, outlet.outlet_name)}
                               className="text-slate-400 hover:text-rose-600 p-1.5 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer"
                               title="Delete branch"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            </button></div>
                           </div>
                         </div>
                       ))}
@@ -862,14 +931,14 @@ export const OutletManagement: React.FC<OutletManagementProps> = ({ onOutletChan
                 <span className="text-[10px] font-mono text-slate-400">
                   OUTLET-#{outlet.outlet_id}
                 </span>
-                <button
+                <div className="flex items-center gap-1"><button type="button" onClick={() => openEditModalForOutlet(outlet)} className="text-slate-500 hover:text-blue-600 p-1.5 rounded-lg hover:bg-blue-50 transition-colors cursor-pointer" title="Edit outlet"><Edit3 className="w-3.5 h-3.5" /></button><button
                   type="button"
                   onClick={() => handleDeleteOutlet(outlet.outlet_id, outlet.outlet_name)}
                   className="text-slate-400 hover:text-rose-600 p-1.5 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer"
                   title="Delete outlet"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                </button>
+                </button></div>
               </div>
             </div>
           ))}
@@ -887,7 +956,7 @@ export const OutletManagement: React.FC<OutletManagementProps> = ({ onOutletChan
                 </div>
                 <div>
                   <h3 className="font-oswald text-base font-bold uppercase tracking-wide text-zinc-900">
-                    Add Franchise Branch Outlet
+                    {editingOutletId ? 'Edit Franchise Branch Outlet' : 'Add Franchise Branch Outlet'}
                   </h3>
                   <p className="text-[11px] text-slate-500">
                     Register a new physical retail branch under a franchise chain
@@ -1057,6 +1126,36 @@ export const OutletManagement: React.FC<OutletManagementProps> = ({ onOutletChan
                 )}
               </div>
 
+                {/* Area Sub-Route Selection */}
+                <div className="pt-2 border-t border-blue-200/70 space-y-1.5">
+                  <label className="block text-xs font-semibold text-slate-700">
+                    Sub-Route in {area.trim() || city} *
+                  </label>
+                  <select
+                    value={subRoute}
+                    onChange={(e) => setSubRoute(e.target.value)}
+                    required
+                    className="w-full px-3 py-2 rounded-xl bg-white border border-slate-200 focus:border-blue-500 text-xs text-slate-900 outline-none cursor-pointer font-medium"
+                  >
+                    {areaSubRoutes.map((sr) => (
+                      <option key={sr} value={sr}>
+                        {sr}
+                      </option>
+                    ))}
+                    <option value="CUSTOM">+ Custom Sub-Route Name</option>
+                  </select>
+                  {subRoute === 'CUSTOM' && (
+                    <input
+                      type="text"
+                      value={customSubRoute}
+                      onChange={(e) => setCustomSubRoute(e.target.value)}
+                      placeholder={`e.g. ${area.trim() || 'Gulshan'}-Main Bazar Route`}
+                      required
+                      className="w-full px-3 py-2 rounded-xl bg-white border border-blue-300 focus:border-blue-500 text-xs text-slate-900 outline-none"
+                    />
+                  )}
+                </div>
+
               {/* 4. Street Address */}
               <div>
                 <label className="block text-xs font-bold uppercase tracking-wider text-slate-700 mb-1">
@@ -1131,7 +1230,7 @@ export const OutletManagement: React.FC<OutletManagementProps> = ({ onOutletChan
                   ) : (
                     <>
                       <CheckCircle2 className="w-3.5 h-3.5" />
-                      <span>Save Franchise Branch</span>
+                      <span>{editingOutletId ? 'Save Changes' : 'Save Franchise Branch'}</span>
                     </>
                   )}
                 </button>

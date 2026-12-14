@@ -51,6 +51,8 @@ import DeliveryFleetMap, { type VehicleDispatch } from '../../components/Map/Del
 import salesOfficerLogo from '../../assets/img/sales-officer-logo.jpg';
 import { SalesOfficerSidebarNav } from './SalesOfficerSidebarNav';
 import { SalesOfficerPsrFleetSection } from './SalesOfficerPsrFleetSection';
+import { SalesOfficerChainSection } from './SalesOfficerChainSection';
+import { SoHistoryLogsSection } from './SoHistoryLogsSection';
 
 interface TerritoryOutlet {
   outlet_id: number;
@@ -168,10 +170,10 @@ export const SalesOfficerDashboard: React.FC = () => {
   const { user, isAuthenticated, logout, loginAsSalesOfficer, isSalesOfficer, isSuperadmin } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const validTabs = ['overview', 'requests', 'orders-tracking', 'network', 'fleet-tracking', 'profit-ledger', 'distributions', 'outlets', 'supplier-purchases', 'psr-team', 'supplier-link', 'offers'];
+  const validTabs = ['overview', 'requests', 'orders-tracking', 'network', 'fleet-tracking', 'profit-ledger', 'distributions', 'outlets', 'supplier-purchases', 'psr-team', 'chain-of-so', 'history-logs', 'supplier-link', 'offers'];
   const rawTab = searchParams.get('tab');
   const initialTab = rawTab === 'supplier-link' ? 'network' : ((rawTab as any) || 'overview');
-  const [activeTab, setActiveTab] = useState<'overview' | 'requests' | 'orders-tracking' | 'network' | 'fleet-tracking' | 'profit-ledger' | 'distributions' | 'outlets' | 'supplier-purchases' | 'psr-team' | 'supplier-link' | 'offers'>(
+  const [activeTab, setActiveTab] = useState<'overview' | 'requests' | 'orders-tracking' | 'network' | 'fleet-tracking' | 'profit-ledger' | 'distributions' | 'outlets' | 'supplier-purchases' | 'psr-team' | 'chain-of-so' | 'history-logs' | 'supplier-link' | 'offers'>(
     validTabs.includes(initialTab) ? initialTab : 'overview'
   );
   const [requestsFilter, setRequestsFilter] = useState<'pending' | 'all'>('pending');
@@ -788,13 +790,11 @@ export const SalesOfficerDashboard: React.FC = () => {
         const data = await res.json();
         const rawSub = (data.subroute_shops || []).map(normalizeShopItem).filter((s: any) => s && s.outlet_id > 0);
         setSubRouteShops(rawSub);
-        // Automatically check only unassigned or self-assigned shops that belong to this sub-route
-        if (rawSub.length > 0) {
-          const ids = rawSub
-            .filter((s: any) => !s.assigned_psr_id || Number(s.assigned_psr_id) === Number(allotPsr?.id))
-            .map((s: any) => s.outlet_id);
-          setAllotSelectedOutletIds((prev) => Array.from(new Set([...prev.filter(Boolean), ...ids])));
-        }
+        // Automatically select shops belonging to this sub-route
+        const ids = rawSub
+          .filter((s: any) => !s.assigned_psr_id || Number(s.assigned_psr_id) === Number(allotPsr?.id))
+          .map((s: any) => s.outlet_id);
+        setAllotSelectedOutletIds(ids);
       }
     } catch (err) {
       console.error('Error fetching shops for route:', err);
@@ -1187,6 +1187,8 @@ export const SalesOfficerDashboard: React.FC = () => {
                   { id: 'requests', label: 'Requests' },
                   { id: 'orders-tracking', label: 'Progress Tracker' },
                   { id: 'psr-team', label: 'PSR Fleet & Routes' },
+                  { id: 'chain-of-so', label: 'Chain of SO' },
+                  { id: 'history-logs', label: 'History Logs' },
                   { id: 'fleet-tracking', label: 'Fleet Tracking' },
                   { id: 'supplier-purchases', label: 'Supplier Purchases' },
                   { id: 'distributions', label: 'Distributions' },
@@ -2042,6 +2044,30 @@ export const SalesOfficerDashboard: React.FC = () => {
               }
             }}
             onOpenAllotModal={openAllotModal}
+          />
+        )}
+
+        {/* TAB: CHAIN OF SO (SUPPLIER -> SO -> PSR -> SUB-ROUTES -> OUTLETS) */}
+        {activeTab === 'chain-of-so' && (
+          <SalesOfficerChainSection
+            officer={officer}
+            supplier={supplier}
+            suppliers={suppliers}
+            psrs={psrs}
+            outlets={outlets}
+          />
+        )}
+
+        {/* TAB: HISTORY LOGS (OUTLET PRODUCT PURCHASES AUDIT) */}
+        {activeTab === 'history-logs' && (
+          <SoHistoryLogsSection
+            officer={officer}
+            supplier={supplier}
+            suppliers={suppliers}
+            psrs={psrs}
+            outlets={outlets}
+            products={products}
+            psrOrders={psrOrders}
           />
         )}
 
@@ -3501,201 +3527,45 @@ export const SalesOfficerDashboard: React.FC = () => {
                 </p>
               </div>
 
-              {/* 2. Shops Under Selected Sub-Route (Dropdown List & Allotment) */}
+              {/* 2. Shops Automatically Allotted Under Selected Sub-Route */}
               <div className="space-y-2 pt-2 border-t border-slate-100">
                 <div className="flex items-center justify-between">
                   <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-700 flex items-center gap-1">
                     <Store className="w-3.5 h-3.5 text-orange-600" />
-                    <span>2. Available Shops Under Sub-Route ({allotSelectedOutletIds.length} Allotted) *</span>
+                    <span>2. Outlets on Sub-Route ({subRouteShops.length} Available)</span>
                   </label>
-                  <div className="flex items-center gap-1.5 text-[10px]">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const targetList = subRouteShops.length > 0 ? subRouteShops : allAreaShops;
-                        const ids = targetList
-                          .filter((s: any) => !isShopLockedToOtherPsr(s))
-                          .map((s: any) => s.outlet_id ?? s.OUTLET_ID)
-                          .filter((id: any) => typeof id === 'number' && id > 0);
-                        setAllotSelectedOutletIds(ids);
-                      }}
-                      className="px-2 py-0.5 rounded bg-orange-50 text-orange-700 font-bold hover:bg-orange-100 transition cursor-pointer"
-                    >
-                      Select All
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setAllotSelectedOutletIds([])}
-                      className="px-2 py-0.5 rounded bg-slate-100 text-slate-600 font-bold hover:bg-slate-200 transition cursor-pointer"
-                    >
-                      Clear
-                    </button>
-                  </div>
+                  <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-full">
+                    Auto-assigned via Sub-Route
+                  </span>
                 </div>
 
-                {/* Dropdown list to select shops as required */}
-                <select
-                  value=""
-                  onChange={(e) => {
-                    if (e.target.value) {
-                      toggleOutletAllotment(Number(e.target.value));
-                    }
-                  }}
-                  className="w-full px-3.5 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-orange-500/30"
-                >
-                  <option value="">-- Choose shop from dropdown to add/toggle allotment --</option>
-                  {subRouteShops.length > 0 && (
-                    <optgroup label={`📍 Shops Under '${allotSubRoute}' (${subRouteShops.length})`}>
-                      {subRouteShops.map((shop) => {
-                        const sId = shop.outlet_id ?? shop.OUTLET_ID;
-                        const isSelected = allotSelectedOutletIds.includes(sId);
-                        const locked = isShopLockedToOtherPsr(shop);
-                        const ownerName = shop.assigned_psr_name || `PSR #${shop.assigned_psr_id}`;
-                        const displayName = getShopDisplayName(shop);
-                        const addressText = shop.address || shop.ADDRESS || 'Address on file';
-                        return (
-                          <option key={`sub-${sId}`} value={sId} disabled={locked}>
-                            {locked ? `🔒 [Fixed to ${ownerName}] ` : isSelected ? '✓ ' : '+ '}
-                            {displayName} — {addressText}
-                          </option>
-                        );
-                      })}
-                    </optgroup>
-                  )}
-                  {(() => {
-                    const otherShops = allAreaShops.filter((shop) => {
-                      const sId = shop.outlet_id ?? shop.OUTLET_ID;
-                      return !subRouteShops.some((s) => (s.outlet_id ?? s.OUTLET_ID) === sId);
-                    });
-                    if (otherShops.length === 0) return null;
-                    return (
-                      <optgroup label={`🏢 Other Shops in ${officer?.assigned_area || 'Territory'} (${otherShops.length})`}>
-                        {otherShops.map((shop) => {
-                          const sId = shop.outlet_id ?? shop.OUTLET_ID;
-                          const isSelected = allotSelectedOutletIds.includes(sId);
-                          const locked = isShopLockedToOtherPsr(shop);
-                          const ownerName = shop.assigned_psr_name || `PSR #${shop.assigned_psr_id}`;
-                          const displayName = getShopDisplayName(shop);
-                          const addressText = shop.address || shop.ADDRESS || 'Address on file';
-                          return (
-                            <option key={`area-${sId}`} value={sId} disabled={locked}>
-                              {locked ? `🔒 [Fixed to ${ownerName}] ` : isSelected ? '✓ ' : '+ '}
-                              {displayName} — {addressText}
-                            </option>
-                          );
-                        })}
-                      </optgroup>
-                    );
-                  })()}
-                </select>
-
-                {/* Interactive Allotted Shops Checklist */}
                 <div className="max-h-40 overflow-y-auto rounded-xl border border-slate-200 bg-slate-50/50 p-2 space-y-1.5 divide-y divide-slate-100">
                   {allotLoadingShops ? (
                     <div className="py-4 text-center text-xs text-slate-400">Loading sub-route shops...</div>
-                  ) : (subRouteShops.length === 0 && allAreaShops.length === 0) ? (
-                    <div className="py-4 text-center text-xs text-slate-400">No shops found in this territory.</div>
+                  ) : subRouteShops.length === 0 ? (
+                    <div className="py-4 text-center text-xs text-slate-500">
+                      No outlets registered on <strong className="text-slate-700">{allotSubRoute || 'this sub-route'}</strong> yet. Any new outlet registered on this sub-route will automatically appear on this PSR&apos;s dashboard.
+                    </div>
                   ) : (
-                    <>
-                      {/* Sub-route shops shown first */}
-                      {subRouteShops.map((shop) => {
-                        const sId = shop.outlet_id ?? shop.OUTLET_ID;
-                        const isSelected = allotSelectedOutletIds.includes(sId);
-                        const locked = isShopLockedToOtherPsr(shop);
-                        const ownerName = shop.assigned_psr_name || `PSR #${shop.assigned_psr_id}`;
-                        const displayName = getShopDisplayName(shop);
-                        const addressText = shop.address || shop.ADDRESS || 'Address on file';
-                        return (
-                          <label
-                            key={`sub-chk-${sId}`}
-                            className={`pt-1.5 first:pt-0 flex items-start gap-2.5 p-2 rounded-lg transition ${
-                              locked
-                                ? 'bg-slate-100/80 opacity-65 cursor-not-allowed'
-                                : isSelected
-                                ? 'bg-orange-50/90 border border-orange-200 cursor-pointer'
-                                : 'hover:bg-white cursor-pointer'
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={isSelected}
-                              disabled={locked}
-                              onChange={() => toggleOutletAllotment(sId)}
-                              className="mt-0.5 rounded text-orange-600 focus:ring-orange-500 cursor-pointer disabled:cursor-not-allowed"
-                            />
-                            <div className="flex-1 min-w-0 text-xs">
-                              <div className="flex items-center justify-between gap-1">
-                                <span className="font-bold text-slate-900 truncate">
-                                  {displayName}
-                                </span>
-                                {locked ? (
-                                  <span className="text-[10px] px-1.5 py-0.5 rounded font-mono font-bold bg-slate-200 text-slate-700 shrink-0">
-                                    🔒 Fixed to {ownerName}
-                                  </span>
-                                ) : (
-                                  <span className="text-[10px] px-1.5 py-0.5 rounded font-mono font-bold bg-orange-100 text-orange-800 shrink-0">
-                                    Sub-Route Shop
-                                  </span>
-                                )}
-                              </div>
-                              <p className="text-[11px] text-slate-500 truncate mt-0.5">{addressText}</p>
-                            </div>
-                          </label>
-                        );
-                      })}
-
-                      {/* Other area shops */}
-                      {allAreaShops
-                        .filter((shop) => {
-                          const sId = shop.outlet_id ?? shop.OUTLET_ID;
-                          return !subRouteShops.some((s) => (s.outlet_id ?? s.OUTLET_ID) === sId);
-                        })
-                        .map((shop) => {
-                          const sId = shop.outlet_id ?? shop.OUTLET_ID;
-                          const isSelected = allotSelectedOutletIds.includes(sId);
-                          const locked = isShopLockedToOtherPsr(shop);
-                          const ownerName = shop.assigned_psr_name || `PSR #${shop.assigned_psr_id}`;
-                          const displayName = getShopDisplayName(shop);
-                          const addressText = shop.address || shop.ADDRESS || 'Address on file';
-                          return (
-                            <label
-                              key={`area-chk-${sId}`}
-                              className={`pt-1.5 flex items-start gap-2.5 p-2 rounded-lg transition ${
-                                locked
-                                  ? 'bg-slate-100/80 opacity-65 cursor-not-allowed'
-                                  : isSelected
-                                  ? 'bg-orange-50/90 border border-orange-200 cursor-pointer'
-                                  : 'hover:bg-white cursor-pointer'
-                              }`}
-                            >
-                              <input
-                                type="checkbox"
-                                checked={isSelected}
-                                disabled={locked}
-                                onChange={() => toggleOutletAllotment(sId)}
-                                className="mt-0.5 rounded text-orange-600 focus:ring-orange-500 cursor-pointer disabled:cursor-not-allowed"
-                              />
-                              <div className="flex-1 min-w-0 text-xs">
-                                <div className="flex items-center justify-between gap-1">
-                                  <span className="font-bold text-slate-900 truncate">
-                                    {displayName}
-                                  </span>
-                                  {locked ? (
-                                    <span className="text-[10px] px-1.5 py-0.5 rounded font-mono font-bold bg-slate-200 text-slate-700 shrink-0">
-                                      🔒 Fixed to {ownerName}
-                                    </span>
-                                  ) : (
-                                    <span className="text-[10px] px-1.5 py-0.5 rounded font-mono font-semibold bg-slate-100 text-slate-600 shrink-0">
-                                      Area Shop
-                                    </span>
-                                  )}
-                                </div>
-                                <p className="text-[11px] text-slate-500 truncate mt-0.5">{addressText}</p>
-                              </div>
-                            </label>
-                          );
-                        })}
-                    </>
+                    subRouteShops.map((shop) => {
+                      const sId = shop.outlet_id ?? shop.OUTLET_ID;
+                      const displayName = getShopDisplayName(shop);
+                      const addressText = shop.address || shop.ADDRESS || 'Address on file';
+                      return (
+                        <div
+                          key={`sub-preview-${sId}`}
+                          className="pt-1.5 first:pt-0 flex items-start justify-between gap-2 p-2 rounded-lg bg-white border border-slate-200/70 text-xs"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-bold text-slate-900 truncate block">{displayName}</span>
+                            <p className="text-[11px] text-slate-500 truncate mt-0.5">{addressText}</p>
+                          </div>
+                          <span className="text-[10px] px-2 py-0.5 rounded font-mono font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 shrink-0">
+                            Included
+                          </span>
+                        </div>
+                      );
+                    })
                   )}
                 </div>
               </div>

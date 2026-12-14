@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { formatOunces } from '../../utils/formatOunces';
+import { formatOunces, formatTotalOunces, calculateTotalOunces } from '../../utils/formatOunces';
 import {
   Printer,
   Download,
@@ -117,6 +117,12 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ invoice, isOpen, onC
 
   const totalReqCases = items.reduce((s, it) => s + (Number(it.requested_quantity) || 0), 0);
   const totalAppCases = items.reduce((s, it) => s + (it.approved_quantity !== undefined ? Number(it.approved_quantity) : (invoice.status === 'PENDING' ? Number(it.requested_quantity || 0) : 0)), 0);
+  const totalOzVolume = items.reduce((s, it) => {
+    const qty = invoice.status === 'PENDING'
+      ? Number(it.requested_quantity || 0)
+      : (it.approved_quantity !== undefined ? Number(it.approved_quantity) : Number(it.requested_quantity || 0));
+    return s + calculateTotalOunces(qty, it.size_volume || '500ml');
+  }, 0);
 
   let refundAmount = 0;
   let dueAmount = 0;
@@ -425,6 +431,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ invoice, isOpen, onC
                     <th className="py-2.5 px-3">Beverage Specifications</th>
                     <th className="py-2.5 px-3 text-center">Req Cases</th>
                     <th className="py-2.5 px-3 text-center">Approved Cases</th>
+                    <th className="py-2.5 px-3 text-right">Quantity Oz</th>
                     <th className="py-2.5 px-3 text-right">Case Price (৳)</th>
                     <th className="py-2.5 px-3 text-right">Amount (৳)</th>
                   </tr>
@@ -456,6 +463,9 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ invoice, isOpen, onC
                         </td>
                         <td className="py-3 px-3 text-center font-mono font-bold text-emerald-700">
                           {invoice.status === 'PENDING' ? 'Pending Review' : `${appQty} ✓`}
+                        </td>
+                        <td className="py-3 px-3 text-right font-mono font-bold text-slate-800 whitespace-nowrap">
+                          {formatTotalOunces(appQty, item.size_volume || '500ml')}
                         </td>
                         <td className="py-3 px-3 text-right font-mono text-slate-700">
                           ৳ {unitPrice.toFixed(2)}
@@ -493,6 +503,12 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ invoice, isOpen, onC
               </div>
 
               <div className="summary w-full sm:w-80 space-y-2 text-xs">
+                <div className="summary-row flex justify-between text-slate-600">
+                  <span>Total Volume (Ounces):</span>
+                  <span className="font-mono font-bold text-slate-900">
+                    {totalOzVolume.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} oz
+                  </span>
+                </div>
                 <div className="summary-row flex justify-between text-slate-600">
                   <span>Initial Authorized Total ({invoice.total_requested_cases || 0} cases):</span>
                   <span className="font-mono font-bold">৳ {originalGrandTotal.toLocaleString('en-US', { minimumFractionDigits: 2 })}</span>

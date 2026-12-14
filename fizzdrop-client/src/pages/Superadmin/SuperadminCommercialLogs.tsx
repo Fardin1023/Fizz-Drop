@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { LoadingIndicator } from '../../components/common/LoadingIndicator';
+import { formatTotalOunces, calculateTotalOunces } from '../../utils/formatOunces';
 import {
   TrendingUp,
   Filter,
@@ -1058,11 +1059,12 @@ export const SuperadminCommercialLogs: React.FC = () => {
     return filteredPurchaseLedger.reduce(
       (acc, r) => {
         acc.cases += Number(r.quantity || 0);
+        acc.oz += calculateTotalOunces(r.quantity, r.size_volume);
         acc.worth += Number(r.total_price || 0);
         acc.reqIds.add(r.requisition_id);
         return acc;
       },
-      { cases: 0, worth: 0, reqIds: new Set<number>() }
+      { cases: 0, oz: 0, worth: 0, reqIds: new Set<number>() }
     );
   }, [filteredPurchaseLedger]);
 
@@ -1864,6 +1866,7 @@ export const SuperadminCommercialLogs: React.FC = () => {
                       <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Supplier</th>
                       <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Product &amp; SKU</th>
                       <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Quantity</th>
+                      <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Quantity Oz</th>
                       <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Unit Price</th>
                       <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Total Worth</th>
                       <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-center whitespace-nowrap">Status</th>
@@ -1872,7 +1875,7 @@ export const SuperadminCommercialLogs: React.FC = () => {
                   <tbody>
                     {filteredPurchaseLedger.length === 0 ? (
                       <tr>
-                        <td colSpan={8} className="py-8 px-4 text-center text-xs text-[#535E56] border border-[#D9CBB8]">
+                        <td colSpan={9} className="py-8 px-4 text-center text-xs text-[#535E56] border border-[#D9CBB8]">
                           No supplier purchase records match the selected filters.
                         </td>
                       </tr>
@@ -1894,6 +1897,9 @@ export const SuperadminCommercialLogs: React.FC = () => {
                           </td>
                           <td className="py-2 px-3 text-right font-mono font-bold text-[#101B14] border border-[#D9CBB8] whitespace-nowrap">
                             {Number(row.quantity || 0).toLocaleString()} cases
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono font-bold text-[#1B4332] border border-[#D9CBB8] whitespace-nowrap">
+                            {formatTotalOunces(row.quantity, row.size_volume)}
                           </td>
                           <td className="py-2 px-3 text-right font-mono text-[#535E56] border border-[#D9CBB8] whitespace-nowrap">
                             ৳{formatMoney(row.unit_price)}
@@ -1918,6 +1924,9 @@ export const SuperadminCommercialLogs: React.FC = () => {
                         </td>
                         <td className="py-2 px-3 text-right border border-[#D9CBB8] whitespace-nowrap">
                           {purchaseLedgerTotals.cases.toLocaleString()} cases
+                        </td>
+                        <td className="py-2 px-3 text-right border border-[#D9CBB8] whitespace-nowrap text-[#1B4332]">
+                          {purchaseLedgerTotals.oz.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} oz
                         </td>
                         <td className="py-2 px-3 border border-[#D9CBB8]" />
                         <td className="py-2 px-3 text-right border border-[#D9CBB8] whitespace-nowrap">
@@ -2676,6 +2685,7 @@ export const SuperadminCommercialLogs: React.FC = () => {
                   <th className="py-3 px-4">Beverage Product SKU</th>
                   <th className="py-3 px-3 text-center">Health</th>
                   <th className="py-3 px-3 text-right">Available Depot Cases</th>
+                  <th className="py-3 px-3 text-right">Quantity Oz</th>
                   <th className="py-3 px-3 text-right">Supplier Unit Buy Rate</th>
                   <th className="py-3 px-4 text-right">Stock Valuation</th>
                 </tr>
@@ -2683,7 +2693,7 @@ export const SuperadminCommercialLogs: React.FC = () => {
               <tbody className="divide-y divide-slate-100">
                 {filteredSupplierStocks.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-12 text-center text-slate-400">
+                    <td colSpan={7} className="py-12 text-center text-slate-400">
                       No supplier stocks found matching the active filters.
                     </td>
                   </tr>
@@ -2717,6 +2727,9 @@ export const SuperadminCommercialLogs: React.FC = () => {
                       </td>
                       <td className="py-3 px-3 text-right font-oswald text-sm font-black text-slate-900">
                         {item.current_stock} cases
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono font-bold text-[#1B4332] whitespace-nowrap">
+                        {formatTotalOunces(item.current_stock, item.size_volume)}
                       </td>
                       <td className="py-3 px-3 text-right font-mono text-slate-700">
                         ৳{formatMoney(item.unit_price)}

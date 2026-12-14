@@ -313,6 +313,11 @@ public class OutletController {
             if (outlet.getArea() != null) {
                 outlet.setArea(outlet.getArea().trim());
             }
+            if (outlet.getSubRoute() != null && !outlet.getSubRoute().trim().isEmpty()) {
+                outlet.setSubRoute(outlet.getSubRoute().trim());
+            } else if (outlet.getArea() != null && !outlet.getArea().trim().isEmpty()) {
+                outlet.setSubRoute(outlet.getArea().trim() + "-Circle North Route");
+            }
 
             // Auto-detect district if omitted
             if (outlet.getDistrictId() == null) {
@@ -356,6 +361,7 @@ public class OutletController {
             if (updates.getDistrictId() != null) existing.setDistrictId(updates.getDistrictId());
             if (updates.getCity() != null) existing.setCity(updates.getCity().trim());
             if (updates.getArea() != null) existing.setArea(updates.getArea().trim());
+            if (updates.getSubRoute() != null) existing.setSubRoute(updates.getSubRoute().trim());
 
             Outlet saved = outletRepository.save(existing);
             if (saved.getDistrictId() != null) {

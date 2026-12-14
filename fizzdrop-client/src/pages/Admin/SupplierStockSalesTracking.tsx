@@ -1,7 +1,7 @@
 import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import { useAuth } from '../../context/AuthContext';
 import React, { useState, useEffect, useMemo } from 'react';
-import { formatOunces } from '../../utils/formatOunces';
+import { formatOunces, formatTotalOunces } from '../../utils/formatOunces';
 import {
   PackageCheck,
   Truck,
@@ -685,6 +685,7 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
                   <th className="py-3 px-4">Product Details</th>
                   <th className="py-3 px-3">Product Category</th>
                   <th className="py-3 px-3 text-center">Purchased from Superadmin</th>
+                  <th className="py-3 px-3 text-right">Quantity Oz</th>
                   <th className="py-3 px-3 text-center">Current Depot Stock</th>
                   <th className="py-3 px-3 text-right">Wholesale Rate</th>
                   <th className="py-3 px-3 text-right">Purchase Value</th>
@@ -695,7 +696,7 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
               <tbody className="divide-y divide-slate-100">
                 {filteredSuperadminPurchased.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="py-12 text-center text-slate-400">
+                    <td colSpan={9} className="py-12 text-center text-slate-400">
                       <Warehouse className="w-8 h-8 text-slate-300 mx-auto mb-2" />
                       <p className="font-semibold text-slate-600">No products purchased from Superadmin found.</p>
                       <p className="text-[11px] text-slate-400 mt-0.5">Submit a stock requisition to Superadmin to stock your regional depot.</p>
@@ -744,6 +745,10 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
                               ✓ Fulfilled by Superadmin
                             </span>
                           </div>
+                        </td>
+
+                        <td className="py-3.5 px-3 text-right font-mono font-bold text-[#1B4332] whitespace-nowrap">
+                          {formatTotalOunces(p.purchased_stock, p.size_volume)}
                         </td>
 
                         <td className="py-3.5 px-3 text-center">

@@ -33,6 +33,7 @@ import type { VehicleDispatch, DeliveryTeam } from '../Admin/SupplierDeliveryMan
 import { useNotifications } from '../../hooks/useNotifications';
 import { NotificationPopup } from '../../components/Notifications/NotificationPopup';
 import { cleanOutletDisplayName } from '../../utils/franchiseUtils';
+import { formatTotalOunces } from '../../utils/formatOunces';
 import { useAuth } from '../../context/AuthContext';
 import AdminLogin from '../Admin/AdminLogin';
 
@@ -1741,7 +1742,11 @@ export const DeliveryTeamPortal: React.FC = () => {
                                 <div className="flex items-center justify-between text-[11px] pt-1 border-t border-slate-100 font-mono">
                                   <span className="text-slate-600 truncate">{item.product_name || 'Beverage Product'}</span>
                                   <strong className="text-[#164E63] shrink-0">
-                                    {item.driver_delivered_cases || item.assigned_cases || item.demanded_cases || 0} cases
+                                    {item.driver_delivered_cases || item.assigned_cases || item.demanded_cases || 0} cases •{' '}
+                                    {formatTotalOunces(
+                                      item.driver_delivered_cases || item.assigned_cases || item.demanded_cases || 0,
+                                      item.size_volume
+                                    )}
                                   </strong>
                                 </div>
                               </div>

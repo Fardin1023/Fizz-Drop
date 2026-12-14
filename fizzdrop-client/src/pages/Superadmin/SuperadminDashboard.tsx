@@ -73,6 +73,9 @@ const SuperadminCommercialLogs = lazy(() =>
 const SuperadminWallet = lazy(() =>
   import('./SuperadminWallet').then((m) => ({ default: m.SuperadminWallet }))
 );
+const SuperadminSupplierToSoLogs = lazy(() =>
+  import('./SuperadminSupplierToSoLogs').then((m) => ({ default: m.SuperadminSupplierToSoLogs }))
+);
 const SuperadminLoginAudit = lazy(() =>
   import('./SuperadminLoginAudit').then((m) => ({ default: m.SuperadminLoginAudit }))
 );
@@ -113,7 +116,7 @@ export const SuperadminDashboard: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const validTabs: SuperadminTab[] = ['products', 'merchandise', 'offers', 'free-stocks', 'requisitions', 'access-rights', 'suppliers', 'sales-officers', 'psr-officers', 'deliveries', 'fleet-tracker', 'logs', 'wallet', 'login-audit', 'tables', 'outlets', 'query'];
+  const validTabs: SuperadminTab[] = ['products', 'merchandise', 'offers', 'free-stocks', 'requisitions', 'access-rights', 'suppliers', 'sales-officers', 'psr-officers', 'deliveries', 'fleet-tracker', 'logs', 'supplier-to-so', 'wallet', 'login-audit', 'tables', 'outlets', 'query'];
   
   const pathSubTab = location.pathname.replace('/superadmin/', '').replace('/superadmin', '').trim();
   const initialTab = (pathSubTab && validTabs.includes(pathSubTab as any))
@@ -432,6 +435,15 @@ export const SuperadminDashboard: React.FC = () => {
       badge: 'Audit Logs',
     },
     {
+      id: 'supplier-to-so' as const,
+      label: 'Supplier to SO Logs',
+      shortLabel: 'Supplier to SO Logs',
+      desc: 'Stocks sold by Suppliers to Sales Officers filtered by time, district, Supplier ID & SO ID',
+      icon: TrendingUp,
+      gradient: 'from-emerald-700 via-teal-700 to-emerald-900',
+      badge: 'Sales Logs',
+    },
+    {
       id: 'wallet' as const,
       label: 'Superadmin Wallet & Deposits',
       shortLabel: 'Superadmin Wallet',
@@ -521,16 +533,19 @@ export const SuperadminDashboard: React.FC = () => {
                 onClick={() => setIsSuperadminMenuOpen((prev) => !prev)}
                 aria-expanded={isSuperadminMenuOpen}
                 aria-label="Superadmin Profile & Settings"
-                className="flex items-center gap-1.5 p-1 pr-2 rounded-full bg-[#FFF9F0] hover:bg-[#CFE0D2] border border-[#D9CBB8] transition-colors shadow-2xs cursor-pointer"
+                className="flex items-center gap-2 p-1 pr-2.5 rounded-full bg-[#FFF9F0] hover:bg-[#CFE0D2] border border-[#D9CBB8] transition-colors shadow-2xs cursor-pointer max-w-[210px] sm:max-w-[260px]"
                 title="Superadmin Profile & Settings"
               >
                 <img
                   src={superadminProfile.profile_picture || superadminLogo}
                   alt="Superadmin"
-                  className="w-7 h-7 rounded-full object-cover border border-[#B8CBBE]"
+                  className="w-7 h-7 rounded-full object-cover border border-[#B8CBBE] shrink-0"
                 />
+                <span className="text-xs font-bold text-[#19241D] truncate">
+                  {superadminProfile.full_name || 'Superadmin'}
+                </span>
                 <ChevronDown
-                  className={`w-3.5 h-3.5 text-[#19241D] transition-transform duration-200 ${
+                  className={`w-3.5 h-3.5 text-[#19241D] shrink-0 transition-transform duration-200 ${
                     isSuperadminMenuOpen ? 'rotate-180' : ''
                   }`}
                 />
@@ -634,6 +649,7 @@ export const SuperadminDashboard: React.FC = () => {
             {activeTab === 'deliveries' && <SuperadminDeliveryManagement showMap={false} initialSubTab="trips" />}
             {activeTab === 'fleet-tracker' && <SuperadminDeliveryManagement showMap={true} initialSubTab="map" />}
             {activeTab === 'logs' && <SuperadminCommercialLogs />}
+            {activeTab === 'supplier-to-so' && <SuperadminSupplierToSoLogs />}
             {activeTab === 'wallet' && <SuperadminWallet />}
             {activeTab === 'login-audit' && <SuperadminLoginAudit />}
             {activeTab === 'tables' && (

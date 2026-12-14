@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import logoImg from '../../assets/img/fizzdrop-logo.png';
 import { CITY_AREAS_MAP } from '../../constants/cityAreas';
+import { getSubRoutesForArea } from '../../utils/subRouteUtils';
 import { AnimatedFizzdropBackdrop } from '../../components/Background/AnimatedFizzdropBackdrop';
 
 export const OutletAuth: React.FC = () => {
@@ -42,6 +43,9 @@ export const OutletAuth: React.FC = () => {
   const [branchName, setBranchName] = useState<string>('');
   const [city, setCity] = useState<string>('Dhaka');
   const [area, setArea] = useState<string>('Gulshan');
+  const [subRoute, setSubRoute] = useState<string>('Gulshan-Circle North Route');
+  const [customSubRoute, setCustomSubRoute] = useState<string>('');
+  const [areaSubRoutes, setAreaSubRoutes] = useState<string[]>(() => getSubRoutesForArea('Gulshan'));
   const [address, setAddress] = useState<string>('');
   const [phone, setPhone] = useState<string>('');
   const [email, setEmail] = useState<string>('');
@@ -127,11 +131,17 @@ export const OutletAuth: React.FC = () => {
     }
 
     try {
+      const resolvedSubRoute =
+        subRoute === 'CUSTOM'
+          ? customSubRoute.trim()
+          : subRoute.trim();
+
       const result = await registerOutlet({
         franchise_name: effectiveBrand,
         branch_name: branchName.trim(),
         city,
         area,
+        sub_route: resolvedSubRoute || `${area}-Circle North Route`,
         location_address: address.trim() || `${branchName.trim()}, ${area}, ${city}`,
         contact_phone: phone.trim() || '01900-112233',
         email: email.trim() || undefined,
@@ -475,7 +485,13 @@ export const OutletAuth: React.FC = () => {
                     </label>
                     <select
                       value={area}
-                      onChange={(e) => setArea(e.target.value)}
+                      onChange={(e) => {
+                        const nextArea = e.target.value;
+                        setArea(nextArea);
+                        const routes = getSubRoutesForArea(nextArea);
+                        setAreaSubRoutes(routes);
+                        setSubRoute(routes[0] || '');
+                      }}
                       className="w-full px-3.5 py-2.5 rounded-xl border border-white/10 bg-slate-800 text-white text-xs focus:outline-none focus:ring-2 focus:ring-[#FFD18D]/50 cursor-pointer"
                     >
                       {availableAreas.map((a) => (
@@ -483,6 +499,33 @@ export const OutletAuth: React.FC = () => {
                       ))}
                     </select>
                   </div>
+                </div>
+
+                {/* Sub-Route in Selected Area */}
+                <div className="space-y-1">
+                  <label className="text-xs font-bold uppercase tracking-wider text-slate-400">
+                    Sub-Route ({area})
+                  </label>
+                  <select
+                    value={subRoute}
+                    onChange={(e) => setSubRoute(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-white/10 bg-slate-800 text-white text-xs focus:outline-none focus:ring-2 focus:ring-[#FFD18D]/50 cursor-pointer"
+                  >
+                    {areaSubRoutes.map((sr) => (
+                      <option key={sr} value={sr}>{sr}</option>
+                    ))}
+                    <option value="CUSTOM">+ Custom Sub-Route Name</option>
+                  </select>
+                  {subRoute === 'CUSTOM' && (
+                    <input
+                      type="text"
+                      value={customSubRoute}
+                      onChange={(e) => setCustomSubRoute(e.target.value)}
+                      placeholder={`e.g. ${area}-Main Bazar Route`}
+                      required
+                      className="w-full mt-2 px-3.5 py-2.5 rounded-xl border border-white/10 bg-slate-800 text-white text-xs focus:outline-none focus:ring-2 focus:ring-[#FFD18D]/50"
+                    />
+                  )}
                 </div>
 
                 {/* Street Address & Phone */}

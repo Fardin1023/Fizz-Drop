@@ -1483,4 +1483,83 @@ public class AdminController {
         resp.put("payment_methods", new ArrayList<>(paymentMethodSet));
         return ResponseEntity.ok(resp);
     }
+
+    /**
+     * Supplier to Sales Officer (SO) Sales Logs for Superadmin:
+     * Returns item-level Supplier -> SO stock sales with district, supplier ID/code/name,
+     * SO ID/code/name, product, quantity, unit price, total amount, and date.
+     */
+    @GetMapping("/supplier-to-so-logs")
+    public ResponseEntity<?> getSupplierToSoLogs() {
+        List<Map<String, Object>> logs = new ArrayList<>();
+        try {
+            String sql =
+                "SELECT " +
+                "  r.id, " +
+                "  r.requisition_code, " +
+                "  r.created_date AS sale_date, " +
+                "  COALESCE(r.supplier_id, so.supplier_id) AS supplier_id, " +
+                "  COALESCE(sp.supplier_code, 'SUP-' || COALESCE(r.supplier_id, so.supplier_id)) AS supplier_code, " +
+                "  COALESCE(sp.business_name, 'Supplier #' || COALESCE(r.supplier_id, so.supplier_id)) AS supplier_name, " +
+                "  so.id AS so_id, " +
+                "  COALESCE(so.officer_code, 'SO-' || so.id) AS so_code, " +
+                "  COALESCE(so.name, 'Sales Officer #' || so.id) AS so_name, " +
+                "  COALESCE(so.assigned_area, '') AS so_area, " +
+                "  COALESCE(so.district_id, sp.primary_district_id) AS district_id, " +
+                "  COALESCE(d.name, so.city, 'Dhaka') AS district_name, " +
+                "  r.product_id, " +
+                "  COALESCE(p.brand || ' ' || p.flavor_variant, r.product_name, 'Product') AS product_name, " +
+                "  COALESCE(p.size_volume, 'Standard') AS size_volume, " +
+                "  COALESCE(p.sku, '') AS sku, " +
+                "  COALESCE(r.quantity, 0) AS quantity, " +
+                "  COALESCE(r.unit_price, p.outlet_price, p.base_price, 0) AS unit_price, " +
+                "  COALESCE(r.total_amount, COALESCE(r.quantity, 0) * COALESCE(r.unit_price, p.outlet_price, p.base_price, 0)) AS total_amount, " +
+                "  COALESCE(r.status, 'PENDING') AS status, " +
+                "  COALESCE(r.urgency, 'NORMAL') AS urgency " +
+                "FROM outlet_requisitions r " +
+                "JOIN sales_officers so ON r.sales_officer_id = so.id " +
+                "LEFT JOIN supplier_profiles sp ON COALESCE(r.supplier_id, so.supplier_id) = sp.id " +
+                "LEFT JOIN products p ON r.product_id = p.product_id " +
+                "LEFT JOIN districts d ON COALESCE(so.district_id, sp.primary_district_id) = d.id " +
+                "WHERE r.sales_officer_id IS NOT NULL " +
+                "  AND (r.requisition_code LIKE 'SO-REQ-%' OR r.outlet_id IS NULL) " +
+                "ORDER BY r.created_date DESC, r.id DESC";
+            logs = jdbcTemplate.queryForList(sql);
+        } catch (Exception ex) {
+            System.err.println("[Supplier to SO Logs] Query error: " + ex.getMessage());
+        }
+
+        List<Map<String, Object>> suppliersList = new ArrayList<>();
+        try {
+            suppliersList = jdbcTemplate.queryForList(
+                "SELECT id, COALESCE(supplier_code, 'SUP-' || id) AS supplier_code, business_name " +
+                "FROM supplier_profiles ORDER BY business_name ASC"
+            );
+        } catch (Exception ignored) {}
+
+        List<Map<String, Object>> soList = new ArrayList<>();
+        try {
+            soList = jdbcTemplate.queryForList(
+                "SELECT so.id, COALESCE(so.officer_code, 'SO-' || so.id) AS officer_code, so.name, " +
+                "so.supplier_id, so.district_id, COALESCE(d.name, so.city, '') AS district_name " +
+                "FROM sales_officers so " +
+                "LEFT JOIN districts d ON so.district_id = d.id " +
+                "ORDER BY so.name ASC"
+            );
+        } catch (Exception ignored) {}
+
+        List<Map<String, Object>> districtsList = new ArrayList<>();
+        try {
+            districtsList = jdbcTemplate.queryForList(
+                "SELECT id AS district_id, name AS district_name FROM districts ORDER BY name ASC"
+            );
+        } catch (Exception ignored) {}
+
+        Map<String, Object> resp = new LinkedHashMap<>();
+        resp.put("logs", logs);
+        resp.put("suppliers", suppliersList);
+        resp.put("sales_officers", soList);
+        resp.put("districts", districtsList);
+        return ResponseEntity.ok(resp);
+    }
 }

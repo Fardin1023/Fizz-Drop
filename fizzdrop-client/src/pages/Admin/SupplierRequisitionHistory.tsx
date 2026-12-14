@@ -13,7 +13,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { formatOunces } from '../../utils/formatOunces';
+import { formatOunces, formatTotalOunces, calculateTotalOunces } from '../../utils/formatOunces';
 
 interface SupplierRequisitionHistoryProps {
   onNewRequisitionClick?: () => void;
@@ -47,6 +47,7 @@ interface DeliveryOutletRow {
   sales_officer_id: number | null;
   outlet_id: number | null;
   outlet_name: string;
+  sub_route: string;
   product_id: number;
   product_name: string;
   size_volume: string;
@@ -85,8 +86,8 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
   const [openCalendar, setOpenCalendar] = useState<'start' | 'end' | null>(null);
   const [calendarMonth, setCalendarMonth] = useState<Date>(() => new Date());
 
-  const fetchAllOrderHistory = async () => {
-    setLoading(true);
+  const fetchAllOrderHistory = async (silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const uid = user?.user_id || 4;
@@ -155,9 +156,9 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
       if (Array.isArray(reqData)) {
         reqData.forEach((r: any) => {
           const reqCode = String(r.requisition_code ?? r.REQUISITION_CODE ?? '');
-          const isSo = Boolean(r.is_so_purchase ?? r.IS_SO_PURCHASE) || reqCode.startsWith('SO-REQ-');
+          const isSo = (Boolean(r.is_so_purchase ?? r.IS_SO_PURCHASE) || reqCode.startsWith('SO-REQ-')) && !reqCode.startsWith('OUT-');
           const soId = Number(r.sales_officer_id ?? r.SALES_OFFICER_ID ?? 0);
-          if (!isSo && soId <= 0) return;
+          if (!isSo) return;
 
           const pid = Number(r.product_id ?? r.PRODUCT_ID ?? 0);
           const pMeta = prodMap.get(pid);
@@ -239,6 +240,7 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
               sales_officer_id: it.sales_officer_id ? Number(it.sales_officer_id) : null,
               outlet_id: it.outlet_id ? Number(it.outlet_id) : null,
               outlet_name: String(it.outlet_name || `Outlet #${it.outlet_id ?? ''}`),
+              sub_route: String(it.sub_route || d.sub_route || d.SUB_ROUTE || '—'),
               product_id: pid,
               product_name: String(it.product_name || pMeta?.name || `Product #${pid}`),
               size_volume: String(it.size_volume || pMeta?.size_volume || 'Standard'),
@@ -254,14 +256,43 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
       setDeliveries(parsedDeliveries);
     } catch (err: any) {
       console.error('Error fetching supplier order history:', err);
-      setError(err.message || 'Unable to load supplier order & delivery history.');
+      if (!silent) setError(err.message || 'Unable to load supplier order & delivery history.');
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     fetchAllOrderHistory();
+
+    let bc: BroadcastChannel | null = null;
+    try {
+      bc = new BroadcastChannel('fizzdrop_realtime_events');
+      bc.onmessage = (event) => {
+        const t = event.data?.type;
+        if (
+          t === 'FLEET_DELIVERY_DISPATCHED' ||
+          t === 'FLEET_STOP_DELIVERED' ||
+          t === 'OUTLET_DELIVERY_CONFIRMED' ||
+          t === 'FLEET_TRIP_COMPLETED' ||
+          t === 'DELIVERY_STATUS_UPDATED' ||
+          t === 'DELIVERY_ORDER_CANCELLED' ||
+          t === 'SO_STOCK_PURCHASED' ||
+          t === 'SO_STOCK_REQUEST_FOR_OUTLET'
+        ) {
+          fetchAllOrderHistory(true);
+        }
+      };
+    } catch {}
+
+    const pollInterval = setInterval(() => {
+      fetchAllOrderHistory(true);
+    }, 4000);
+
+    return () => {
+      clearInterval(pollInterval);
+      if (bc) bc.close();
+    };
   }, [user?.user_id]);
 
   const handleDatePreset = (preset: 'ALL' | 'TODAY' | 'YESTERDAY' | 'WEEK' | 'MONTH') => {
@@ -409,10 +440,11 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
     return filteredSoPurchases.reduce(
       (acc, r) => {
         acc.cases += Number(r.quantity || 0);
+        acc.oz += calculateTotalOunces(r.quantity, r.size_volume);
         acc.worth += Number(r.total_amount || 0);
         return acc;
       },
-      { cases: 0, worth: 0 }
+      { cases: 0, oz: 0, worth: 0 }
     );
   }, [filteredSoPurchases]);
 
@@ -420,10 +452,11 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
     return filteredDeliveries.reduce(
       (acc, d) => {
         acc.cases += Number(d.delivered_cases || 0);
+        acc.oz += calculateTotalOunces(d.delivered_cases, d.size_volume);
         acc.worth += Number(d.delivered_cases || 0) * Number(d.unit_price || 0);
         return acc;
       },
-      { cases: 0, worth: 0 }
+      { cases: 0, oz: 0, worth: 0 }
     );
   }, [filteredDeliveries]);
 
@@ -545,7 +578,7 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
             </button>
             <button
               type="button"
-              onClick={fetchAllOrderHistory}
+              onClick={() => fetchAllOrderHistory(false)}
               disabled={loading}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-emerald-50 text-zinc-800 font-semibold text-xs border border-slate-200 transition-all cursor-pointer disabled:opacity-50"
             >
@@ -892,6 +925,7 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
                     <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">SO (ID &amp; Name)</th>
                     <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Product (ID, Name &amp; Size)</th>
                     <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Quantity</th>
+                    <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Quantity Oz</th>
                     <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Rate (Unit)</th>
                     <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Total Worth</th>
                     <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-center whitespace-nowrap">Status</th>
@@ -900,7 +934,7 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
                 <tbody>
                   {filteredSoPurchases.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="py-8 px-4 text-center text-xs text-slate-500 border border-slate-300">
+                      <td colSpan={9} className="py-8 px-4 text-center text-xs text-slate-500 border border-slate-300">
                         No SO purchase records match the selected filters.
                       </td>
                     </tr>
@@ -930,6 +964,9 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
                         <td className="py-2 px-3 text-right font-mono font-bold text-zinc-900 border border-slate-300 whitespace-nowrap">
                           {r.quantity.toLocaleString()} cases
                         </td>
+                        <td className="py-2 px-3 text-right font-mono font-bold text-[#1B4332] border border-slate-300 whitespace-nowrap">
+                          {formatTotalOunces(r.quantity, r.size_volume)}
+                        </td>
                         <td className="py-2 px-3 text-right font-mono text-slate-600 border border-slate-300 whitespace-nowrap">
                           ৳{formatMoney(r.unit_price)}
                         </td>
@@ -953,6 +990,9 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
                       </td>
                       <td className="py-2 px-3 text-right border border-slate-300 whitespace-nowrap">
                         {soTotals.cases.toLocaleString()} cases
+                      </td>
+                      <td className="py-2 px-3 text-right border border-slate-300 whitespace-nowrap text-[#1B4332]">
+                        {soTotals.oz.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} oz
                       </td>
                       <td className="py-2 px-3 border border-slate-300" />
                       <td className="py-2 px-3 text-right border border-slate-300 whitespace-nowrap">
@@ -991,15 +1031,17 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
                     <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Delivery Team (ID &amp; Name)</th>
                     <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">SO ID</th>
                     <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Outlet Delivered To</th>
+                    <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Sub-Route</th>
                     <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Product (ID, Name &amp; Size)</th>
                     <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Delivered</th>
+                    <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Quantity Oz</th>
                     <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-center whitespace-nowrap">Status</th>
                   </tr>
                 </thead>
                 <tbody>
                   {filteredDeliveries.length === 0 ? (
                     <tr>
-                      <td colSpan={8} className="py-8 px-4 text-center text-xs text-slate-500 border border-slate-300">
+                      <td colSpan={10} className="py-8 px-4 text-center text-xs text-slate-500 border border-slate-300">
                         No outlet delivery records match the selected filters.
                       </td>
                     </tr>
@@ -1026,6 +1068,9 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
                         <td className="py-2 px-3 font-semibold text-zinc-900 border border-slate-300">
                           {d.outlet_name}
                         </td>
+                        <td className="py-2 px-3 font-mono text-[11px] text-[#1B4332] border border-slate-300 whitespace-nowrap">
+                          {d.sub_route}
+                        </td>
                         <td className="py-2 px-3 border border-slate-300">
                           <div className="font-semibold text-zinc-900">
                             #{d.product_id} — {d.product_name}
@@ -1036,6 +1081,9 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
                         </td>
                         <td className="py-2 px-3 text-right font-mono font-bold text-zinc-900 border border-slate-300 whitespace-nowrap">
                           {d.delivered_cases.toLocaleString()} cases
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono font-bold text-[#1B4332] border border-slate-300 whitespace-nowrap">
+                          {formatTotalOunces(d.delivered_cases, d.size_volume)}
                         </td>
                         <td className="py-2 px-3 text-center border border-slate-300 whitespace-nowrap">
                           <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-900 border border-emerald-200">
@@ -1049,11 +1097,14 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
                 {filteredDeliveries.length > 0 && (
                   <tfoot>
                     <tr className="bg-emerald-50 font-mono text-xs font-black text-zinc-900">
-                      <td colSpan={6} className="py-2 px-3 border border-slate-300 uppercase text-[10px]">
+                      <td colSpan={7} className="py-2 px-3 border border-slate-300 uppercase text-[10px]">
                         Total ({filteredDeliveries.length} outlet deliveries)
                       </td>
                       <td className="py-2 px-3 text-right border border-slate-300 whitespace-nowrap">
                         {deliveryTotals.cases.toLocaleString()} cases
+                      </td>
+                      <td className="py-2 px-3 text-right border border-slate-300 whitespace-nowrap text-[#1B4332]">
+                        {deliveryTotals.oz.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} oz
                       </td>
                       <td className="py-2 px-3 border border-slate-300" />
                     </tr>

@@ -514,6 +514,12 @@ public class AuthController {
         outlet.setLocationAddress(locationAddress);
         outlet.setCity(city != null ? city : "Dhaka");
         outlet.setArea(area != null ? area : "Gulshan");
+        String subRoute = req.get("sub_route") != null ? req.get("sub_route").toString().trim() : null;
+        if (subRoute != null && !subRoute.isEmpty()) {
+            outlet.setSubRoute(subRoute);
+        } else if (outlet.getArea() != null && !outlet.getArea().isEmpty()) {
+            outlet.setSubRoute(outlet.getArea() + "-Circle North Route");
+        }
         outlet.setContactPhone(contactPhone != null ? contactPhone : "+880 1700-000000");
         outlet.setStatus("Active");
         outlet = outletRepository.save(outlet);

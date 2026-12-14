@@ -21,6 +21,7 @@ import {
   ArrowRight,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { formatTotalOunces } from '../../utils/formatOunces';
 import { ProductFormModal } from '../Admin/ProductFormModal';
 import { DistrictPricingStudio } from './DistrictPricingStudio';
 import { SuperadminPriceBoard } from './SuperadminPriceBoard';
@@ -641,6 +642,7 @@ export const SuperadminProductCatalog: React.FC = () => {
                   <th className="py-2.5 px-3.5">Category</th>
                   <th className="py-2.5 px-3.5">3-Tier Commercial Pricing</th>
                   <th className="py-2.5 px-3.5 text-center">Superadmin Central Stock</th>
+                  <th className="py-2.5 px-3.5 text-right">Quantity Oz</th>
                   <th className="py-2.5 px-3.5 text-right">Actions</th>
                 </tr>
               </thead>
@@ -750,6 +752,10 @@ export const SuperadminProductCatalog: React.FC = () => {
                         <span className="text-[9px] font-mono text-slate-400 block mt-0.5">
                           Available for Suppliers
                         </span>
+                      </td>
+
+                      <td className="py-3 px-4 text-right font-mono font-bold text-[#1E3A2F] whitespace-nowrap">
+                        {formatTotalOunces(centralStock, p.size_volume)}
                       </td>
 
                       {/* Actions: Activate/Deactivate, Edit, District Pricing & Delete */}

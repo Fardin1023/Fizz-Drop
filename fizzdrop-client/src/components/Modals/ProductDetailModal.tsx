@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { formatTotalOunces } from '../../utils/formatOunces';
 import {
   X,
   ShoppingBag,
@@ -904,6 +905,13 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               <div className="flex items-center justify-between">
                 <span className="text-slate-600">Quantity Sold:</span>
                 <span className="font-bold text-zinc-900">{saleReceipt.quantity_sold} units</span>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <span className="text-slate-600">Quantity Oz:</span>
+                <span className="font-bold text-blue-700">
+                  {formatTotalOunces(saleReceipt.quantity_sold, saleReceipt.size_volume || product?.size_volume)}
+                </span>
               </div>
 
               <div className="flex items-center justify-between">

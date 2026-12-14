@@ -10,7 +10,7 @@ import {
   ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
-import { formatOunces } from '../../utils/formatOunces';
+import { formatOunces, formatTotalOunces, calculateTotalOunces } from '../../utils/formatOunces';
 
 interface LinkedSalesOfficer {
   id: number;
@@ -99,19 +99,17 @@ export const SupplierSuperadminHistory: React.FC = () => {
       const uid = user?.user_id || 4;
       const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
 
-      const [commRes, reqRes, mySoRes, prodRes] = await Promise.all([
-        fetch('http://localhost:8080/api/admin/commercial-logs', { headers }).catch(() => null),
+      const [reqRes, mySoRes, prodRes] = await Promise.all([
         fetch(`http://localhost:8080/api/v1/supplier/requisitions?userId=${uid}`, { headers }),
         fetch(`http://localhost:8080/api/v1/supplier/sales-officers?userId=${uid}`, { headers }).catch(() => null),
         fetch(`http://localhost:8080/api/products?userId=${uid}`),
       ]);
 
-      if (!reqRes.ok && (!commRes || !commRes.ok)) {
+      if (!reqRes.ok) {
         throw new Error(`Failed to fetch Supplier purchase history (HTTP ${reqRes.status})`);
       }
 
-      const commData = commRes && commRes.ok ? await commRes.json() : null;
-      const reqData = reqRes.ok ? await reqRes.json() : [];
+      const reqData = await reqRes.json();
       const mySoData = mySoRes && mySoRes.ok ? await mySoRes.json() : null;
       const prodData = prodRes.ok ? await prodRes.json() : [];
 
@@ -126,31 +124,19 @@ export const SupplierSuperadminHistory: React.FC = () => {
         });
       }
 
-      // Build Supplier Map
-      const supplierMap = new Map<number, string>();
+      // Scope strictly to the logged-in Supplier and their allocated Sales Officers
       const mySupplierId = Number(mySoData?.supplier_id || 0);
       const mySupplierName = String(mySoData?.business_name || '');
+      const supplierMap = new Map<number, string>();
       if (mySupplierId && mySupplierName) {
         supplierMap.set(mySupplierId, mySupplierName);
       }
-      if (Array.isArray(commData?.suppliers)) {
-        commData.suppliers.forEach((s: any) => {
-          const sid = Number(s.supplier_id ?? s.id);
-          const sname = String(s.supplier_name ?? s.business_name ?? `Supplier #${sid}`);
-          if (sid) supplierMap.set(sid, sname);
-        });
-      }
 
-      // Build Sales Officer Map & Supplier -> SalesOfficers index
-      const rawSos: any[] = [];
-      if (Array.isArray(commData?.sales_officers)) {
-        rawSos.push(...commData.sales_officers);
-      }
-      if (Array.isArray(mySoData?.sales_officers)) {
-        rawSos.push(...mySoData.sales_officers);
-      } else if (Array.isArray(mySoData)) {
-        rawSos.push(...mySoData);
-      }
+      const rawSos: any[] = Array.isArray(mySoData?.sales_officers)
+        ? mySoData.sales_officers
+        : Array.isArray(mySoData)
+        ? mySoData
+        : [];
 
       const soById = new Map<number, SalesOfficerOption>();
       rawSos.forEach((s: any) => {
@@ -158,23 +144,10 @@ export const SupplierSuperadminHistory: React.FC = () => {
         if (!id) return;
         const name = String(s.name ?? s.NAME ?? `Sales Officer #${id}`);
         const officer_code = String(s.officer_code ?? s.OFFICER_CODE ?? `SO-${id}`);
-        const supIds = new Set<number>(soById.get(id)?.supplier_ids || []);
+        const supIds = new Set<number>();
+        if (mySupplierId > 0) supIds.add(mySupplierId);
         if (s.supplier_id != null && Number(s.supplier_id) > 0) {
           supIds.add(Number(s.supplier_id));
-        }
-        const allocStr = s.allocated_supplier_ids ?? s.ALLOCATED_SUPPLIER_IDS;
-        if (allocStr) {
-          String(allocStr)
-            .split(',')
-            .map((v) => Number(v.trim()))
-            .filter((n) => !isNaN(n) && n > 0)
-            .forEach((n) => supIds.add(n));
-        }
-        if (Array.isArray(s.allocated_suppliers)) {
-          s.allocated_suppliers.forEach((asup: any) => {
-            const asid = Number(asup?.id ?? asup?.supplier_id);
-            if (asid > 0) supIds.add(asid);
-          });
         }
         soById.set(id, {
           id,
@@ -187,55 +160,13 @@ export const SupplierSuperadminHistory: React.FC = () => {
       const soList = Array.from(soById.values()).sort((a, b) => a.name.localeCompare(b.name));
       setSalesOfficers(soList);
 
-      const supplierToSos = new Map<number, LinkedSalesOfficer[]>();
-      soList.forEach((so) => {
-        so.supplier_ids.forEach((sid) => {
-          const list = supplierToSos.get(sid) || [];
-          if (!list.some((x) => x.id === so.id)) {
-            list.push({ id: so.id, name: so.name, officer_code: so.officer_code });
-          }
-          supplierToSos.set(sid, list);
-        });
-      });
+      const allocatedSos: LinkedSalesOfficer[] = soList.map((so) => ({
+        id: so.id,
+        name: so.name,
+        officer_code: so.officer_code,
+      }));
 
-      // Merge ledger rows from commercial-logs (all suppliers) + live supplier requisitions
       const rowKeyMap = new Map<string, SupplierHistoryRow>();
-
-      if (Array.isArray(commData?.supplier_purchase_ledger)) {
-        commData.supplier_purchase_ledger.forEach((item: any) => {
-          const reqId = Number(item.requisition_id ?? item.REQUISITION_ID ?? 0);
-          const pid = Number(item.product_id ?? item.PRODUCT_ID ?? 0);
-          const sid = Number(item.supplier_id ?? item.SUPPLIER_ID ?? (mySupplierId || 1));
-          const sname = String(
-            item.supplier_name ?? item.SUPPLIER_NAME ?? supplierMap.get(sid) ?? `Supplier #${sid}`
-          );
-          if (sid && sname) supplierMap.set(sid, sname);
-
-          const qty = Number(item.quantity ?? item.QUANTITY ?? 0);
-          const unitPrice = Number(item.unit_price ?? item.UNIT_PRICE ?? priceMap.get(pid) ?? 0);
-          const totalPrice = Number(item.total_price ?? item.TOTAL_PRICE ?? qty * unitPrice);
-          const sizeVol = String(item.size_volume ?? item.SIZE_VOLUME ?? sizeMap.get(pid) ?? 'Standard');
-          const key = `${reqId}-${pid}`;
-
-          rowKeyMap.set(key, {
-            requisition_id: reqId,
-            requisition_code: String(item.requisition_code ?? item.REQUISITION_CODE ?? `REQ-${reqId}`),
-            supplier_id: sid,
-            supplier_name: sname,
-            sales_officers: supplierToSos.get(sid) || [],
-            purchase_date: String(item.purchase_date ?? item.PURCHASE_DATE ?? ''),
-            status: String(item.status ?? item.STATUS ?? 'APPROVED'),
-            product_id: pid,
-            product_name: String(item.product_name ?? item.PRODUCT_NAME ?? `Product #${pid}`).trim(),
-            brand: String(item.brand ?? item.BRAND ?? ''),
-            size_volume: sizeVol,
-            sku: String(item.sku ?? item.SKU ?? `SKU-${pid}`),
-            quantity: qty,
-            unit_price: unitPrice,
-            total_price: totalPrice,
-          });
-        });
-      }
 
       if (Array.isArray(reqData)) {
         reqData.forEach((req: any) => {
@@ -260,7 +191,7 @@ export const SupplierSuperadminHistory: React.FC = () => {
               requisition_code: String(req.requisition_code || `REQ-${req.id}`),
               supplier_id: sid,
               supplier_name: sname,
-              sales_officers: supplierToSos.get(sid) || [],
+              sales_officers: allocatedSos,
               purchase_date: String(req.created_at || ''),
               status: String(req.status || 'PENDING'),
               product_id: pid,
@@ -430,10 +361,11 @@ export const SupplierSuperadminHistory: React.FC = () => {
     return filteredRows.reduce(
       (acc, r) => {
         acc.cases += Number(r.quantity || 0);
+        acc.oz += calculateTotalOunces(r.quantity, r.size_volume);
         acc.worth += Number(r.total_price || 0);
         return acc;
       },
-      { cases: 0, worth: 0 }
+      { cases: 0, oz: 0, worth: 0 }
     );
   }, [filteredRows]);
 
@@ -1014,6 +946,9 @@ export const SupplierSuperadminHistory: React.FC = () => {
                     Stocks Purchased
                   </th>
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">
+                    Quantity Oz
+                  </th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">
                     Unit Price
                   </th>
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">
@@ -1027,7 +962,7 @@ export const SupplierSuperadminHistory: React.FC = () => {
               <tbody>
                 {filteredRows.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-8 px-4 text-center text-xs text-slate-500 border border-slate-300">
+                    <td colSpan={10} className="py-8 px-4 text-center text-xs text-slate-500 border border-slate-300">
                       No Supplier purchase records match the selected Sales Officer, Supplier, or Month/Year filters.
                     </td>
                   </tr>
@@ -1080,6 +1015,9 @@ export const SupplierSuperadminHistory: React.FC = () => {
                         <td className="py-2 px-3 text-right font-mono font-bold text-zinc-900 border border-slate-300 whitespace-nowrap">
                           {row.quantity.toLocaleString()} cases
                         </td>
+                        <td className="py-2 px-3 text-right font-mono font-bold text-[#1B4332] border border-slate-300 whitespace-nowrap">
+                          {formatTotalOunces(row.quantity, row.size_volume)}
+                        </td>
                         <td className="py-2 px-3 text-right font-mono text-slate-600 border border-slate-300 whitespace-nowrap">
                           ৳{formatMoney(row.unit_price)}
                         </td>
@@ -1109,6 +1047,9 @@ export const SupplierSuperadminHistory: React.FC = () => {
                     </td>
                     <td className="py-2.5 px-3 text-right border border-slate-300 whitespace-nowrap text-zinc-900">
                       {totals.cases.toLocaleString()} cases
+                    </td>
+                    <td className="py-2.5 px-3 text-right border border-slate-300 whitespace-nowrap text-[#1B4332]">
+                      {totals.oz.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} oz
                     </td>
                     <td className="py-2.5 px-3 border border-slate-300" />
                     <td className="py-2.5 px-3 text-right border border-slate-300 whitespace-nowrap text-[#1B4332] text-sm">

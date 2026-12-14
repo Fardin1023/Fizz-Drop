@@ -21,9 +21,12 @@ import {
   ExternalLink,
   ArrowRight,
   ShieldCheck,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { parseAllocatedAreas } from '../../constants/cityAreas';
+import { getSubRoutesForArea } from '../../utils/subRouteUtils';
 import { SupplyStockModal, type OutletOption, type SalesOfficerOption } from './SupplyStockModal';
 import {
   extractFranchiseName,
@@ -40,6 +43,8 @@ export interface AllocatedOutlet {
   location_address: string;
   city?: string;
   area?: string;
+  sub_route?: string;
+  assigned_psr_id?: number | null;
   contact_phone?: string;
   status: string;
   district_name?: string;
@@ -84,12 +89,18 @@ export const SupplierAllocatedOutlets: React.FC<SupplierAllocatedOutletsProps> =
   const userId = user?.user_id || 4;
 
   const [salesOfficers, setSalesOfficers] = useState<SalesOfficerData[]>([]);
+  const [allPsrs, setAllPsrs] = useState<any[]>([]);
+  const [expandedSoId, setExpandedSoId] = useState<number | null>(null);
+  const [expandedSubRouteKey, setExpandedSubRouteKey] = useState<string | null>(null);
   const [outlets, setOutlets] = useState<AllocatedOutlet[]>([]);
   const [profile, setProfile] = useState<SupplierProfileData | null>(null);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [soIdInput, setSoIdInput] = useState('');
   const [appliedSoIdFilter, setAppliedSoIdFilter] = useState('');
+  const [psrIdInput, setPsrIdInput] = useState('');
+  const [appliedPsrIdFilter, setAppliedPsrIdFilter] = useState('');
+  const [selectedSubRouteFilter, setSelectedSubRouteFilter] = useState('ALL');
   const [selectedCityFilter, setSelectedCityFilter] = useState('ALL');
   const [selectedAreaFilter, setSelectedAreaFilter] = useState('ALL');
   const [viewMode, setViewMode] = useState<'OFFICERS' | 'TERRITORY_OUTLETS'>('OFFICERS');
@@ -101,13 +112,19 @@ export const SupplierAllocatedOutlets: React.FC<SupplierAllocatedOutletsProps> =
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [outletsRes, profileRes, officersRes] = await Promise.all([
+      const [outletsRes, profileRes, officersRes, psrsRes] = await Promise.all([
         fetch(`http://localhost:8080/api/outlets?userId=${userId}`),
         fetch(`http://localhost:8080/api/v1/supplier/profile?userId=${userId}`, {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
         }),
         fetch(`http://localhost:8080/api/v1/supplier/sales-officers?userId=${userId}`),
+        fetch('http://localhost:8080/api/v1/psr/all').catch(() => null),
       ]);
+
+      if (psrsRes && psrsRes.ok) {
+        const pData = await psrsRes.json();
+        setAllPsrs(Array.isArray(pData) ? pData : []);
+      }
 
       if (outletsRes.ok) {
         const data = await outletsRes.json();
@@ -129,6 +146,8 @@ export const SupplierAllocatedOutlets: React.FC<SupplierAllocatedOutletsProps> =
             location_address: o.location_address ?? o.locationAddress ?? '',
             city: oCity,
             area: oArea,
+            sub_route: o.sub_route ?? o.subRoute ?? '',
+            assigned_psr_id: o.assigned_psr_id ?? o.assignedPsrId ?? null,
             contact_phone: o.contact_phone ?? o.contactPhone ?? '',
             status: o.status ?? 'Active',
             district_name: o.district_name ?? o.districtName,
@@ -218,6 +237,87 @@ export const SupplierAllocatedOutlets: React.FC<SupplierAllocatedOutletsProps> =
       };
     });
   }, [filteredOfficers, outlets]);
+
+  // Flat tabular rows for Assigned SO -> Sub-Route -> PSR -> Outlet view
+  const flatAllocationRows = useMemo(() => {
+    const rows: Array<{
+      key: string;
+      so: typeof officerWithOutlets[number];
+      subRoute: string;
+      psr: any | null;
+      outlet: AllocatedOutlet | null;
+    }> = [];
+
+    officerWithOutlets.forEach((so) => {
+      const soPsrs = allPsrs.filter(
+        (p) => Number(p.sales_officer_id ?? p.salesOfficerId) === Number(so.id)
+      );
+
+      if (so.outlets.length === 0) {
+        if (soPsrs.length === 0) {
+          rows.push({
+            key: `so-${so.id}-empty`,
+            so,
+            subRoute: '—',
+            psr: null,
+            outlet: null,
+          });
+        } else {
+          soPsrs.forEach((p) => {
+            rows.push({
+              key: `so-${so.id}-psr-${p.id}`,
+              so,
+              subRoute: String(p.sub_route || 'General Sub-Route'),
+              psr: p,
+              outlet: null,
+            });
+          });
+        }
+        return;
+      }
+
+      so.outlets.forEach((o) => {
+        const sr = String(o.sub_route || '').trim();
+        const matchedPsr =
+          soPsrs.find((p) => Number(p.id) === Number(o.assigned_psr_id)) ||
+          soPsrs.find((p) => sr && String(p.sub_route || '').trim().toLowerCase() === sr.toLowerCase()) ||
+          null;
+        rows.push({
+          key: `so-${so.id}-out-${o.outlet_id}`,
+          so,
+          subRoute: sr || matchedPsr?.sub_route || '—',
+          psr: matchedPsr,
+          outlet: o,
+        });
+      });
+    });
+
+    return rows.filter((row) => {
+      if (appliedPsrIdFilter) {
+        const q = appliedPsrIdFilter.toLowerCase();
+        const pidStr = row.psr ? String(row.psr.id) : '';
+        const pcodeStr = row.psr ? String(row.psr.psr_code || '').toLowerCase() : '';
+        if (pidStr !== q && !pcodeStr.includes(q)) return false;
+      }
+      if (selectedSubRouteFilter !== 'ALL') {
+        if (row.subRoute.toLowerCase() !== selectedSubRouteFilter.toLowerCase()) return false;
+      }
+      return true;
+    });
+  }, [officerWithOutlets, allPsrs, appliedPsrIdFilter, selectedSubRouteFilter]);
+
+  const filterableSubRoutes = useMemo(() => {
+    const set = new Set<string>();
+    outlets.forEach((o) => {
+      const sr = String(o.sub_route || '').trim();
+      if (sr) set.add(sr);
+    });
+    allPsrs.forEach((p) => {
+      const sr = String(p.sub_route || '').trim();
+      if (sr && sr.toLowerCase() !== 'general sub-route') set.add(sr);
+    });
+    return Array.from(set).sort();
+  }, [outlets, allPsrs]);
 
   const handleOpenSupplyModal = (officerId: number) => {
     setSelectedOfficerForSupply(officerId);
@@ -324,6 +424,51 @@ export const SupplierAllocatedOutlets: React.FC<SupplierAllocatedOutletsProps> =
             </button>
           </form>
 
+          {/* Incremental PSR ID Filter */}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              setAppliedPsrIdFilter(psrIdInput.trim());
+            }}
+            className="flex items-center gap-1.5 px-2 py-1 rounded-xl bg-emerald-50/70 border border-emerald-200"
+          >
+            <span className="text-emerald-900 font-bold text-[11px]">PSR ID:</span>
+            <input
+              type="text"
+              value={psrIdInput}
+              onChange={(e) => {
+                const val = e.target.value;
+                setPsrIdInput(val);
+                if (val.trim() === '') setAppliedPsrIdFilter('');
+              }}
+              placeholder="e.g. 1 or PSR-4001"
+              className="w-28 px-2 py-0.5 rounded-lg bg-white border border-emerald-200 text-xs font-mono font-bold text-slate-900 placeholder-slate-400 focus:outline-none focus:border-emerald-600"
+            />
+            <button
+              type="submit"
+              className="px-2.5 py-1 rounded-lg bg-[#1B4332] hover:bg-emerald-900 text-white font-bold text-[11px] transition cursor-pointer flex items-center gap-1"
+            >
+              <Filter className="w-3 h-3" />
+              <span>Filter</span>
+            </button>
+          </form>
+
+          {/* Sub-Route Filter */}
+          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-50 border border-slate-200">
+            <Compass className="w-3 h-3 text-emerald-700 shrink-0" />
+            <span className="text-slate-400 font-medium">Sub-Route:</span>
+            <select
+              value={selectedSubRouteFilter}
+              onChange={(e) => setSelectedSubRouteFilter(e.target.value)}
+              className="bg-transparent text-slate-800 font-semibold focus:outline-none cursor-pointer"
+            >
+              <option value="ALL">All Sub-Routes ({filterableSubRoutes.length})</option>
+              {filterableSubRoutes.map((sr) => (
+                <option key={sr} value={sr}>{sr}</option>
+              ))}
+            </select>
+          </div>
+
           {/* City Filter */}
           <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-50 border border-slate-200">
             <span className="text-slate-400 font-medium">City:</span>
@@ -358,14 +503,17 @@ export const SupplierAllocatedOutlets: React.FC<SupplierAllocatedOutletsProps> =
             </select>
           </div>
 
-          {(selectedCityFilter !== 'ALL' || selectedAreaFilter !== 'ALL' || search || appliedSoIdFilter) && (
+          {(selectedCityFilter !== 'ALL' || selectedAreaFilter !== 'ALL' || selectedSubRouteFilter !== 'ALL' || search || appliedSoIdFilter || appliedPsrIdFilter) && (
             <button
               onClick={() => {
                 setSelectedCityFilter('ALL');
                 setSelectedAreaFilter('ALL');
+                setSelectedSubRouteFilter('ALL');
                 setSearch('');
                 setSoIdInput('');
                 setAppliedSoIdFilter('');
+                setPsrIdInput('');
+                setAppliedPsrIdFilter('');
               }}
               className="text-[11px] font-semibold text-rose-600 hover:text-rose-800 ml-auto cursor-pointer"
             >
@@ -392,14 +540,17 @@ export const SupplierAllocatedOutlets: React.FC<SupplierAllocatedOutletsProps> =
               Superadmin assigns dedicated Sales Officers to your supplier account for each allocated municipal area. Once assigned, you can dispatch wholesale inventory directly to them.
             </p>
           </div>
-          {(selectedCityFilter !== 'ALL' || selectedAreaFilter !== 'ALL' || search || appliedSoIdFilter) && (
+          {(selectedCityFilter !== 'ALL' || selectedAreaFilter !== 'ALL' || selectedSubRouteFilter !== 'ALL' || search || appliedSoIdFilter || appliedPsrIdFilter) && (
             <button
               onClick={() => {
                 setSelectedCityFilter('ALL');
                 setSelectedAreaFilter('ALL');
+                setSelectedSubRouteFilter('ALL');
                 setSearch('');
                 setSoIdInput('');
                 setAppliedSoIdFilter('');
+                setPsrIdInput('');
+                setAppliedPsrIdFilter('');
               }}
               className="px-4 py-2 rounded-xl bg-amber-600 text-white font-bold text-xs shadow-sm hover:shadow transition-all cursor-pointer"
             >
@@ -408,105 +559,111 @@ export const SupplierAllocatedOutlets: React.FC<SupplierAllocatedOutletsProps> =
           )}
         </div>
       ) : viewMode === 'OFFICERS' ? (
-        /* ASSIGNED SO LIST (TABLE VIEW) */
-        <div className="rounded-3xl bg-white border border-slate-200/90 shadow-xs overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200/80 text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                <tr>
-                  <th className="py-3 px-4">ID & Code</th>
-                  <th className="py-3 px-4">Sales Officer</th>
-                  <th className="py-3 px-4">Territory & Area</th>
-                  <th className="py-3 px-4 text-center">Outlets</th>
-                  <th className="py-3 px-4">Contact</th>
-                  <th className="py-3 px-4 text-center">Status</th>
-                  <th className="py-3 px-4 text-right">Action</th>
+        /* ASSIGNED SO, SUB-ROUTE, PSR & OUTLET PLAIN BORDERED TABLE */
+        <div className="bg-white rounded-2xl border border-emerald-200/80 shadow-xs p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-sm font-black text-zinc-900">
+                Assigned Sales Officers, Sub-Routes, PSRs &amp; Outlets
+              </h4>
+              <p className="text-[11px] text-slate-500">
+                Filter by SO ID, PSR ID, Sub-Route, City, or Area to inspect each sub-route&apos;s outlets and allocated PSR.
+              </p>
+            </div>
+            <span className="text-xs font-mono font-bold text-emerald-900 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
+              {flatAllocationRows.length} records
+            </span>
+          </div>
+
+          <div className="overflow-x-auto border border-slate-300">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="bg-[#1B4332] text-white">
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">SO ID &amp; Code</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Sales Officer</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Area &amp; City</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Sub-Route</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">PSR ID &amp; Name</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Outlet ID &amp; Name</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-center whitespace-nowrap">Status</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-slate-100">
-                {officerWithOutlets.map((so) => (
-                  <tr key={so.id} className="hover:bg-amber-50/30 transition-colors">
-                    <td className="py-3.5 px-4 whitespace-nowrap">
-                      <div className="font-mono font-black text-slate-900">ID #{so.id}</div>
-                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200 inline-block mt-0.5">
-                        {so.officer_code}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <div className="flex items-center gap-2.5">
-                        <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-amber-500 to-orange-600 text-white flex items-center justify-center shadow-xs shrink-0">
-                          <UserCheck className="w-4 h-4" />
-                        </div>
-                        <div>
-                          <div className="font-extrabold text-sm text-teal-700">{so.name}</div>
-                          {so.notes && (
-                            <div className="text-[10px] text-slate-500 italic truncate max-w-[200px]" title={so.notes}>
-                              "{so.notes}"
-                            </div>
-                          )}
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <div className="flex flex-wrap gap-1.5">
-                        <span className="inline-flex items-center gap-1 font-mono font-bold text-[10px] px-2 py-0.5 rounded-lg bg-blue-50 text-blue-800 border border-blue-200">
-                          <MapPin className="w-3 h-3 text-blue-600" />
-                          {so.city}
-                        </span>
-                        <span className="inline-flex items-center gap-1 font-mono font-bold text-[10px] px-2 py-0.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200">
-                          <Compass className="w-3 h-3 text-amber-600" />
-                          {so.assigned_area}
-                        </span>
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                      <span className="inline-flex items-center gap-1 font-mono font-semibold text-[11px] px-2.5 py-1 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200">
-                        <Store className="w-3 h-3 text-emerald-600" />
-                        {so.activeOutletCount} {so.activeOutletCount === 1 ? 'Outlet' : 'Outlets'}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <div className="font-mono text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
-                        <Phone className="w-3 h-3 text-slate-400 shrink-0" />
-                        <span>{so.phone}</span>
-                      </div>
-                      {so.email && (
-                        <div className="text-[11px] text-slate-500 flex items-center gap-1.5 mt-0.5 truncate max-w-[180px]">
-                          <Mail className="w-3 h-3 text-slate-400 shrink-0" />
-                          <span className="truncate">{so.email}</span>
-                        </div>
-                      )}
-                    </td>
-                    <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                      <span
-                        className={`text-[10px] font-bold uppercase px-2.5 py-0.5 rounded-full ${
-                          so.status === 'Active'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : 'bg-slate-100 text-slate-500'
-                        }`}
-                      >
-                        {so.status}
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenSupplyModal(so.id)}
-                        className="py-2 px-3.5 rounded-xl bg-gradient-to-r from-amber-600 via-orange-600 to-red-600 hover:from-amber-500 hover:to-orange-500 text-white font-bold text-xs shadow-xs inline-flex items-center gap-1.5 transition-all cursor-pointer active:scale-95"
-                      >
-                        <Truck className="w-3.5 h-3.5 text-white" />
-                        <span>Supply Stock</span>
-                      </button>
+              <tbody>
+                {flatAllocationRows.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="py-8 px-4 text-center text-xs text-slate-500 border border-slate-300">
+                      No matching Sales Officer, PSR, Sub-Route, or Outlet records found.
                     </td>
                   </tr>
-                ))}
+                ) : (
+                  flatAllocationRows.map((row) => (
+                    <tr key={row.key} className="hover:bg-emerald-50/40 transition-colors">
+                      <td className="py-2 px-3 font-mono font-bold text-[#1B4332] border border-slate-300 whitespace-nowrap">
+                        <div>SO #{row.so.id}</div>
+                        <div className="text-[10px] text-slate-500">{row.so.officer_code}</div>
+                      </td>
+                      <td className="py-2 px-3 border border-slate-300">
+                        <div className="font-semibold text-zinc-900">{row.so.name}</div>
+                        <div className="text-[10px] font-mono text-slate-500">{row.so.phone}</div>
+                      </td>
+                      <td className="py-2 px-3 border border-slate-300">
+                        <div className="font-semibold text-zinc-900">{row.so.assigned_area}</div>
+                        <div className="text-[10px] text-slate-500">{row.so.city}</div>
+                      </td>
+                      <td className="py-2 px-3 font-mono font-semibold text-[#1B4332] border border-slate-300">
+                        {row.subRoute}
+                      </td>
+                      <td className="py-2 px-3 border border-slate-300">
+                        {row.psr ? (
+                          <>
+                            <div className="font-semibold text-zinc-900">{row.psr.name}</div>
+                            <div className="text-[10px] font-mono text-amber-800">
+                              PSR #{row.psr.id} ({row.psr.psr_code})
+                            </div>
+                          </>
+                        ) : (
+                          <span className="text-slate-400 text-[11px]">Unassigned</span>
+                        )}
+                      </td>
+                      <td className="py-2 px-3 border border-slate-300">
+                        {row.outlet ? (
+                          <>
+                            <div className="font-semibold text-zinc-900">
+                              #{row.outlet.outlet_id} — {row.outlet.branch_name || row.outlet.outlet_name}
+                            </div>
+                            <div className="text-[10px] text-slate-500">
+                              {row.outlet.franchise_name} • {row.outlet.location_address}
+                            </div>
+                          </>
+                        ) : (
+                          <span className="text-slate-400 text-[11px]">No outlets on sub-route yet</span>
+                        )}
+                      </td>
+                      <td className="py-2 px-3 text-center border border-slate-300 whitespace-nowrap">
+                        <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-900 border border-emerald-200">
+                          {row.outlet?.status || row.so.status || 'Active'}
+                        </span>
+                      </td>
+                      <td className="py-2 px-3 text-right border border-slate-300 whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenSupplyModal(row.so.id)}
+                          className="px-2.5 py-1 rounded-lg bg-[#1B4332] hover:bg-emerald-900 text-white font-bold text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer"
+                        >
+                          <Truck className="w-3 h-3" />
+                          <span>Supply Stock</span>
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
           </div>
         </div>
       ) : (
-        /* TERRITORY OUTLETS GROUPED BY SALES OFFICER */
-        <div className="space-y-4">
+        /* TERRITORY OUTLETS GROUPED BY SALES OFFICER */        <div className="space-y-4">
           {officerWithOutlets.map((so) => (
             <div
               key={so.id}
