@@ -42,7 +42,6 @@ import { getNotificationDestination } from '../../utils/notificationRouter';
 import { groupBulkOrders } from '../../utils/groupBulkOrders';
 import { useAuth } from '../../context/AuthContext';
 import { SoProgressTrackerLedger } from './SoProgressTrackerLedger';
-import { SoSupplierPurchasesLedger } from './SoSupplierPurchasesLedger';
 import AdminLogin from '../Admin/AdminLogin';
 import { useNotifications } from '../../hooks/useNotifications';
 import { NotificationDropdown } from '../../components/Notifications/NotificationDropdown';
@@ -53,6 +52,7 @@ import { SalesOfficerSidebarNav } from './SalesOfficerSidebarNav';
 import { SalesOfficerPsrFleetSection } from './SalesOfficerPsrFleetSection';
 import { SalesOfficerChainSection } from './SalesOfficerChainSection';
 import { SoHistoryLogsSection } from './SoHistoryLogsSection';
+import { SoSupplierBudgetsSection } from './SoSupplierBudgetsSection';
 
 interface TerritoryOutlet {
   outlet_id: number;
@@ -170,10 +170,10 @@ export const SalesOfficerDashboard: React.FC = () => {
   const { user, isAuthenticated, logout, loginAsSalesOfficer, isSalesOfficer, isSuperadmin } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const validTabs = ['overview', 'requests', 'orders-tracking', 'network', 'fleet-tracking', 'profit-ledger', 'distributions', 'outlets', 'supplier-purchases', 'psr-team', 'chain-of-so', 'history-logs', 'supplier-link', 'offers'];
+  const validTabs = ['overview', 'requests', 'orders-tracking', 'network', 'fleet-tracking', 'profit-ledger', 'distributions', 'outlets', 'psr-team', 'chain-of-so', 'history-logs', 'supplier-budgets', 'supplier-link', 'offers'];
   const rawTab = searchParams.get('tab');
   const initialTab = rawTab === 'supplier-link' ? 'network' : ((rawTab as any) || 'overview');
-  const [activeTab, setActiveTab] = useState<'overview' | 'requests' | 'orders-tracking' | 'network' | 'fleet-tracking' | 'profit-ledger' | 'distributions' | 'outlets' | 'supplier-purchases' | 'psr-team' | 'chain-of-so' | 'history-logs' | 'supplier-link' | 'offers'>(
+  const [activeTab, setActiveTab] = useState<'overview' | 'requests' | 'orders-tracking' | 'network' | 'fleet-tracking' | 'profit-ledger' | 'distributions' | 'outlets' | 'psr-team' | 'chain-of-so' | 'history-logs' | 'supplier-budgets' | 'supplier-link' | 'offers'>(
     validTabs.includes(initialTab) ? initialTab : 'overview'
   );
   const [requestsFilter, setRequestsFilter] = useState<'pending' | 'all'>('pending');
@@ -1189,8 +1189,8 @@ export const SalesOfficerDashboard: React.FC = () => {
                   { id: 'psr-team', label: 'PSR Fleet & Routes' },
                   { id: 'chain-of-so', label: 'Chain of SO' },
                   { id: 'history-logs', label: 'History Logs' },
+                  { id: 'supplier-budgets', label: 'Supplier Budgets' },
                   { id: 'fleet-tracking', label: 'Fleet Tracking' },
-                  { id: 'supplier-purchases', label: 'Supplier Purchases' },
                   { id: 'distributions', label: 'Distributions' },
                   { id: 'offers', label: 'Trade Schemes' },
                 ].map((item) => (
@@ -1553,128 +1553,10 @@ export const SalesOfficerDashboard: React.FC = () => {
                 <Navigation className="w-3.5 h-3.5 animate-pulse" />
                 <span>Track Delivery Trucks on Live Map ({fleetDispatches.filter(d => d.status === 'IN_TRANSIT').length} In Transit)</span>
               </button>
-
-              <button
-                onClick={() => setActiveTab('network')}
-                className="w-full py-2.5 px-3 rounded-xl bg-gradient-to-r from-orange-600 to-amber-600 hover:from-orange-700 hover:to-amber-700 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-xs cursor-pointer transition-all active:scale-95"
-              >
-                <Building2 className="w-3.5 h-3.5" />
-                <span>Allocated Suppliers & PSR Network ({suppliers.length} Suppliers • {psrs.length} Active PSRs)</span>
-              </button>
             </div>
           </div>
         </div>
-
-        {/* 4. Secondary Metric Strip */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-          <div className="p-4 rounded-3xl bg-white border border-slate-200/90 shadow-2xs">
-            <p className="text-[10px] uppercase font-bold tracking-wider text-slate-400">Retail Outlets in Area</p>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-2xl font-black text-blue-700 font-mono">{outlets.length}</span>
-              <span className="text-xs text-slate-500 font-medium">stores</span>
-            </div>
-            <p className="text-[10px] text-slate-400 mt-0.5">Serviced via PSR Sub-Routes</p>
-          </div>
-
-          <div className="p-4 rounded-3xl bg-white border border-slate-200/90 shadow-2xs">
-            <p className="text-[10px] uppercase font-bold tracking-wider text-slate-400">Pre-Sales Field Officers</p>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-2xl font-black text-orange-600 font-mono">{psrs.length}</span>
-              <span className="text-xs text-slate-500 font-medium">PSRs</span>
-            </div>
-            <p className="text-[10px] text-slate-400 mt-0.5">Covering sub-route stores</p>
-          </div>
-
-          <div className="p-4 rounded-3xl bg-white border border-slate-200/90 shadow-2xs">
-            <p className="text-[10px] uppercase font-bold tracking-wider text-slate-400">Territory Shelf Stock</p>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-2xl font-black text-emerald-600 font-mono">{totalAreaStock}</span>
-              <span className="text-xs text-slate-500 font-medium">units</span>
-            </div>
-            <p className="text-[10px] text-slate-400 mt-0.5">Stock across retail shelves</p>
-          </div>
-
-          <div className="p-4 rounded-3xl bg-white border border-slate-200/90 shadow-2xs">
-            <p className="text-[10px] uppercase font-bold tracking-wider text-slate-400">Catalog Variants</p>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-2xl font-black text-indigo-700 font-mono">{products.length}</span>
-              <span className="text-xs text-slate-500 font-medium">beverages</span>
-            </div>
-            <p className="text-[10px] text-slate-400 mt-0.5">Available for distribution</p>
-          </div>
         </div>
-
-        {/* Wholesale Stock Buffer */}
-        <div className="space-y-4">
-          {/* SUPPLIER-SPECIFIC PURCHASED INVENTORY SUMMARY */}
-            <div className="rounded-3xl bg-gradient-to-r from-blue-900 via-indigo-950 to-slate-900 text-white p-5 shadow-sm border border-indigo-500/30">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <div className="flex items-center gap-2">
-                    <span className="text-[10px] uppercase font-bold tracking-wider bg-cyan-400/20 text-cyan-300 px-2.5 py-0.5 rounded-full border border-cyan-400/30">
-                      Purchased Stocks Quantity
-                    </span>
-                    <span className="text-xs font-semibold text-blue-200">
-                      Partner: <strong className="text-white">{supplier?.business_name || 'Regional Supplier'}</strong>
-                    </span>
-                  </div>
-                  <h3 className="text-xl font-bold tracking-tight text-white flex items-center gap-2">
-                    <span>Purchased Cases Available:</span>
-                    <span className="text-2xl font-black font-mono text-cyan-300">{supplierTotalCasesPurchased} Cases</span>
-                  </h3>
-                  <p className="text-xs text-blue-200/80 max-w-2xl">
-                    Live record of wholesale stock quantities purchased by you from <strong>{supplier?.business_name}</strong>. Outlets order from your buffer via their route PSR.
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (products.length > 0 && !reqProductId) setReqProductId(products[0].product_id);
-                      setIsRequestModalOpen(true);
-                    }}
-                    className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-cyan-500 to-blue-600 hover:from-cyan-600 hover:to-blue-700 text-white font-bold text-xs flex items-center gap-2 shadow-md transition active:scale-95 cursor-pointer"
-                  >
-                    <Truck className="w-3.5 h-3.5" />
-                    <span>Request Stock from {supplier?.business_name?.split(' ')[0] || 'Supplier'}</span>
-                  </button>
-                </div>
-              </div>
-
-              {/* Per-product purchased breakdown */}
-              {supplierPurchasedStocks.length > 0 ? (
-                <div className="mt-4 pt-3 border-t border-white/10 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
-                  {supplierPurchasedStocks.map((item) => (
-                    <div key={item.product_id} className="p-2.5 rounded-xl bg-white/5 border border-white/10 flex items-center justify-between text-xs">
-                      <div>
-                        <span className="font-semibold text-white block text-[11px] truncate max-w-[120px]">{item.product_name}</span>
-                        <span className="text-[10px] text-cyan-300 font-mono">৳{Number(item.total_spent).toLocaleString()} spent</span>
-                      </div>
-                      <span className="font-mono font-black text-sm text-cyan-300 px-2 py-0.5 rounded bg-cyan-500/20 border border-cyan-400/30">
-                        {item.purchased_cases} cs
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              ) : (
-                <div className="mt-3 pt-3 border-t border-white/10 text-xs text-blue-200/70 flex items-center justify-between">
-                  <span>No purchased stocks from <strong>{supplier?.business_name}</strong> in this cycle.</span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (products.length > 0 && !reqProductId) setReqProductId(products[0].product_id);
-                      setIsRequestModalOpen(true);
-                    }}
-                    className="text-cyan-300 font-bold hover:underline"
-                  >
-                    Procure Stock Now →
-                  </button>
-                </div>
-              )}
-            </div>
-          </div>
-          </div>
         )}
 
         {/* TAB: PSR REQUESTS TO TELL SUPPLIER */}
@@ -2058,6 +1940,11 @@ export const SalesOfficerDashboard: React.FC = () => {
           />
         )}
 
+        {/* TAB: SUPPLIER BUDGETS (DISTRIBUTE SO BUDGET AMONG SUPPLIERS) */}
+        {activeTab === 'supplier-budgets' && (
+          <SoSupplierBudgetsSection officer={officer} />
+        )}
+
         {/* TAB: HISTORY LOGS (OUTLET PRODUCT PURCHASES AUDIT) */}
         {activeTab === 'history-logs' && (
           <SoHistoryLogsSection
@@ -2068,6 +1955,8 @@ export const SalesOfficerDashboard: React.FC = () => {
             outlets={outlets}
             products={products}
             psrOrders={psrOrders}
+            requisitions={requisitions}
+            distributions={distributions}
           />
         )}
 
@@ -3115,15 +3004,6 @@ export const SalesOfficerDashboard: React.FC = () => {
               )}
             </div>
           </div>
-        )}
-
-        {/* 7. TAB 3: BRANCH RESTOCK DEMANDS */}
-        {activeTab === 'supplier-purchases' && (
-          <SoSupplierPurchasesLedger
-            purchases={soSupplierPurchases}
-            suppliers={suppliers}
-            products={products}
-          />
         )}
 
         {/* TAB: TERRITORY TRADE OFFERS & BONUS SCHEMES */}

@@ -99,10 +99,11 @@ export const SupplierSuperadminHistory: React.FC = () => {
       const uid = user?.user_id || 4;
       const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
 
-      const [reqRes, mySoRes, prodRes] = await Promise.all([
+      const [reqRes, mySoRes, prodRes, soOrderRes] = await Promise.all([
         fetch(`http://localhost:8080/api/v1/supplier/requisitions?userId=${uid}`, { headers }),
         fetch(`http://localhost:8080/api/v1/supplier/sales-officers?userId=${uid}`, { headers }).catch(() => null),
         fetch(`http://localhost:8080/api/products?userId=${uid}`),
+        fetch(`http://localhost:8080/api/inventory/supplier/outlet-requisitions?userId=${uid}`, { headers }).catch(() => null),
       ]);
 
       if (!reqRes.ok) {
@@ -112,15 +113,23 @@ export const SupplierSuperadminHistory: React.FC = () => {
       const reqData = await reqRes.json();
       const mySoData = mySoRes && mySoRes.ok ? await mySoRes.json() : null;
       const prodData = prodRes.ok ? await prodRes.json() : [];
+      const soOrderData = soOrderRes && soOrderRes.ok ? await soOrderRes.json() : [];
 
       const priceMap = new Map<number, number>();
       const sizeMap = new Map<number, string>();
+      const prodNameMap = new Map<number, string>();
+      const skuMap = new Map<number, string>();
       if (Array.isArray(prodData)) {
         prodData.forEach((p: any) => {
           const pid = Number(p.product_id);
           const sp = Number(p.supplier_price ?? p.base_price ?? 0);
           if (pid && !isNaN(sp)) priceMap.set(pid, sp);
           if (pid && p.size_volume) sizeMap.set(pid, String(p.size_volume));
+          if (pid) {
+            const nm = `${p.brand || ''} ${p.flavor_variant || ''}`.trim();
+            if (nm) prodNameMap.set(pid, nm);
+            if (p.sku) skuMap.set(pid, String(p.sku));
+          }
         });
       }
 
@@ -160,49 +169,48 @@ export const SupplierSuperadminHistory: React.FC = () => {
       const soList = Array.from(soById.values()).sort((a, b) => a.name.localeCompare(b.name));
       setSalesOfficers(soList);
 
-      const allocatedSos: LinkedSalesOfficer[] = soList.map((so) => ({
-        id: so.id,
-        name: so.name,
-        officer_code: so.officer_code,
-      }));
-
       const rowKeyMap = new Map<string, SupplierHistoryRow>();
 
-      if (Array.isArray(reqData)) {
-        reqData.forEach((req: any) => {
-          const reqId = Number(req.id);
-          const sid = Number(req.supplier_id || mySupplierId || 1);
-          const sname = String(
-            req.supplier_name || supplierMap.get(sid) || mySupplierName || `Supplier #${sid}`
-          );
+      if (Array.isArray(soOrderData)) {
+        soOrderData.forEach((r: any) => {
+          const reqCode = String(r.requisition_code ?? r.REQUISITION_CODE ?? '');
+          const isSo =
+            (Boolean(r.is_so_purchase ?? r.IS_SO_PURCHASE) || reqCode.startsWith('SO-REQ-')) &&
+            !reqCode.startsWith('OUT-');
+          const soId = Number(r.sales_officer_id ?? r.SALES_OFFICER_ID ?? 0);
+          if (!isSo || !soId) return;
+
+          const id = Number(r.id ?? r.ID ?? 0);
+          const pid = Number(r.product_id ?? r.PRODUCT_ID ?? 0);
+          const soMeta = soById.get(soId);
+          const soName = String(r.sales_officer_name ?? r.SALES_OFFICER_NAME ?? soMeta?.name ?? `SO #${soId}`);
+          const soCode = String(r.sales_officer_code ?? r.SALES_OFFICER_CODE ?? soMeta?.officer_code ?? `SO-${soId}`);
+          const qty = Number(r.quantity ?? r.QUANTITY ?? 0);
+          const unitPrice = Number(r.unit_price ?? r.UNIT_PRICE ?? priceMap.get(pid) ?? 0);
+          const totalAmount = Number(r.total_amount ?? r.TOTAL_AMOUNT ?? qty * unitPrice);
+          const prodName = String(r.product_name ?? r.PRODUCT_NAME ?? prodNameMap.get(pid) ?? `Product #${pid}`);
+          const sizeVol = String(r.size_volume ?? sizeMap.get(pid) ?? 'Standard');
+          const sku = String(r.sku ?? skuMap.get(pid) ?? `SKU-${pid}`);
+          const sid = Number(r.supplier_id ?? mySupplierId ?? 1);
+          const sname = String(r.supplier_name ?? supplierMap.get(sid) ?? mySupplierName ?? `Supplier #${sid}`);
           if (sid && sname) supplierMap.set(sid, sname);
 
-          const items = Array.isArray(req.items) ? req.items : [];
-          items.forEach((it: any) => {
-            const pid = Number(it.product_id);
-            const qty = Number(it.approved_quantity ?? it.requested_quantity ?? 0);
-            const unitPrice = priceMap.get(pid) ?? Number(it.base_price ?? 0);
-            const prodName = `${it.brand || ''} ${it.flavor_variant || ''}`.trim() || `Product #${pid}`;
-            const sizeVol = String(it.size_volume || sizeMap.get(pid) || 'Standard');
-            const key = `${reqId}-${pid}`;
-
-            rowKeyMap.set(key, {
-              requisition_id: reqId,
-              requisition_code: String(req.requisition_code || `REQ-${req.id}`),
-              supplier_id: sid,
-              supplier_name: sname,
-              sales_officers: allocatedSos,
-              purchase_date: String(req.created_at || ''),
-              status: String(req.status || 'PENDING'),
-              product_id: pid,
-              product_name: prodName,
-              brand: String(it.brand || ''),
-              size_volume: sizeVol,
-              sku: String(it.sku || `SKU-${pid}`),
-              quantity: qty,
-              unit_price: unitPrice,
-              total_price: qty * unitPrice,
-            });
+          rowKeyMap.set(`${id}-${pid}-${soId}`, {
+            requisition_id: id,
+            requisition_code: reqCode || `SO-REQ-${id}`,
+            supplier_id: sid,
+            supplier_name: sname,
+            sales_officers: [{ id: soId, name: soName, officer_code: soCode }],
+            purchase_date: String(r.created_date ?? r.CREATED_DATE ?? r.created_at ?? ''),
+            status: String(r.status ?? r.STATUS ?? 'PENDING').toUpperCase(),
+            product_id: pid,
+            product_name: prodName,
+            brand: String(r.brand ?? ''),
+            size_volume: sizeVol,
+            sku,
+            quantity: qty,
+            unit_price: unitPrice,
+            total_price: totalAmount,
           });
         });
       }
@@ -938,78 +946,55 @@ export const SupplierSuperadminHistory: React.FC = () => {
               <thead>
                 <tr className="bg-[#1B4332] text-white">
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">Purchase Date</th>
-                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">Requisition</th>
-                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Supplier</th>
-                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Sales Officer</th>
-                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Product &amp; Size</th>
-                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">
-                    Stocks Purchased
-                  </th>
-                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">
-                    Quantity Oz
-                  </th>
-                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">
-                    Unit Price
-                  </th>
-                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">
-                    Amount Spent
-                  </th>
-                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-center whitespace-nowrap">
-                    Status
-                  </th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">Order Code</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">SO (ID &amp; Name)</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Product (ID, Name &amp; Size)</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Quantity</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Quantity Oz</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Rate (Unit)</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Total Worth</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-center whitespace-nowrap">Status</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredRows.length === 0 ? (
                   <tr>
-                    <td colSpan={10} className="py-8 px-4 text-center text-xs text-slate-500 border border-slate-300">
-                      No Supplier purchase records match the selected Sales Officer, Supplier, or Month/Year filters.
+                    <td colSpan={9} className="py-8 px-4 text-center text-xs text-slate-500 border border-slate-300">
+                      No SO purchase records match the selected filters.
                     </td>
                   </tr>
                 ) : (
                   filteredRows.map((row, idx) => {
-                    const displaySos = selectedSoObj ? [selectedSoObj] : row.sales_officers;
+                    const so = row.sales_officers[0];
                     return (
                       <tr
                         key={`${row.requisition_id}-${row.product_id}-${idx}`}
                         className="hover:bg-emerald-50/40 transition-colors"
                       >
                         <td className="py-2 px-3 font-mono text-zinc-900 border border-slate-300 whitespace-nowrap">
-                          {row.purchase_date
-                            ? new Date(row.purchase_date).toLocaleDateString('en-GB', {
-                                day: '2-digit',
-                                month: 'short',
-                                year: 'numeric',
-                              })
-                            : '—'}
+                          {row.purchase_date ? new Date(row.purchase_date).toLocaleDateString('en-GB') : '—'}
                         </td>
                         <td className="py-2 px-3 font-mono font-bold text-[#1B4332] border border-slate-300 whitespace-nowrap">
                           {row.requisition_code}
                         </td>
-                        <td className="py-2 px-3 border border-slate-300 font-semibold text-zinc-900">
-                          {row.supplier_name}
-                        </td>
                         <td className="py-2 px-3 border border-slate-300">
-                          {displaySos.length > 0 ? (
-                            <div className="flex flex-wrap gap-1">
-                              {displaySos.map((so) => (
-                                <span
-                                  key={so.id}
-                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 text-zinc-900 border border-slate-200 text-[11px] font-semibold"
-                                >
-                                  <span>{so.name}</span>
-                                  <span className="font-mono text-[10px] text-[#1B4332]">({so.officer_code})</span>
-                                </span>
-                              ))}
-                            </div>
+                          {so ? (
+                            <>
+                              <div className="font-semibold text-zinc-900">
+                                SO #{so.id} — {so.name}
+                              </div>
+                              <div className="text-[10px] font-mono text-slate-500">{so.officer_code}</div>
+                            </>
                           ) : (
-                            <span className="text-slate-400 text-[11px]">Unassigned SO</span>
+                            <span className="text-slate-400 text-[11px]">—</span>
                           )}
                         </td>
                         <td className="py-2 px-3 border border-slate-300">
-                          <div className="font-semibold text-zinc-900">{row.product_name}</div>
+                          <div className="font-semibold text-zinc-900">
+                            #{row.product_id} — {row.product_name}
+                          </div>
                           <div className="text-[10px] font-mono text-slate-500">
-                            {row.sku} • {formatOunces(row.size_volume)} ({row.size_volume})
+                            {formatOunces(row.size_volume)} ({row.size_volume}) • {row.sku}
                           </div>
                         </td>
                         <td className="py-2 px-3 text-right font-mono font-bold text-zinc-900 border border-slate-300 whitespace-nowrap">
@@ -1037,13 +1022,8 @@ export const SupplierSuperadminHistory: React.FC = () => {
               {filteredRows.length > 0 && (
                 <tfoot>
                   <tr className="bg-emerald-50 font-mono text-xs font-black text-zinc-900">
-                    <td colSpan={5} className="py-2.5 px-3 border border-slate-300">
-                      <span className="uppercase text-[11px] text-[#1B4332]">SUM TOTAL</span>
-                      <span className="ml-2 font-sans font-semibold text-[11px] text-slate-700">
-                        ({selectedSupplierObj ? selectedSupplierObj.name : 'All Matching Suppliers'} •{' '}
-                        {selectedSoObj ? `${selectedSoObj.name} (${selectedSoObj.officer_code})` : 'All Matching Sales Officers'} •{' '}
-                        {activePeriodLabel})
-                      </span>
+                    <td colSpan={4} className="py-2 px-3 border border-slate-300 uppercase text-[10px]">
+                      Total ({filteredRows.length} SO orders)
                     </td>
                     <td className="py-2.5 px-3 text-right border border-slate-300 whitespace-nowrap text-zinc-900">
                       {totals.cases.toLocaleString()} cases

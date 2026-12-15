@@ -37,6 +37,11 @@ public class Product {
     @JsonAlias({"size_volume", "sizeVolume"})
     private String sizeVolume;
 
+    @Column(name = "bottles_per_case")
+    @JsonProperty("bottles_per_case")
+    @JsonAlias({"bottles_per_case", "bottlesPerCase", "units_per_case", "unitsPerCase"})
+    private Integer bottlesPerCase;
+
     @Column(name = "sku", nullable = false, length = 60)
     @JsonProperty("sku")
     private String sku;
@@ -180,6 +185,33 @@ public class Product {
 
     public String getSizeVolume() { return sizeVolume; }
     public void setSizeVolume(String sizeVolume) { this.sizeVolume = sizeVolume; }
+
+    public static int computeDefaultBottlesPerCase(String sizeVolume) {
+        if (sizeVolume == null || sizeVolume.trim().isEmpty()) return 24;
+        String s = sizeVolume.trim().toLowerCase();
+        try {
+            java.util.regex.Matcher m = java.util.regex.Pattern.compile("([0-9]+(?:\\.[0-9]+)?)").matcher(s);
+            if (!m.find()) return 24;
+            double val = Double.parseDouble(m.group(1));
+            double ml = s.contains("ml") ? val : (s.contains("l") ? val * 1000.0 : val);
+            if (ml <= 600.0) return 24;
+            if (Math.abs(ml - 1000.0) < 1.0 || ml <= 1250.0) return 12;
+            if (Math.abs(ml - 1500.0) < 1.0 || ml <= 1600.0) return 9;
+            return 6; // 1750ml, 2000ml (2L), and larger
+        } catch (Exception e) {
+            return 24;
+        }
+    }
+
+    public Integer getBottlesPerCase() {
+        return (bottlesPerCase != null && bottlesPerCase > 0)
+                ? bottlesPerCase
+                : computeDefaultBottlesPerCase(sizeVolume);
+    }
+
+    public void setBottlesPerCase(Integer bottlesPerCase) {
+        this.bottlesPerCase = bottlesPerCase;
+    }
 
     public String getSku() { return sku; }
     public void setSku(String sku) { this.sku = sku; }

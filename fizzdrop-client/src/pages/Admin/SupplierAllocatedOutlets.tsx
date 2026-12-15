@@ -103,7 +103,7 @@ export const SupplierAllocatedOutlets: React.FC<SupplierAllocatedOutletsProps> =
   const [selectedSubRouteFilter, setSelectedSubRouteFilter] = useState('ALL');
   const [selectedCityFilter, setSelectedCityFilter] = useState('ALL');
   const [selectedAreaFilter, setSelectedAreaFilter] = useState('ALL');
-  const [viewMode, setViewMode] = useState<'OFFICERS' | 'TERRITORY_OUTLETS'>('OFFICERS');
+  const [viewMode, setViewMode] = useState<'OFFICERS' | 'TERRITORY_OUTLETS' | 'PSRS'>('OFFICERS');
 
   // Supply Stock Modal state
   const [isSupplyModalOpen, setIsSupplyModalOpen] = useState(false);
@@ -319,6 +319,68 @@ export const SupplierAllocatedOutlets: React.FC<SupplierAllocatedOutletsProps> =
     return Array.from(set).sort();
   }, [outlets, allPsrs]);
 
+  const filteredPsrList = useMemo(() => {
+    const soMap = new Map<number, SalesOfficerData>();
+    filteredOfficers.forEach((so) => soMap.set(Number(so.id), so));
+
+    const q = search.trim().toLowerCase();
+    const psrFilter = appliedPsrIdFilter.trim().toLowerCase();
+
+    return allPsrs
+      .filter((p) => {
+        const soId = Number(p.sales_officer_id || 0);
+        if (!soMap.has(soId)) return false;
+
+        if (psrFilter) {
+          const idStr = String(p.id || '');
+          const codeStr = String(p.psr_code || '').toLowerCase();
+          if (idStr !== psrFilter && !codeStr.includes(psrFilter)) return false;
+        }
+
+        if (selectedSubRouteFilter !== 'ALL') {
+          const sr = String(p.sub_route || '').trim().toLowerCase();
+          if (sr !== selectedSubRouteFilter.toLowerCase()) return false;
+        }
+
+        if (q) {
+          const so = soMap.get(soId)!;
+          const hay = `${p.id} ${p.psr_code || ''} ${p.name || ''} ${p.sub_route || ''} ${p.assigned_area || ''} ${so.name} ${so.officer_code}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+
+        return true;
+      })
+      .map((p) => {
+        const so = soMap.get(Number(p.sales_officer_id || 0))!;
+        return {
+          ...p,
+          soName: so.name,
+          soCode: so.officer_code,
+          soArea: so.assigned_area,
+        };
+      });
+  }, [allPsrs, filteredOfficers, appliedPsrIdFilter, selectedSubRouteFilter, search]);
+
+  const psrWithSubRouteOutlets = useMemo(() => {
+    return filteredPsrList.map((p) => {
+      const psrSubRoute = String(p.sub_route || '').trim().toLowerCase();
+      const matchedOutlets = outlets.filter((o) => {
+        const oSubRoute = String(o.sub_route || '').trim().toLowerCase();
+        const matchesPsr = Number(o.assigned_psr_id) === Number(p.id);
+        const matchesSubRoute =
+          psrSubRoute &&
+          psrSubRoute !== 'unassigned' &&
+          psrSubRoute !== 'general sub-route' &&
+          oSubRoute === psrSubRoute;
+        return matchesPsr || matchesSubRoute;
+      });
+      return {
+        ...p,
+        outlets: matchedOutlets,
+      };
+    });
+  }, [filteredPsrList, outlets]);
+
   const handleOpenSupplyModal = (officerId: number) => {
     setSelectedOfficerForSupply(officerId);
     setIsSupplyModalOpen(true);
@@ -382,6 +444,19 @@ export const SupplierAllocatedOutlets: React.FC<SupplierAllocatedOutletsProps> =
               >
                 <Store className="w-3.5 h-3.5" />
                 <span>Territory Outlets by Area</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setViewMode('PSRS')}
+                className={`px-3 py-1 rounded-lg transition-all flex items-center gap-1.5 cursor-pointer ${
+                  viewMode === 'PSRS'
+                    ? 'bg-white text-amber-700 shadow-xs'
+                    : 'text-slate-500 hover:text-slate-800'
+                }`}
+              >
+                <UserCheck className="w-3.5 h-3.5" />
+                <span>PSRs ({filteredPsrList.length})</span>
               </button>
             </div>
           </div>
@@ -558,20 +633,95 @@ export const SupplierAllocatedOutlets: React.FC<SupplierAllocatedOutletsProps> =
             </button>
           )}
         </div>
+      ) : viewMode === 'PSRS' ? (
+        <div className="bg-white rounded-2xl border border-slate-300 shadow-xs p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-sm font-black text-zinc-900">
+                Pre-Sales Representatives (PSRs) Under Assigned Sales Officers
+              </h4>
+              <p className="text-[11px] text-slate-500">
+                Shows each PSR&apos;s ID, name, allocated sub-route, and the Sales Officer they report to.
+              </p>
+            </div>
+            <span className="text-xs font-mono font-bold text-[#1B4332] bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
+              {filteredPsrList.length} PSRs
+            </span>
+          </div>
+
+          <div className="overflow-x-auto border border-slate-300">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="bg-[#1B4332] text-white">
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">PSR ID &amp; Code</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">PSR Name &amp; Contact</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Allocated Sub-Route</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Assigned Area</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Sales Officer (SO)</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-center whitespace-nowrap">Status</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredPsrList.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="py-8 px-4 text-center text-xs text-slate-500 border border-slate-300">
+                      No PSR records match the active filters.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredPsrList.map((p) => (
+                    <tr key={p.id} className="hover:bg-emerald-50/40 transition-colors">
+                      <td className="py-2.5 px-3 font-mono font-bold text-[#1B4332] border border-slate-300 whitespace-nowrap">
+                        #{p.id} • {p.psr_code || `PSR-${p.id}`}
+                      </td>
+                      <td className="py-2.5 px-3 border border-slate-300">
+                        <div className="font-semibold text-zinc-900">{p.name}</div>
+                        {p.phone && <div className="text-[10px] font-mono text-slate-500">{p.phone}</div>}
+                      </td>
+                      <td className="py-2.5 px-3 font-semibold text-[#1B4332] border border-slate-300">
+                        {p.sub_route || 'Unassigned'}
+                      </td>
+                      <td className="py-2.5 px-3 text-slate-700 border border-slate-300">
+                        {p.assigned_area || p.soArea || '—'}
+                      </td>
+                      <td className="py-2.5 px-3 border border-slate-300">
+                        <div className="font-semibold text-zinc-900">
+                          SO #{p.sales_officer_id} — {p.soName}
+                        </div>
+                        <div className="text-[10px] font-mono text-slate-500">{p.soCode}</div>
+                      </td>
+                      <td className="py-2.5 px-3 text-center border border-slate-300 whitespace-nowrap">
+                        <span
+                          className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
+                            (p.status || 'ACTIVE').toUpperCase() === 'ACTIVE'
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-slate-200 text-slate-700'
+                          }`}
+                        >
+                          {(p.status || 'ACTIVE').toUpperCase()}
+                        </span>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
       ) : viewMode === 'OFFICERS' ? (
-        /* ASSIGNED SO, SUB-ROUTE, PSR & OUTLET PLAIN BORDERED TABLE */
+        /* ASSIGNED SALES OFFICERS PLAIN BORDERED TABLE */
         <div className="bg-white rounded-2xl border border-emerald-200/80 shadow-xs p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h4 className="text-sm font-black text-zinc-900">
-                Assigned Sales Officers, Sub-Routes, PSRs &amp; Outlets
+                Assigned Sales Officers
               </h4>
               <p className="text-[11px] text-slate-500">
-                Filter by SO ID, PSR ID, Sub-Route, City, or Area to inspect each sub-route&apos;s outlets and allocated PSR.
+                List of Sales Officers assigned to your supplier account.
               </p>
             </div>
             <span className="text-xs font-mono font-bold text-emerald-900 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
-              {flatAllocationRows.length} records
+              {filteredOfficers.length} Sales {filteredOfficers.length === 1 ? 'Officer' : 'Officers'}
             </span>
           </div>
 
@@ -580,75 +730,43 @@ export const SupplierAllocatedOutlets: React.FC<SupplierAllocatedOutletsProps> =
               <thead>
                 <tr className="bg-[#1B4332] text-white">
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">SO ID &amp; Code</th>
-                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Sales Officer</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Sales Officer Name</th>
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Area &amp; City</th>
-                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Sub-Route</th>
-                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">PSR ID &amp; Name</th>
-                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Outlet ID &amp; Name</th>
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-center whitespace-nowrap">Status</th>
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Action</th>
                 </tr>
               </thead>
               <tbody>
-                {flatAllocationRows.length === 0 ? (
+                {filteredOfficers.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="py-8 px-4 text-center text-xs text-slate-500 border border-slate-300">
-                      No matching Sales Officer, PSR, Sub-Route, or Outlet records found.
+                    <td colSpan={5} className="py-8 px-4 text-center text-xs text-slate-500 border border-slate-300">
+                      No matching Sales Officers found.
                     </td>
                   </tr>
                 ) : (
-                  flatAllocationRows.map((row) => (
-                    <tr key={row.key} className="hover:bg-emerald-50/40 transition-colors">
-                      <td className="py-2 px-3 font-mono font-bold text-[#1B4332] border border-slate-300 whitespace-nowrap">
-                        <div>SO #{row.so.id}</div>
-                        <div className="text-[10px] text-slate-500">{row.so.officer_code}</div>
+                  filteredOfficers.map((so) => (
+                    <tr key={so.id} className="hover:bg-emerald-50/40 transition-colors">
+                      <td className="py-2.5 px-3 font-mono font-bold text-[#1B4332] border border-slate-300 whitespace-nowrap">
+                        <div>SO #{so.id}</div>
+                        <div className="text-[10px] text-slate-500">{so.officer_code}</div>
                       </td>
-                      <td className="py-2 px-3 border border-slate-300">
-                        <div className="font-semibold text-zinc-900">{row.so.name}</div>
-                        <div className="text-[10px] font-mono text-slate-500">{row.so.phone}</div>
+                      <td className="py-2.5 px-3 border border-slate-300">
+                        <div className="font-semibold text-zinc-900">{so.name}</div>
+                        {so.phone && <div className="text-[10px] font-mono text-slate-500">{so.phone}</div>}
                       </td>
-                      <td className="py-2 px-3 border border-slate-300">
-                        <div className="font-semibold text-zinc-900">{row.so.assigned_area}</div>
-                        <div className="text-[10px] text-slate-500">{row.so.city}</div>
+                      <td className="py-2.5 px-3 border border-slate-300">
+                        <div className="font-semibold text-zinc-900">{so.assigned_area}</div>
+                        <div className="text-[10px] text-slate-500">{so.city}</div>
                       </td>
-                      <td className="py-2 px-3 font-mono font-semibold text-[#1B4332] border border-slate-300">
-                        {row.subRoute}
-                      </td>
-                      <td className="py-2 px-3 border border-slate-300">
-                        {row.psr ? (
-                          <>
-                            <div className="font-semibold text-zinc-900">{row.psr.name}</div>
-                            <div className="text-[10px] font-mono text-amber-800">
-                              PSR #{row.psr.id} ({row.psr.psr_code})
-                            </div>
-                          </>
-                        ) : (
-                          <span className="text-slate-400 text-[11px]">Unassigned</span>
-                        )}
-                      </td>
-                      <td className="py-2 px-3 border border-slate-300">
-                        {row.outlet ? (
-                          <>
-                            <div className="font-semibold text-zinc-900">
-                              #{row.outlet.outlet_id} — {row.outlet.branch_name || row.outlet.outlet_name}
-                            </div>
-                            <div className="text-[10px] text-slate-500">
-                              {row.outlet.franchise_name} • {row.outlet.location_address}
-                            </div>
-                          </>
-                        ) : (
-                          <span className="text-slate-400 text-[11px]">No outlets on sub-route yet</span>
-                        )}
-                      </td>
-                      <td className="py-2 px-3 text-center border border-slate-300 whitespace-nowrap">
+                      <td className="py-2.5 px-3 text-center border border-slate-300 whitespace-nowrap">
                         <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-900 border border-emerald-200">
-                          {row.outlet?.status || row.so.status || 'Active'}
+                          {so.status || 'Active'}
                         </span>
                       </td>
-                      <td className="py-2 px-3 text-right border border-slate-300 whitespace-nowrap">
+                      <td className="py-2.5 px-3 text-right border border-slate-300 whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => handleOpenSupplyModal(row.so.id)}
+                          onClick={() => handleOpenSupplyModal(so.id)}
                           className="px-2.5 py-1 rounded-lg bg-[#1B4332] hover:bg-emerald-900 text-white font-bold text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer"
                         >
                           <Truck className="w-3 h-3" />
@@ -663,125 +781,164 @@ export const SupplierAllocatedOutlets: React.FC<SupplierAllocatedOutletsProps> =
           </div>
         </div>
       ) : (
-        /* TERRITORY OUTLETS GROUPED BY SALES OFFICER */        <div className="space-y-4">
-          {officerWithOutlets.map((so) => (
-            <div
-              key={so.id}
-              className="rounded-3xl bg-white border border-slate-200/90 shadow-sm overflow-hidden"
-            >
-              {/* Officer Group Header */}
-              <div className="p-4 sm:p-5 bg-gradient-to-r from-slate-50 via-amber-50/20 to-orange-50/20 border-b border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-amber-600 to-orange-600 text-white flex items-center justify-center shadow-md shadow-orange-500/20 shrink-0 font-bold">
-                    <UserCheck className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h4 className="font-oswald text-lg font-bold uppercase tracking-wide text-zinc-900">
-                        Sales Officer: <span className="text-teal-700 font-extrabold">{so.name}</span>
-                      </h4>
-                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-amber-100 text-amber-800 border border-amber-200">
-                        {so.officer_code}
-                      </span>
-                    </div>
+        /* TERRITORY OUTLETS IN TABLE BY PSR & CLICKABLE SUB-ROUTE DROPDOWN */
+        <div className="bg-white rounded-2xl border border-slate-300 shadow-xs p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h4 className="text-sm font-black text-zinc-900">
+                Territory Outlets by PSR &amp; Sub-Route
+              </h4>
+              <p className="text-[11px] text-slate-500">
+                Click any sub-route to open a dropdown list of all outlets under that PSR&apos;s sub-route.
+              </p>
+            </div>
+            <span className="text-xs font-mono font-bold text-[#1B4332] bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
+              {psrWithSubRouteOutlets.length} PSRs
+            </span>
+          </div>
 
-                    <div className="flex flex-wrap items-center gap-2 mt-1 text-xs text-slate-600">
-                      <span className="inline-flex items-center gap-1 font-semibold text-blue-800">
-                        <MapPin className="w-3 h-3 text-blue-600" />
-                        {so.city} ({so.assigned_area})
-                      </span>
-                      <span>•</span>
-                      <span className="font-mono text-slate-600 flex items-center gap-1">
-                        <Phone className="w-3 h-3 text-slate-400" />
-                        {so.phone}
-                      </span>
-                      <span>•</span>
-                      <span className="font-bold text-amber-800">
-                        {so.outlets.length} Outlets Covered
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => handleOpenSupplyModal(so.id)}
-                  className="px-3.5 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-all shadow-sm flex items-center gap-1.5 self-start sm:self-auto cursor-pointer"
-                >
-                  <Truck className="w-3.5 h-3.5" />
-                  <span>Supply to {so.name.split(' ')[0]}</span>
-                </button>
-              </div>
-
-              {/* Covered Outlets in this Sales Officer's Area */}
-              <div className="p-4 sm:p-5 bg-white">
-                {so.outlets.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-slate-400 bg-slate-50/50 rounded-2xl border border-dashed border-slate-200">
-                    No registered franchise outlets in {so.assigned_area} yet. New branches registered in this area will automatically map to this Sales Officer.
-                  </div>
+          <div className="overflow-x-auto border border-slate-300">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="bg-[#1B4332] text-white">
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">PSR ID &amp; Code</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">PSR Name</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Sales Officer (SO)</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Assigned Area</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Sub-Route (Click for Outlets)</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-center whitespace-nowrap">Outlets Count</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {psrWithSubRouteOutlets.length === 0 ? (
+                  <tr>
+                    <td colSpan={7} className="py-8 px-4 text-center text-xs text-slate-500 border border-slate-300">
+                      No PSRs or sub-route outlets match the active filters.
+                    </td>
+                  </tr>
                 ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                    {so.outlets.map((outlet) => (
-                      <div
-                        key={outlet.outlet_id}
-                        className="rounded-2xl border border-slate-200/90 p-4 bg-slate-50/40 hover:bg-white flex flex-col justify-between shadow-2xs hover:shadow-xs transition-all"
-                      >
-                        <div>
-                          <div className="flex items-start justify-between gap-2 mb-2">
-                            <div className="flex items-center gap-2.5">
-                              <div className="w-8 h-8 rounded-xl bg-amber-50 border border-amber-200 text-amber-700 flex items-center justify-center shrink-0">
-                                <Store className="w-4 h-4" />
-                              </div>
-                              <div>
-                                <h5 className="font-bold text-sm text-zinc-900">
-                                  {outlet.branch_name || outlet.outlet_name}
-                                </h5>
-                                <span className="text-[10px] font-mono text-slate-400">
-                                  ID #{outlet.outlet_id} • {outlet.franchise_name}
-                                </span>
-                              </div>
+                  psrWithSubRouteOutlets.map((psr) => {
+                    const rowKey = `psr-subroute-${psr.id}`;
+                    const isExpanded = expandedSubRouteKey === rowKey;
+                    return (
+                      <React.Fragment key={psr.id}>
+                        <tr className="hover:bg-emerald-50/40 transition-colors">
+                          <td className="py-2.5 px-3 font-mono font-bold text-[#1B4332] border border-slate-300 whitespace-nowrap">
+                            #{psr.id} • {psr.psr_code || `PSR-${psr.id}`}
+                          </td>
+                          <td className="py-2.5 px-3 border border-slate-300">
+                            <div className="font-semibold text-zinc-900">{psr.name}</div>
+                            {psr.phone && (
+                              <div className="text-[10px] font-mono text-slate-500">{psr.phone}</div>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 border border-slate-300">
+                            <div className="font-semibold text-zinc-900">
+                              SO #{psr.sales_officer_id} — {psr.soName}
                             </div>
-
-                            <span
-                              className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase tracking-wider shrink-0 font-mono ${
-                                outlet.status === 'Active'
-                                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                  : 'bg-slate-100 text-slate-500'
+                            <div className="text-[10px] font-mono text-slate-500">{psr.soCode}</div>
+                          </td>
+                          <td className="py-2.5 px-3 text-slate-700 border border-slate-300">
+                            {psr.assigned_area || psr.soArea || '—'}
+                          </td>
+                          <td className="py-2.5 px-3 border border-slate-300">
+                            <button
+                              type="button"
+                              onClick={() => setExpandedSubRouteKey(isExpanded ? null : rowKey)}
+                              className={`inline-flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg border text-xs font-bold transition cursor-pointer ${
+                                isExpanded
+                                  ? 'bg-[#1B4332] text-white border-[#1B4332]'
+                                  : 'bg-emerald-50 text-[#1B4332] border-emerald-200 hover:bg-emerald-100'
                               }`}
                             >
-                              {outlet.status}
-                            </span>
-                          </div>
-
-                          <div className="space-y-1 text-xs text-slate-600 pt-2 border-t border-slate-100">
-                            <p className="flex items-start gap-1.5 leading-snug">
-                              <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
-                              <span className="truncate">{outlet.location_address}</span>
-                            </p>
-                            {outlet.contact_phone && (
-                              <p className="flex items-center gap-1.5 font-mono text-[11px] text-slate-500">
-                                <Phone className="w-3 h-3 text-slate-400" />
-                                <span>{outlet.contact_phone}</span>
-                              </p>
+                              <span className="flex items-center gap-1.5">
+                                <MapPin className="w-3.5 h-3.5 shrink-0" />
+                                <span>{psr.sub_route || 'Unassigned'}</span>
+                              </span>
+                              {isExpanded ? (
+                                <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                              ) : (
+                                <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                              )}
+                            </button>
+                          </td>
+                          <td className="py-2.5 px-3 text-center font-mono font-bold text-[#1B4332] border border-slate-300 whitespace-nowrap">
+                            {psr.outlets.length} {psr.outlets.length === 1 ? 'Outlet' : 'Outlets'}
+                          </td>
+                          <td className="py-2.5 px-3 text-right border border-slate-300 whitespace-nowrap">
+                            {psr.sales_officer_id ? (
+                              <button
+                                type="button"
+                                onClick={() => handleOpenSupplyModal(Number(psr.sales_officer_id))}
+                                className="px-2.5 py-1 rounded-lg bg-[#1B4332] hover:bg-emerald-900 text-white font-bold text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer"
+                              >
+                                <Truck className="w-3 h-3" />
+                                <span>Supply via {psr.soName?.split(' ')[0] || 'SO'}</span>
+                              </button>
+                            ) : (
+                              <span className="text-slate-400 text-[11px]">—</span>
                             )}
-                          </div>
-                        </div>
+                          </td>
+                        </tr>
 
-                        <div className="pt-2 mt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-                          <span className="text-[10px] font-semibold text-indigo-700">
-                            Supplied via {so.officer_code}
-                          </span>
-                          <span className="font-mono text-[10px] text-slate-400">
-                            {outlet.area}
-                          </span>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                        {isExpanded && (
+                          <tr>
+                            <td colSpan={7} className="p-3 bg-emerald-50/40 border border-slate-300">
+                              <div className="rounded-xl bg-white border border-emerald-200 p-3 space-y-2">
+                                <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#1B4332]">
+                                    Outlets under {psr.sub_route || 'Unassigned'} ({psr.outlets.length})
+                                  </span>
+                                  <span className="text-[10px] font-mono text-slate-500">
+                                    PSR: {psr.name} ({psr.psr_code || `PSR-${psr.id}`})
+                                  </span>
+                                </div>
+
+                                {psr.outlets.length === 0 ? (
+                                  <div className="py-3 text-center text-xs text-slate-400">
+                                    No outlets registered on this sub-route yet.
+                                  </div>
+                                ) : (
+                                  <ul className="divide-y divide-slate-100">
+                                    {psr.outlets.map((outlet) => (
+                                      <li
+                                        key={outlet.outlet_id}
+                                        className="py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                                      >
+                                        <div className="flex items-center gap-2">
+                                          <Store className="w-3.5 h-3.5 text-[#1B4332] shrink-0" />
+                                          <span className="font-bold text-zinc-900">
+                                            {outlet.branch_name || outlet.outlet_name}
+                                          </span>
+                                          <span className="text-[10px] font-mono text-slate-500">
+                                            (#{outlet.outlet_id} • {outlet.franchise_name})
+                                          </span>
+                                        </div>
+                                        <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
+                                          <span>{outlet.location_address}</span>
+                                          {outlet.contact_phone && (
+                                            <span className="font-mono text-slate-500">{outlet.contact_phone}</span>
+                                          )}
+                                          <span className="px-2 py-0.5 rounded bg-emerald-50 text-[#1B4332] border border-emerald-200 font-mono text-[10px] font-bold uppercase">
+                                            {outlet.status}
+                                          </span>
+                                        </div>
+                                      </li>
+                                    ))}
+                                  </ul>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
+                    );
+                  })
                 )}
-              </div>
-            </div>
-          ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

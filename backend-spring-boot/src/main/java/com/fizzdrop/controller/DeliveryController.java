@@ -457,21 +457,41 @@ public class DeliveryController {
             }
         } else if (targetSoId != null) {
             List<Map<String, Object>> soRows = jdbcTemplate.queryForList(
-                "SELECT id, supplier_id, assigned_area, city FROM sales_officers WHERE id = ? OR user_id = ?",
-                targetSoId, targetSoId
+                "SELECT id, supplier_id, allocated_supplier_ids, assigned_area, city FROM sales_officers WHERE id = ?",
+                targetSoId
             );
+            if (soRows.isEmpty()) {
+                soRows = jdbcTemplate.queryForList(
+                    "SELECT id, supplier_id, allocated_supplier_ids, assigned_area, city FROM sales_officers WHERE user_id = ?",
+                    targetSoId
+                );
+            }
             if (!soRows.isEmpty()) {
+                Set<Long> soSupplierIds = new LinkedHashSet<>();
                 Object supIdVal = soRows.get(0).get("supplier_id");
-                Long sId = (supIdVal instanceof Number) ? ((Number) supIdVal).longValue() : 1L;
+                if (supIdVal instanceof Number) {
+                    soSupplierIds.add(((Number) supIdVal).longValue());
+                }
+                Object allocVal = soRows.get(0).get("allocated_supplier_ids");
+                if (allocVal != null && !allocVal.toString().trim().isEmpty()) {
+                    for (String part : allocVal.toString().split(",")) {
+                        try {
+                            long parsed = Long.parseLong(part.trim());
+                            if (parsed > 0) soSupplierIds.add(parsed);
+                        } catch (NumberFormatException ignored) {}
+                    }
+                }
+                if (soSupplierIds.isEmpty()) soSupplierIds.add(1L);
+                String placeholders = String.join(",", Collections.nCopies(soSupplierIds.size(), "?"));
                 list = jdbcTemplate.queryForList(
                     "SELECT d.*, t.team_name, t.vehicle_registration_no, t.vehicle_type, t.driver_name, t.driver_phone, t.team_members, " +
                     "s.business_name as supplier_name " +
                     "FROM supplier_delivery_dispatches d " +
                     "LEFT JOIN supplier_delivery_teams t ON d.delivery_team_id = t.id " +
                     "LEFT JOIN supplier_profiles s ON d.supplier_id = s.id " +
-                    "WHERE d.supplier_id = ? " +
+                    "WHERE d.supplier_id IN (" + placeholders + ") " +
                     "ORDER BY d.dispatched_at DESC",
-                    sId
+                    soSupplierIds.toArray()
                 );
             } else {
                 list = Collections.emptyList();
@@ -493,20 +513,26 @@ public class DeliveryController {
                 "FROM supplier_delivery_dispatches d " +
                 "LEFT JOIN supplier_delivery_teams t ON d.delivery_team_id = t.id " +
                 "LEFT JOIN supplier_profiles s ON d.supplier_id = s.id " +
-                "WHERE d.supplier_id = ? AND (t.supplier_id = ? OR t.supplier_id IS NULL) " +
+                "WHERE d.supplier_id = ? " +
                 "ORDER BY d.dispatched_at DESC",
-                sId, sId
+                sId
             );
         }
 
-        // Parse items_json
+        // Normalize Oracle uppercase column keys to lowercase and parse items_json
         List<Map<String, Object>> enriched = new ArrayList<>();
         for (Map<String, Object> row : list) {
-            Map<String, Object> map = new HashMap<>(row);
-            if (row.get("items_json") != null) {
+            Map<String, Object> map = new LinkedHashMap<>();
+            for (Map.Entry<String, Object> entry : row.entrySet()) {
+                if (entry.getKey() != null) {
+                    map.put(entry.getKey().toLowerCase(), entry.getValue());
+                }
+            }
+            Object itemsJsonVal = map.get("items_json");
+            if (itemsJsonVal != null) {
                 try {
                     List<Map<String, Object>> items = objectMapper.readValue(
-                        row.get("items_json").toString(),
+                        itemsJsonVal.toString(),
                         new TypeReference<List<Map<String, Object>>>() {}
                     );
                     map.put("items", items);
@@ -590,12 +616,14 @@ public class DeliveryController {
         // Update team status to ON_DELIVERY
         jdbcTemplate.update("UPDATE supplier_delivery_teams SET status = 'ON_DELIVERY', updated_at = NOW() WHERE id = ?", teamId);
 
-        // Update assigned outlet requisitions to DISPATCHED
+        // Update assigned outlet requisitions to DISPATCHED and deduct from SO's Supplier Budget
         for (Map<String, Object> it : items) {
             String rCode = it.get("requisition_code") != null ? it.get("requisition_code").toString() : null;
+            Long itemReqId = null;
             if (it.containsKey("requisition_id") && it.get("requisition_id") != null) {
                 try {
                     Long reqId = Long.parseLong(it.get("requisition_id").toString());
+                    itemReqId = reqId;
                     jdbcTemplate.update(
                         "UPDATE outlet_requisitions SET status = 'DISPATCHED', admin_supplier_notes = ?, updated_date = NOW() WHERE id = ?",
                         "Assigned to Delivery Fleet (" + dispatchCode + ")", reqId
@@ -618,6 +646,91 @@ public class DeliveryController {
                     );
                 } catch (Exception ignored) {}
             }
+
+            // Deduct dispatched stock value from the SO's allocated budget for this supplier
+            try {
+                Long itemSoId = it.get("sales_officer_id") != null ? Long.parseLong(it.get("sales_officer_id").toString()) : null;
+                BigDecimal itemAmount = BigDecimal.ZERO;
+                if (itemReqId != null) {
+                    List<Map<String, Object>> reqInfo = jdbcTemplate.queryForList(
+                        "SELECT sales_officer_id, quantity, unit_price, total_amount FROM outlet_requisitions WHERE id = ?",
+                        itemReqId
+                    );
+                    if (!reqInfo.isEmpty()) {
+                        Map<String, Object> ri = reqInfo.get(0);
+                        if (itemSoId == null && ri.get("sales_officer_id") != null) {
+                            itemSoId = ((Number) ri.get("sales_officer_id")).longValue();
+                        }
+                        if (ri.get("total_amount") != null) {
+                            itemAmount = new BigDecimal(ri.get("total_amount").toString());
+                        } else if (ri.get("unit_price") != null && ri.get("quantity") != null) {
+                            itemAmount = new BigDecimal(ri.get("unit_price").toString())
+                                    .multiply(new BigDecimal(ri.get("quantity").toString()));
+                        }
+                    }
+                }
+                if (itemAmount.compareTo(BigDecimal.ZERO) <= 0) {
+                    int q = it.get("assigned_cases") != null
+                            ? Integer.parseInt(it.get("assigned_cases").toString())
+                            : (it.get("demanded_cases") != null
+                                ? Integer.parseInt(it.get("demanded_cases").toString())
+                                : (it.get("quantity") != null ? Integer.parseInt(it.get("quantity").toString()) : 0));
+                    BigDecimal up = it.get("unit_price") != null ? new BigDecimal(it.get("unit_price").toString()) : BigDecimal.ZERO;
+                    itemAmount = up.multiply(BigDecimal.valueOf(q));
+                }
+                if (itemAmount.compareTo(BigDecimal.ZERO) > 0) {
+                    Long logSoId = itemSoId;
+                    int updatedRows = 0;
+                    if (logSoId != null) {
+                        updatedRows = jdbcTemplate.update(
+                            "UPDATE so_supplier_budgets SET deducted_amount = COALESCE(deducted_amount, 0) + ?, updated_at = NOW() " +
+                            "WHERE sales_officer_id = ? AND supplier_id = ?",
+                            itemAmount, logSoId, sId
+                        );
+                    }
+                    if (updatedRows == 0) {
+                        List<Map<String, Object>> bRows = jdbcTemplate.queryForList(
+                            "SELECT id, sales_officer_id FROM so_supplier_budgets WHERE supplier_id = ? " +
+                            "ORDER BY GREATEST(COALESCE(allocated_budget, 0) - COALESCE(deducted_amount, 0), 0) DESC, id ASC",
+                            sId
+                        );
+                        if (!bRows.isEmpty()) {
+                            Long bId = ((Number) bRows.get(0).get("id")).longValue();
+                            logSoId = bRows.get(0).get("sales_officer_id") != null ? ((Number) bRows.get(0).get("sales_officer_id")).longValue() : logSoId;
+                            jdbcTemplate.update(
+                                "UPDATE so_supplier_budgets SET deducted_amount = COALESCE(deducted_amount, 0) + ?, updated_at = NOW() WHERE id = ?",
+                                itemAmount, bId
+                            );
+                        }
+                    }
+                    if (logSoId != null) {
+                        int q = it.get("assigned_cases") != null
+                                ? Integer.parseInt(it.get("assigned_cases").toString())
+                                : (it.get("demanded_cases") != null
+                                    ? Integer.parseInt(it.get("demanded_cases").toString())
+                                    : (it.get("quantity") != null ? Integer.parseInt(it.get("quantity").toString()) : 0));
+                        BigDecimal unitRate = q > 0
+                                ? itemAmount.divide(BigDecimal.valueOf(q), 2, java.math.RoundingMode.HALF_UP)
+                                : itemAmount;
+                        String prodName = it.get("product_name") != null ? it.get("product_name").toString() : "Outlet Supply";
+                        String outletNm = it.get("outlet_name") != null ? it.get("outlet_name").toString() : null;
+                        jdbcTemplate.update(
+                            "INSERT INTO so_budget_deduction_logs (sales_officer_id, supplier_id, deduction_type, reference_code, product_name, outlet_name, quantity, unit_rate, amount, status, created_at) " +
+                            "VALUES (?, ?, 'OUTLET_DISPATCH', ?, ?, ?, ?, ?, ?, 'DISPATCHED', CURRENT_TIMESTAMP)",
+                            logSoId, sId, rCode, prodName, outletNm, q, unitRate, itemAmount
+                        );
+                    }
+                    BigDecimal rem = jdbcTemplate.queryForObject(
+                        "SELECT GREATEST(COALESCE(SUM(allocated_budget), 0) - COALESCE(SUM(deducted_amount), 0), 0) " +
+                        "FROM so_supplier_budgets WHERE supplier_id = ?",
+                        BigDecimal.class,
+                        sId
+                    );
+                    if (rem != null) {
+                        jdbcTemplate.update("UPDATE supplier_profiles SET wallet_balance = ?, updated_at = NOW() WHERE id = ?", rem, sId);
+                    }
+                }
+            } catch (Exception ignored) {}
         }
 
         // Fetch team details for response

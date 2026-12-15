@@ -296,6 +296,53 @@ public class InventoryController {
                     System.err.println("[InventoryController] Failed to update psr_orders status: " + ex.getMessage());
                 }
 
+                // Deduct dispatched outlet supply value from SO-allocated supplier budget & sync wallet_balance
+                if (sp != null && finalTotal.compareTo(BigDecimal.ZERO) > 0) {
+                    try {
+                        Long logSoId = targetOfficer != null ? targetOfficer.getId() : null;
+                        int updatedRows = 0;
+                        if (logSoId != null) {
+                            updatedRows = jdbcTemplate.update(
+                                "UPDATE so_supplier_budgets SET deducted_amount = COALESCE(deducted_amount, 0) + ?, updated_at = NOW() " +
+                                "WHERE sales_officer_id = ? AND supplier_id = ?",
+                                finalTotal, logSoId, sp.getId()
+                            );
+                        }
+                        if (updatedRows == 0) {
+                            List<Map<String, Object>> bRows = jdbcTemplate.queryForList(
+                                "SELECT id, sales_officer_id FROM so_supplier_budgets WHERE supplier_id = ? " +
+                                "ORDER BY GREATEST(COALESCE(allocated_budget, 0) - COALESCE(deducted_amount, 0), 0) DESC, id ASC",
+                                sp.getId()
+                            );
+                            if (!bRows.isEmpty()) {
+                                Long bId = ((Number) bRows.get(0).get("id")).longValue();
+                                logSoId = bRows.get(0).get("sales_officer_id") != null ? ((Number) bRows.get(0).get("sales_officer_id")).longValue() : logSoId;
+                                jdbcTemplate.update(
+                                    "UPDATE so_supplier_budgets SET deducted_amount = COALESCE(deducted_amount, 0) + ?, updated_at = NOW() WHERE id = ?",
+                                    finalTotal, bId
+                                );
+                            }
+                        }
+                        if (logSoId != null) {
+                            String prodName = (product.getBrand() + " " + (product.getFlavorVariant() != null ? product.getFlavorVariant() : "")).trim();
+                            jdbcTemplate.update(
+                                "INSERT INTO so_budget_deduction_logs (sales_officer_id, supplier_id, deduction_type, reference_code, product_name, outlet_name, quantity, unit_rate, amount, status, created_at) " +
+                                "VALUES (?, ?, 'OUTLET_DISPATCH', ?, ?, ?, ?, ?, ?, 'DISPATCHED', CURRENT_TIMESTAMP)",
+                                logSoId, sp.getId(), dispatchRefCode, prodName, (outlet != null ? outlet.getOutletName() : "Outlet"), req.getQuantity(), finalUnitPrice, finalTotal
+                            );
+                        }
+                        BigDecimal rem = jdbcTemplate.queryForObject(
+                            "SELECT GREATEST(COALESCE(SUM(allocated_budget), 0) - COALESCE(SUM(deducted_amount), 0), 0) " +
+                            "FROM so_supplier_budgets WHERE supplier_id = ?",
+                            BigDecimal.class,
+                            sp.getId()
+                        );
+                        if (rem != null) {
+                            jdbcTemplate.update("UPDATE supplier_profiles SET wallet_balance = ?, updated_at = NOW() WHERE id = ?", rem, sp.getId());
+                        }
+                    } catch (Exception ignored) {}
+                }
+
                 // If unified trade package, also fulfill free bonus product
                 if (!rRows.isEmpty() && rRows.get(0).get("free_product_id") != null && rRows.get(0).get("free_quantity") != null) {
                     try {
@@ -1382,11 +1429,11 @@ public class InventoryController {
 
             int reqQty = row.get("quantity") != null ? ((Number) row.get("quantity")).intValue() : 0;
 
-            // The supplier can dispatch products when either depot stock is available or SO has purchased buffer stock
+            // The supplier dispatches products directly from supplier depot stock
             if (isSoPurchase) {
                 map.put("can_dispatch", availableStock > 0);
             } else {
-                map.put("can_dispatch", availableStock >= reqQty || soPurchasedStock >= reqQty);
+                map.put("can_dispatch", availableStock >= reqQty);
             }
 
             response.add(map);
@@ -1838,12 +1885,9 @@ public class InventoryController {
                 pm.put("product_name", p.getBrand() + " " + (p.getFlavorVariant() != null ? p.getFlavorVariant() : ""));
                 pm.put("sku", p.getSku());
                 pm.put("image_url", p.getImageUrl());
-                pm.put("sold_quantity", 0);
-                pm.put("sold_value", BigDecimal.ZERO);
                 pm.put("dispatched_quantity", 0);
                 pm.put("dispatched_value", BigDecimal.ZERO);
                 pm.put("remaining_quantity", 0);
-                pm.put("fulfillment_pct", 0.0);
 
                 int superadminPurchased = superadminPurchasedMap.getOrDefault(p.getProductId(), 0);
                 int soldQty = supplierSoldPerProduct.getOrDefault(p.getProductId(), 0);
@@ -1857,22 +1901,6 @@ public class InventoryController {
                 pm.put("superadmin_purchased_stock", superadminPurchased);
 
                 prodStats.put(p.getProductId(), pm);
-            }
-
-            for (Map<String, Object> req : soldRequisitions) {
-                if (req.get("product_id") != null) {
-                    Long pid = ((Number) req.get("product_id")).longValue();
-                    Map<String, Object> pm = prodStats.get(pid);
-                    if (pm != null) {
-                        int q = req.get("quantity") != null ? ((Number) req.get("quantity")).intValue() : 0;
-                        int prevQ = (int) pm.get("sold_quantity");
-                        pm.put("sold_quantity", prevQ + q);
-                        if (req.get("total_amount") != null) {
-                            BigDecimal prevVal = (BigDecimal) pm.get("sold_value");
-                            pm.put("sold_value", prevVal.add(new BigDecimal(req.get("total_amount").toString())));
-                        }
-                    }
-                }
             }
 
             for (Map<String, Object> d : distributions) {
@@ -1893,13 +1921,9 @@ public class InventoryController {
 
             List<Map<String, Object>> productBreakdown = new ArrayList<>();
             for (Map<String, Object> pm : prodStats.values()) {
-                int sold = (int) pm.get("sold_quantity");
                 int dispatched = (int) pm.get("dispatched_quantity");
-                int rem = Math.max(0, sold - dispatched);
-                double pct = sold > 0 ? Math.min(100.0, ((double) dispatched / sold) * 100.0) : 0.0;
-                pm.put("remaining_quantity", rem);
-                pm.put("fulfillment_pct", Math.round(pct * 10.0) / 10.0);
-                if (sold > 0 || dispatched > 0 || ((int) pm.get("depot_stock")) > 0 || ((int) pm.get("superadmin_purchased_stock")) > 0) {
+                pm.put("remaining_quantity", 0);
+                if (dispatched > 0 || ((int) pm.get("depot_stock")) > 0 || ((int) pm.get("superadmin_purchased_stock")) > 0) {
                     productBreakdown.add(pm);
                 }
             }
@@ -1913,27 +1937,10 @@ public class InventoryController {
                 som.put("code", so.getOfficerCode());
                 som.put("assigned_area", so.getAssignedArea());
                 som.put("phone", so.getPhone());
-                som.put("sold_quantity", 0);
-                som.put("sold_value", BigDecimal.ZERO);
                 som.put("dispatched_quantity", 0);
                 som.put("dispatched_value", BigDecimal.ZERO);
                 som.put("remaining_quantity", 0);
-                som.put("fulfillment_pct", 0.0);
                 soStats.put(so.getId(), som);
-            }
-
-            for (Map<String, Object> req : soldRequisitions) {
-                if (req.get("sales_officer_id") != null) {
-                    Long soId = ((Number) req.get("sales_officer_id")).longValue();
-                    Map<String, Object> som = soStats.get(soId);
-                    if (som != null) {
-                        int q = req.get("quantity") != null ? ((Number) req.get("quantity")).intValue() : 0;
-                        som.put("sold_quantity", ((int) som.get("sold_quantity")) + q);
-                        if (req.get("total_amount") != null) {
-                            som.put("sold_value", ((BigDecimal) som.get("sold_value")).add(new BigDecimal(req.get("total_amount").toString())));
-                        }
-                    }
-                }
             }
 
             for (Map<String, Object> d : distributions) {
@@ -1952,12 +1959,7 @@ public class InventoryController {
 
             List<Map<String, Object>> officerBreakdown = new ArrayList<>();
             for (Map<String, Object> som : soStats.values()) {
-                int sold = (int) som.get("sold_quantity");
-                int dispatched = (int) som.get("dispatched_quantity");
-                int rem = Math.max(0, sold - dispatched);
-                double pct = sold > 0 ? Math.min(100.0, ((double) dispatched / sold) * 100.0) : 0.0;
-                som.put("remaining_quantity", rem);
-                som.put("fulfillment_pct", Math.round(pct * 10.0) / 10.0);
+                som.put("remaining_quantity", 0);
                 officerBreakdown.add(som);
             }
 
@@ -1968,12 +1970,9 @@ public class InventoryController {
             }
 
             Map<String, Object> summary = new HashMap<>();
-            summary.put("total_sold_units", totalSoldUnits);
-            summary.put("total_sold_value", totalSoldValue);
             summary.put("total_dispatched_units", totalDispatchedUnits);
             summary.put("total_dispatched_value", totalDispatchedValue);
             summary.put("pending_outlet_dispatch_units", pendingOutletDispatchUnits);
-            summary.put("fulfillment_rate_pct", Math.round(fulfillmentRate * 10.0) / 10.0);
             summary.put("total_purchased_from_superadmin_cases", totalPurchasedFromSuperadminCases);
             summary.put("total_purchased_from_superadmin_value", totalPurchasedFromSuperadminValue);
             summary.put("current_total_depot_stock", currentTotalDepotStock);

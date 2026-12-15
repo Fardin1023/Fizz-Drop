@@ -61,6 +61,17 @@ export const SupplierWalletModal: React.FC<SupplierWalletModalProps> = ({
     supplier_id: number;
     business_name: string;
     wallet_balance: number;
+    so_allocated_budget?: number;
+    so_deducted_amount?: number;
+    so_budgets?: Array<{
+      sales_officer_id: number;
+      so_name?: string;
+      so_code?: string;
+      assigned_area?: string;
+      allocated_budget: number;
+      deducted_amount: number;
+      remaining_budget: number;
+    }>;
     bank_name?: string;
     bank_account_number?: string;
     bank_account_name?: string;
@@ -93,7 +104,7 @@ export const SupplierWalletModal: React.FC<SupplierWalletModalProps> = ({
   const [bankAccountName, setBankAccountName] = useState<string>('');
   const [mobileBankingNumber, setMobileBankingNumber] = useState<string>('');
 
-  const [activeTab, setActiveTab] = useState<'topup' | 'pnl' | 'settings' | 'history'>('topup');
+  const [activeTab, setActiveTab] = useState<'budget' | 'pnl' | 'settings' | 'history'>('budget');
   const [txDatePreset, setTxDatePreset] = useState<'ALL' | 'TODAY' | 'YESTERDAY' | 'WEEK' | 'MONTH' | 'CUSTOM'>('ALL');
   const [txStartDate, setTxStartDate] = useState<string>('');
   const [txEndDate, setTxEndDate] = useState<string>('');
@@ -383,9 +394,9 @@ export const SupplierWalletModal: React.FC<SupplierWalletModalProps> = ({
             </div>
             <div>
               <h2 className="text-xl text-white-500 font-bold font-oswald tracking-wide flex items-center gap-2 ">
-                COMMERCIAL WALLET & TOP-UP
+                SO-ALLOCATED WALLET BUDGET
                 <span className="text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 font-sans px-2 py-0.5 rounded-full uppercase tracking-wider font-bold">
-                  Verified Depot
+                  SO Budget Managed
                 </span>
               </h2>
               <p className="text-xs text-slate-300 font-medium">
@@ -398,13 +409,13 @@ export const SupplierWalletModal: React.FC<SupplierWalletModalProps> = ({
           <div className="mt-4 p-4 rounded-2xl bg-white/5 border border-white/10 backdrop-blur-md flex items-center justify-between">
             <div>
               <span className="text-[11px] uppercase font-bold tracking-wider text-slate-300 block">
-                Available Wallet Balance
+                Available SO-Allocated Wallet Budget
               </span>
               <div className="flex items-baseline gap-2 mt-0.5">
                 <span className="text-3xl font-black font-oswald text-white">
                   ৳{currentBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                 </span>
-                <span className="text-xs text-slate-300 font-sans">BDT Credit</span>
+                <span className="text-xs text-slate-300 font-sans">BDT Remaining</span>
               </div>
             </div>
             <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
@@ -413,14 +424,14 @@ export const SupplierWalletModal: React.FC<SupplierWalletModalProps> = ({
           {/* Sub Navigation Tabs */}
           <div className="flex gap-2 mt-4 pt-2 border-t border-white/10 flex-wrap">
             <button
-              onClick={() => setActiveTab('topup')}
+              onClick={() => setActiveTab('budget')}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                activeTab === 'topup'
+                activeTab === 'budget'
                   ? 'bg-indigo-600 text-white shadow-md'
                   : 'text-slate-300 hover:text-white hover:bg-white/5'
               }`}
             >
-              Deposit & Top-up
+              SO Budget Allocation
             </button>
             <button
               onClick={() => setActiveTab('pnl')}
@@ -472,239 +483,92 @@ export const SupplierWalletModal: React.FC<SupplierWalletModalProps> = ({
             </div>
           )}
 
-          {/* 1. TOPUP TAB */}
-          {activeTab === 'topup' && (
-            <form onSubmit={handleTopup} className="space-y-4">
-              {requiredAmount && requiredAmount > currentBalance && (
-                <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
-                    <span>
-                      Order requires <strong>৳{requiredAmount.toFixed(2)}</strong>. Current shortfall is{' '}
-                      <strong>৳{(requiredAmount - currentBalance).toFixed(2)}</strong>.
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setAmount(Math.ceil(requiredAmount - currentBalance).toString())}
-                    className="px-2.5 py-1 bg-amber-600 text-white font-bold rounded-lg text-[10px] hover:bg-amber-700 transition"
-                  >
-                    Set Shortfall
-                  </button>
-                </div>
-              )}
-
-              {/* Deposit Amount & Quick Presets */}
-              <div>
-                <label className="block text-xs font-bold uppercase text-slate-700 tracking-wider mb-1.5">
-                  Deposit Amount (৳ BDT) *
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold font-oswald text-lg">
-                    ৳
-                  </span>
-                  <input
-                    type="number"
-                    min="100"
-                    step="100"
-                    required
-                    value={amount}
-                    onChange={(e) => setAmount(e.target.value)}
-                    placeholder="Enter deposit amount"
-                    className="w-full bg-slate-50 border border-slate-200 rounded-2xl pl-9 pr-4 py-3 text-base font-bold font-oswald text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-                  />
-                </div>
-                {/* Quick Presets */}
-                <div className="flex flex-wrap gap-2 mt-2">
-                  {['10000', '25000', '50000', '100000', '200000'].map((preset) => (
-                    <button
-                      key={preset}
-                      type="button"
-                      onClick={() => setAmount(preset)}
-                      className="px-3 py-1 rounded-xl bg-slate-100 hover:bg-indigo-50 hover:text-indigo-600 hover:border-indigo-200 border border-slate-200 text-xs font-semibold text-slate-600 transition-all"
-                    >
-                      +৳{Number(preset).toLocaleString()}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Payment Channel */}
-              <div>
-                <label className="block text-xs font-bold uppercase text-slate-700 tracking-wider mb-1.5">
-                  Deposit Channel / Method *
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {[
-                    { id: 'STRIPE_CARD', label: 'Stripe Card (Instant)', icon: CreditCard },
-                    { id: 'BANK_TRANSFER', label: 'Corporate Bank', icon: Building },
-                    { id: 'BKASH', label: 'bKash Merchant', icon: Smartphone },
-                    { id: 'NAGAD', label: 'Nagad Commercial', icon: Smartphone },
-                  ].map((method) => {
-                    const Icon = method.icon;
-                    const isSelected = paymentMethod === method.id;
-                    return (
-                      <button
-                        key={method.id}
-                        type="button"
-                        onClick={() => setPaymentMethod(method.id)}
-                        className={`p-3 rounded-2xl border text-center transition-all flex flex-col items-center gap-1.5 ${
-                          isSelected
-                            ? 'bg-indigo-50 border-indigo-500 text-indigo-700 font-bold shadow-sm'
-                            : 'bg-slate-50 border-slate-200 text-slate-600 hover:bg-white'
-                        }`}
-                      >
-                        <Icon className={`w-4 h-4 ${isSelected ? 'text-indigo-600' : 'text-slate-400'}`} />
-                        <span className="text-[11px]">{method.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Dynamic details section depending on whether Stripe or Manual MFS/Bank is selected */}
-              {paymentMethod === 'STRIPE_CARD' ? (
-                <div className="p-4 rounded-2xl bg-gradient-to-r from-indigo-50 via-purple-50 to-cyan-50 border border-indigo-200/80 space-y-2.5">
-                  <div className="flex items-center gap-2 text-indigo-900">
-                    <CreditCard className="w-5 h-5 text-indigo-600 shrink-0" />
-                    <span className="text-xs font-bold uppercase tracking-wider">
-                      Instant Automated Deposit via Stripe Elements
-                    </span>
-                  </div>
-                  <p className="text-xs text-indigo-700/90 leading-relaxed">
-                    Powered by Stripe PCI-DSS Level 1 compliance. Supports Visa, Mastercard, American Express, and corporate debit cards in Bangladeshi Taka (BDT). Funds are instantly credited to your commercial balance with automated receipt generation.
+          {/* 1. SO BUDGET ALLOCATION TAB */}
+          {activeTab === 'budget' && (
+            <div className="space-y-4">
+              <div className="p-3.5 rounded-2xl bg-indigo-50 border border-indigo-200 text-indigo-900 text-xs flex items-start gap-2.5">
+                <ShieldCheck className="w-4 h-4 text-indigo-600 shrink-0 mt-0.5" />
+                <div>
+                  <p className="font-bold">Sales Officer Allocated Wallet Budget</p>
+                  <p className="text-indigo-700 mt-0.5">
+                    Your wallet budget is set by your assigned Sales Officers and automatically deducted when stock is dispatched to outlets. Suppliers cannot manually add money to this wallet.
                   </p>
-                  <div className="flex items-center gap-2 text-[11px] text-slate-500 font-mono">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>256-bit SSL Encrypted • Zero Settlement Delay</span>
-                  </div>
                 </div>
-              ) : (
-                <>
-                  {/* Reference / Deposit Slip Code */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-bold uppercase text-slate-700 tracking-wider mb-1.5">
-                        Deposit Slip / Transaction Ref Code
-                      </label>
-                      <input
-                        type="text"
-                        value={referenceCode}
-                        onChange={(e) => setReferenceCode(e.target.value)}
-                        placeholder="e.g. TR-982348 or Bank Slip No"
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold uppercase text-slate-700 tracking-wider mb-1.5">
-                        Deposit Remarks / Notes
-                      </label>
-                      <input
-                        type="text"
-                        value={notes}
-                        onChange={(e) => setNotes(e.target.value)}
-                        placeholder="Optional deposit remark"
-                        className="w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs font-medium text-slate-800 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 transition-all"
-                      />
-                    </div>
-                  </div>
+              </div>
 
-                  {/* Optional Quick Account Verification Fields */}
-                  <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-3">
-                    <span className="text-[11px] font-bold text-slate-700 uppercase tracking-wider block flex items-center gap-1.5">
-                      <ShieldCheck className="w-3.5 h-3.5 text-indigo-500" />
-                      Depot Banking Details (Saved to Profile)
-                    </span>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                      <div>
-                        <label className="text-[10px] uppercase font-semibold text-slate-500 block mb-1">
-                          Bank Name
-                        </label>
-                        <input
-                          type="text"
-                          value={bankName}
-                          onChange={(e) => setBankName(e.target.value)}
-                          placeholder="e.g. Eastern Bank PLC"
-                          className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-indigo-500"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[10px] uppercase font-semibold text-slate-500 block mb-1">
-                          Bank Account Number
-                        </label>
-                        <input
-                          type="text"
-                          value={bankAccountNumber}
-                          onChange={(e) => setBankAccountNumber(e.target.value)}
-                          placeholder="e.g. 1041029384812"
-                          className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-indigo-500"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[10px] uppercase font-semibold text-slate-500 block mb-1">
-                          Account Holder Name
-                        </label>
-                        <input
-                          type="text"
-                          value={bankAccountName}
-                          onChange={(e) => setBankAccountName(e.target.value)}
-                          placeholder="e.g. Dhaka Logistics Beverage Ltd"
-                          className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-indigo-500"
-                        />
-                      </div>
-                      <div>
-                        <label className="text-[10px] uppercase font-semibold text-slate-500 block mb-1">
-                          Mobile Banking No (bKash/Nagad)
-                        </label>
-                        <input
-                          type="text"
-                          value={mobileBankingNumber}
-                          onChange={(e) => setMobileBankingNumber(e.target.value)}
-                          placeholder="e.g. 01700112233"
-                          className="w-full bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:outline-none focus:border-indigo-500"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </>
-              )}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+                  <span className="text-[10px] font-bold uppercase text-slate-500 block">Total SO Allocated</span>
+                  <span className="font-oswald text-xl font-black text-slate-900">
+                    ৳{Number(walletData?.so_allocated_budget ?? currentBalance).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200">
+                  <span className="text-[10px] font-bold uppercase text-rose-700 block">Deducted (Dispatched)</span>
+                  <span className="font-oswald text-xl font-black text-rose-800">
+                    ৳{Number(walletData?.so_deducted_amount ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                </div>
+                <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200">
+                  <span className="text-[10px] font-bold uppercase text-emerald-700 block">Remaining Budget</span>
+                  <span className="font-oswald text-xl font-black text-emerald-800">
+                    ৳{currentBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                  </span>
+                </div>
+              </div>
 
-              <div className="pt-2 flex justify-end gap-3">
+              <div className="rounded-2xl border border-slate-200 overflow-hidden">
+                <table className="w-full text-left text-xs">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                    <tr>
+                      <th className="py-2.5 px-3">Sales Officer</th>
+                      <th className="py-2.5 px-3">Area</th>
+                      <th className="py-2.5 px-3 text-right">Allocated</th>
+                      <th className="py-2.5 px-3 text-right">Deducted</th>
+                      <th className="py-2.5 px-3 text-right">Remaining</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {(!walletData?.so_budgets || walletData.so_budgets.length === 0) ? (
+                      <tr>
+                        <td colSpan={5} className="py-6 text-center text-slate-400">
+                          No Sales Officer budget has been allocated to your depot yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      walletData.so_budgets.map((b) => (
+                        <tr key={b.sales_officer_id} className="hover:bg-slate-50/70">
+                          <td className="py-2.5 px-3 font-bold text-slate-800">
+                            {b.so_name || ('SO #' + b.sales_officer_id)}
+                            {b.so_code && <span className="ml-1.5 text-[10px] font-mono text-slate-500">({b.so_code})</span>}
+                          </td>
+                          <td className="py-2.5 px-3 text-slate-600">{b.assigned_area || '—'}</td>
+                          <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-800">
+                            ৳{Number(b.allocated_budget || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-mono font-bold text-rose-700">
+                            ৳{Number(b.deducted_amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-mono font-bold text-emerald-700">
+                            ৳{Number(b.remaining_budget || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
+                          </td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="pt-1 flex justify-end">
                 <button
                   type="button"
                   onClick={handleModalClose}
-                  className="px-4 py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 transition"
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
                 >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className={`px-6 py-2.5 rounded-xl text-white text-xs font-bold shadow-md flex items-center gap-2 transition disabled:opacity-50 ${
-                    paymentMethod === 'STRIPE_CARD'
-                      ? 'bg-gradient-to-r from-indigo-600 via-purple-600 to-indigo-700 hover:from-indigo-700 hover:to-purple-700 shadow-indigo-500/25'
-                      : 'bg-gradient-to-r from-indigo-600 to-indigo-700 hover:from-indigo-700 hover:to-indigo-800 shadow-indigo-500/20'
-                  }`}
-                >
-                  {submitting ? (
-                    <>
-                      <RefreshCw className="w-4 h-4 animate-spin" />
-                      <span>Processing Deposit...</span>
-                    </>
-                  ) : paymentMethod === 'STRIPE_CARD' ? (
-                    <>
-                      <CreditCard className="w-4 h-4" />
-                      <span>Pay ৳{Number(amount || 0).toLocaleString()} with Stripe Card (Instant)</span>
-                    </>
-                  ) : (
-                    <>
-                      <PlusCircle className="w-4 h-4" />
-                      <span>Confirm & Deposit Funds</span>
-                    </>
-                  )}
+                  Close
                 </button>
               </div>
-            </form>
+            </div>
           )}
 
           {/* 2. SETTINGS TAB */}

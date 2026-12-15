@@ -285,13 +285,6 @@ public class RequisitionProcessingService {
         List<SupplierProfile> all = supplierProfileRepository.findAll();
         if (!all.isEmpty()) {
             SupplierProfile profile = all.get(0);
-            if (profile.getWalletBalance() == null || profile.getWalletBalance().compareTo(java.math.BigDecimal.ZERO) <= 0) {
-                profile.setWalletBalance(new java.math.BigDecimal("100000.00"));
-                supplierProfileRepository.saveAndFlush(profile);
-                try {
-                    jdbcTemplate.update("UPDATE supplier_profiles SET wallet_balance = ?, updated_at = NOW() WHERE id = ?", profile.getWalletBalance(), profile.getId());
-                } catch (Exception ignored) {}
-            }
             enrichProfile(profile);
             return profile;
         }
@@ -677,18 +670,20 @@ public class RequisitionProcessingService {
         java.math.BigDecimal vatMultiplier = java.math.BigDecimal.valueOf(1.05);
         java.math.BigDecimal totalWithVat = totalAmount.multiply(vatMultiplier).setScale(2, java.math.RoundingMode.HALF_UP);
 
-        // Commercial Wallet Validation: Supplier can buy stocks based on their wallet amount
-        java.math.BigDecimal currentWallet = profile.getWalletBalance() != null ? profile.getWalletBalance() : java.math.BigDecimal.ZERO;
+        // Commercial Wallet Validation: Supplier wallet budget is allocated by Sales Officers
+        java.math.BigDecimal currentWallet = getSoWalletRemainingBudget(profile.getId());
         if (currentWallet.compareTo(totalWithVat) < 0) {
             requisitionRepository.delete(savedReq);
-            throw new IllegalArgumentException("Insufficient wallet balance (৳" + currentWallet.toPlainString() + "). Requisition order requires ৳" + totalWithVat.toPlainString() + ". Please deposit funds into your supplier commercial wallet before purchasing stocks.");
+            throw new IllegalArgumentException("Insufficient SO-allocated wallet budget (৳" + currentWallet.toPlainString() + "). Requisition order requires ৳" + totalWithVat.toPlainString() + ". Please request a higher budget allocation from your Sales Officer.");
         }
 
-        // Deduct order amount directly from Supplier's Commercial Wallet
-        profile.setWalletBalance(currentWallet.subtract(totalWithVat));
+        // Deduct order amount from SO-allocated budget (so_supplier_budgets) & log itemized product spend
+        deductFromSoSupplierBudgets(profile.getId(), totalWithVat, savedReq.getRequisitionCode(), items, profile.getPrimaryDistrictId());
+        java.math.BigDecimal updatedWallet = getSoWalletRemainingBudget(profile.getId());
+        profile.setWalletBalance(updatedWallet);
         supplierProfileRepository.saveAndFlush(profile);
         try {
-            jdbcTemplate.update("UPDATE supplier_profiles SET wallet_balance = ?, updated_at = NOW() WHERE id = ?", profile.getWalletBalance(), profile.getId());
+            jdbcTemplate.update("UPDATE supplier_profiles SET wallet_balance = ?, updated_at = NOW() WHERE id = ?", updatedWallet, profile.getId());
         } catch (Exception ignored) {}
 
         savedReq.setTotalAmount(totalWithVat);
@@ -1362,7 +1357,114 @@ public class RequisitionProcessingService {
         }
     }
 
+    private Map<String, Object> getSoWalletBudgetSummary(Long supplierId) {
+        Map<String, Object> summary = new HashMap<>();
+        java.math.BigDecimal totalAllocated = java.math.BigDecimal.ZERO;
+        java.math.BigDecimal totalDeducted = java.math.BigDecimal.ZERO;
+        List<Map<String, Object>> rows = new ArrayList<>();
+        if (supplierId != null) {
+            try {
+                rows = jdbcTemplate.queryForList(
+                    "SELECT b.sales_officer_id, so.name AS so_name, so.officer_code AS so_code, so.assigned_area, " +
+                    "COALESCE(b.allocated_budget, 0) AS allocated_budget, " +
+                    "COALESCE(b.deducted_amount, 0) AS deducted_amount, " +
+                    "GREATEST(COALESCE(b.allocated_budget, 0) - COALESCE(b.deducted_amount, 0), 0) AS remaining_budget, " +
+                    "b.updated_at " +
+                    "FROM so_supplier_budgets b " +
+                    "LEFT JOIN sales_officers so ON so.id = b.sales_officer_id " +
+                    "WHERE b.supplier_id = ? " +
+                    "ORDER BY b.allocated_budget DESC, b.id ASC",
+                    supplierId
+                );
+                for (Map<String, Object> r : rows) {
+                    if (r.get("allocated_budget") != null) {
+                        totalAllocated = totalAllocated.add(new java.math.BigDecimal(r.get("allocated_budget").toString()));
+                    }
+                    if (r.get("deducted_amount") != null) {
+                        totalDeducted = totalDeducted.add(new java.math.BigDecimal(r.get("deducted_amount").toString()));
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+        java.math.BigDecimal remaining = totalAllocated.subtract(totalDeducted);
+        if (remaining.compareTo(java.math.BigDecimal.ZERO) < 0) {
+            remaining = java.math.BigDecimal.ZERO;
+        }
+        summary.put("total_allocated", totalAllocated);
+        summary.put("total_deducted", totalDeducted);
+        summary.put("remaining_budget", remaining);
+        summary.put("so_budgets", rows);
+        return summary;
+    }
+
+    private java.math.BigDecimal getSoWalletRemainingBudget(Long supplierId) {
+        return (java.math.BigDecimal) getSoWalletBudgetSummary(supplierId).get("remaining_budget");
+    }
+
+    private void deductFromSoSupplierBudgets(Long supplierId, java.math.BigDecimal amountToDeduct, String referenceCode, List<StockRequisitionItem> items, Long districtId) {
+        if (supplierId == null || amountToDeduct == null || amountToDeduct.compareTo(java.math.BigDecimal.ZERO) <= 0) {
+            return;
+        }
+        try {
+            List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT id, sales_officer_id, COALESCE(allocated_budget, 0) AS allocated_budget, COALESCE(deducted_amount, 0) AS deducted_amount " +
+                "FROM so_supplier_budgets WHERE supplier_id = ? " +
+                "ORDER BY GREATEST(COALESCE(allocated_budget, 0) - COALESCE(deducted_amount, 0), 0) DESC, id ASC",
+                supplierId
+            );
+            java.math.BigDecimal remainingToDeduct = amountToDeduct;
+            Long primarySoId = null;
+            for (int i = 0; i < rows.size() && remainingToDeduct.compareTo(java.math.BigDecimal.ZERO) > 0; i++) {
+                Map<String, Object> r = rows.get(i);
+                Long rowId = ((Number) r.get("id")).longValue();
+                Long rowSoId = r.get("sales_officer_id") != null ? ((Number) r.get("sales_officer_id")).longValue() : null;
+                java.math.BigDecimal alloc = new java.math.BigDecimal(r.get("allocated_budget").toString());
+                java.math.BigDecimal ded = new java.math.BigDecimal(r.get("deducted_amount").toString());
+                java.math.BigDecimal avail = alloc.subtract(ded);
+                if (avail.compareTo(java.math.BigDecimal.ZERO) <= 0 && i < rows.size() - 1) {
+                    continue;
+                }
+                java.math.BigDecimal slice = (i == rows.size() - 1 || avail.compareTo(remainingToDeduct) >= 0)
+                        ? remainingToDeduct
+                        : avail;
+                if (slice.compareTo(java.math.BigDecimal.ZERO) > 0) {
+                    jdbcTemplate.update(
+                        "UPDATE so_supplier_budgets SET deducted_amount = COALESCE(deducted_amount, 0) + ?, updated_at = NOW() WHERE id = ?",
+                        slice, rowId
+                    );
+                    if (primarySoId == null) primarySoId = rowSoId;
+                    remainingToDeduct = remainingToDeduct.subtract(slice);
+                }
+            }
+            if (primarySoId != null && items != null) {
+                Long distId = districtId != null ? districtId : 1L;
+                java.math.BigDecimal vatMult = java.math.BigDecimal.valueOf(1.05);
+                for (StockRequisitionItem ir : items) {
+                    Product p = productRepository.findById(ir.getProductId()).orElse(null);
+                    String prodName = p != null
+                            ? (p.getBrand() + " " + (p.getFlavorVariant() != null ? p.getFlavorVariant() : "")).trim()
+                            : ("Product #" + ir.getProductId());
+                    Optional<DistrictProductPricing> dpp = districtProductPricingRepository.findByDistrictIdAndProductId(distId, ir.getProductId());
+                    java.math.BigDecimal baseRate = dpp.map(DistrictProductPricing::getSupplierPrice)
+                            .orElse(p != null ? (p.getSupplierPrice() != null ? p.getSupplierPrice() : p.getBasePrice()) : java.math.BigDecimal.ZERO);
+                    if (baseRate == null) baseRate = java.math.BigDecimal.ZERO;
+                    java.math.BigDecimal unitRateWithVat = baseRate.multiply(vatMult).setScale(2, java.math.RoundingMode.HALF_UP);
+                    int qty = ir.getRequestedQuantity() != null ? ir.getRequestedQuantity() : 0;
+                    java.math.BigDecimal itemAmt = unitRateWithVat.multiply(java.math.BigDecimal.valueOf(qty)).setScale(2, java.math.RoundingMode.HALF_UP);
+                    jdbcTemplate.update(
+                        "INSERT INTO so_budget_deduction_logs (sales_officer_id, supplier_id, deduction_type, reference_code, product_name, outlet_name, quantity, unit_rate, amount, status, created_at) " +
+                        "VALUES (?, ?, 'SUPERADMIN_PURCHASE', ?, ?, NULL, ?, ?, ?, 'PENDING', CURRENT_TIMESTAMP)",
+                        primarySoId, supplierId, referenceCode, prodName, qty, unitRateWithVat, itemAmt
+                    );
+                }
+            }
+        } catch (Exception ex) {
+            System.err.println("[RequisitionProcessingService] Failed to deduct from so_supplier_budgets: " + ex.getMessage());
+        }
+    }
+
     private void enrichProfile(SupplierProfile profile) {
+        profile.setWalletBalance(getSoWalletRemainingBudget(profile.getId()));
         if (profile.getPrimaryDistrictId() != null) {
             districtRepository.findById(profile.getPrimaryDistrictId()).ifPresent(d -> {
                 profile.setDistrictName(d.getName());
@@ -2060,10 +2162,7 @@ public class RequisitionProcessingService {
                 txList
         );
         finSummary.setTotalDeposited(totalDeposited);
-        SupplierProfile spObj = supplierProfileRepository.findById(supplierId).orElse(null);
-        if (spObj != null && spObj.getWalletBalance() != null) {
-            finSummary.setWalletBalance(spObj.getWalletBalance());
-        }
+        finSummary.setWalletBalance(getSoWalletRemainingBudget(supplierId));
         return finSummary;
     }
 
@@ -2100,10 +2199,17 @@ public class RequisitionProcessingService {
         SupplierProfile profile = resolveSupplierProfile(userId, supplierIdParam);
         List<SupplierTransaction> txList = supplierTransactionRepository.findBySupplierIdOrderByCreatedAtDesc(profile.getId());
 
+        Map<String, Object> soBudgetSummary = getSoWalletBudgetSummary(profile.getId());
+        java.math.BigDecimal soRemainingBudget = (java.math.BigDecimal) soBudgetSummary.get("remaining_budget");
+
         Map<String, Object> res = new HashMap<>();
         res.put("supplier_id", profile.getId());
         res.put("business_name", profile.getBusinessName());
-        res.put("wallet_balance", profile.getWalletBalance() != null ? profile.getWalletBalance() : java.math.BigDecimal.ZERO);
+        res.put("wallet_balance", soRemainingBudget);
+        res.put("so_allocated_budget", soBudgetSummary.get("total_allocated"));
+        res.put("so_deducted_amount", soBudgetSummary.get("total_deducted"));
+        res.put("so_budgets", soBudgetSummary.get("so_budgets"));
+        res.put("topup_disabled", true);
         res.put("bank_name", profile.getBankName());
         res.put("bank_account_number", profile.getBankAccountNumber());
         res.put("bank_account_name", profile.getBankAccountName());
@@ -2147,7 +2253,7 @@ public class RequisitionProcessingService {
         paymentOptions.add(nagadOpt);
 
         res.put("payment_options", paymentOptions);
-        res.put("stripe_enabled", true);
+        res.put("stripe_enabled", false);
         res.put("stripe_publishable_key", stripePublishableKey);
 
         // Calculate Supplier P&L (Profit and Loss)
@@ -2237,70 +2343,7 @@ public class RequisitionProcessingService {
 
     @Transactional
     public Map<String, Object> topupSupplierWallet(Long userId, Long supplierIdParam, Map<String, Object> payload) {
-        SupplierProfile profile = resolveSupplierProfile(userId, supplierIdParam);
-        if (payload == null || !payload.containsKey("amount")) {
-            throw new IllegalArgumentException("Deposit amount is required.");
-        }
-
-        Object amtObj = payload.get("amount");
-        java.math.BigDecimal amount;
-        try {
-            amount = new java.math.BigDecimal(amtObj.toString());
-        } catch (Exception e) {
-            throw new IllegalArgumentException("Invalid top-up amount format.");
-        }
-
-        if (amount.compareTo(java.math.BigDecimal.ZERO) <= 0) {
-            throw new IllegalArgumentException("Top-up deposit amount must be greater than zero.");
-        }
-
-        String paymentMethod = payload.get("payment_method") != null ? payload.get("payment_method").toString().trim() : "BANK_TRANSFER";
-        String referenceCode = payload.get("reference_code") != null ? payload.get("reference_code").toString().trim() : ("DEP-" + System.currentTimeMillis());
-        String notes = payload.get("notes") != null ? payload.get("notes").toString().trim() : ("Commercial Wallet deposit via " + paymentMethod);
-
-        // Optionally update banking/MFS credentials if provided in top-up modal
-        if (payload.get("bank_name") != null && !payload.get("bank_name").toString().trim().isEmpty()) {
-            profile.setBankName(payload.get("bank_name").toString().trim());
-        }
-        if (payload.get("bank_account_number") != null && !payload.get("bank_account_number").toString().trim().isEmpty()) {
-            profile.setBankAccountNumber(payload.get("bank_account_number").toString().trim());
-        }
-        if (payload.get("bank_account_name") != null && !payload.get("bank_account_name").toString().trim().isEmpty()) {
-            profile.setBankAccountName(payload.get("bank_account_name").toString().trim());
-        }
-        if (payload.get("mobile_banking_number") != null && !payload.get("mobile_banking_number").toString().trim().isEmpty()) {
-            profile.setMobileBankingNumber(payload.get("mobile_banking_number").toString().trim());
-        }
-
-        java.math.BigDecimal currentWallet = profile.getWalletBalance() != null ? profile.getWalletBalance() : java.math.BigDecimal.ZERO;
-        java.math.BigDecimal newBalance = currentWallet.add(amount);
-        profile.setWalletBalance(newBalance);
-        supplierProfileRepository.saveAndFlush(profile);
-        try {
-            jdbcTemplate.update("UPDATE supplier_profiles SET wallet_balance = ?, updated_at = NOW() WHERE id = ?", newBalance, profile.getId());
-        } catch (Exception ignored) {}
-
-        SupplierTransaction tx = new SupplierTransaction(
-                "TXN-TOPUP-" + System.currentTimeMillis() + "-" + (100 + new Random().nextInt(900)),
-                profile.getId(),
-                null,
-                null,
-                referenceCode,
-                "WALLET_TOPUP",
-                "CREDIT",
-                amount,
-                paymentMethod,
-                notes,
-                "COMPLETED"
-        );
-        supplierTransactionRepository.saveAndFlush(tx);
-
-        Map<String, Object> result = new HashMap<>();
-        result.put("success", true);
-        result.put("message", "Wallet topped up successfully with ৳" + amount.toPlainString());
-        result.put("wallet_balance", newBalance);
-        result.put("transaction", tx);
-        return result;
+        throw new IllegalStateException("Supplier wallet budget is allocated exclusively by Sales Officers. Manual wallet top-ups are disabled.");
     }
 
     @Transactional
@@ -2327,7 +2370,7 @@ public class RequisitionProcessingService {
         Map<String, Object> res = new HashMap<>();
         res.put("success", true);
         res.put("message", "Wallet settings updated successfully.");
-        res.put("wallet_balance", profile.getWalletBalance() != null ? profile.getWalletBalance() : java.math.BigDecimal.ZERO);
+        res.put("wallet_balance", getSoWalletRemainingBudget(profile.getId()));
         res.put("bank_name", profile.getBankName());
         res.put("bank_account_number", profile.getBankAccountNumber());
         res.put("bank_account_name", profile.getBankAccountName());

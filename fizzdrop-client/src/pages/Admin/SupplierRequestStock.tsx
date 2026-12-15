@@ -302,7 +302,7 @@ export const SupplierRequestStock: React.FC<SupplierRequestStockProps> = ({
     }
 
     if (grandTotal > walletBalance) {
-      setErrorMsg(`Insufficient Commercial Wallet Balance! Your available balance is ৳${walletBalance.toFixed(2)}, but this requisition order requires ৳${grandTotal.toFixed(2)}. Shortfall: ৳${(grandTotal - walletBalance).toFixed(2)}. Please top up your wallet.`);
+      setErrorMsg(`Insufficient SO-Allocated Wallet Budget! Your available budget is ৳${walletBalance.toFixed(2)}, but this requisition order requires ৳${grandTotal.toFixed(2)}. Shortfall: ৳${(grandTotal - walletBalance).toFixed(2)}. Please request a higher budget allocation from your Sales Officer.`);
       setIsWalletModalOpen(true);
       return;
     }
@@ -869,7 +869,7 @@ export const SupplierRequestStock: React.FC<SupplierRequestStockProps> = ({
                 <div className="flex items-center gap-1.5">
                   <Wallet className={`w-4 h-4 ${grandTotal > walletBalance && selectedEntries.length > 0 ? 'text-rose-600' : 'text-emerald-600'}`} />
                   <span className="text-[11px] font-bold uppercase tracking-wider">
-                    Commercial Depot Wallet
+                    SO-Allocated Wallet Budget
                   </span>
                 </div>
                 <button
@@ -880,7 +880,7 @@ export const SupplierRequestStock: React.FC<SupplierRequestStockProps> = ({
                   }}
                   className="text-[10px] font-bold px-2 py-0.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white transition cursor-pointer shadow-2xs"
                 >
-                  + Top Up
+                  View Budget
                 </button>
               </div>
 
@@ -965,7 +965,7 @@ export const SupplierRequestStock: React.FC<SupplierRequestStockProps> = ({
                 className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-amber-600 via-rose-600 to-indigo-700 hover:from-amber-500 hover:to-indigo-600 text-white font-bold text-xs shadow-md shadow-rose-500/20 flex items-center justify-center gap-2 transition-all cursor-pointer active:scale-95"
               >
                 <Wallet className="w-4 h-4" />
-                <span>Top Up Wallet (+৳{(grandTotal - walletBalance).toFixed(2)}) & Place Order</span>
+                <span>Insufficient SO Budget (Shortfall: ৳{(grandTotal - walletBalance).toFixed(2)})</span>
               </button>
             ) : (
               <button

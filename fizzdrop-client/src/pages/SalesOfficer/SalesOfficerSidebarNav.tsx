@@ -26,6 +26,7 @@ import {
   Briefcase,
   GitBranch,
   History,
+  Wallet,
 } from 'lucide-react';
 import salesOfficerLogo from '../../assets/img/sales-officer-logo.jpg';
 
@@ -38,11 +39,11 @@ export type SalesOfficerTab =
   | 'profit-ledger'
   | 'distributions'
   | 'outlets'
-  | 'supplier-purchases'
   | 'offers'
   | 'psr-team'
   | 'chain-of-so'
   | 'history-logs'
+  | 'supplier-budgets'
   | 'supplier-link';
 
 interface SalesOfficerSidebarNavProps {
@@ -132,18 +133,18 @@ export const SalesOfficerSidebarNav: React.FC<SalesOfficerSidebarNavProps> = ({
       sublabel: 'Outlet Purchase Audit',
       icon: History,
     },
+    {
+      id: 'supplier-budgets',
+      label: 'Supplier Budgets',
+      sublabel: 'Distribute SO Budget',
+      icon: Wallet,
+    },
 
     {
       id: 'fleet-tracking',
       label: 'Fleet Tracking',
       sublabel: `Live Fleet Map (${fleetCount})`,
       icon: Navigation,
-    },
-    {
-      id: 'supplier-purchases',
-      label: 'Supplier Purchases',
-      sublabel: 'Bought from Suppliers',
-      icon: Receipt,
     },
     {
       id: 'distributions',
@@ -199,7 +200,6 @@ export const SalesOfficerSidebarNav: React.FC<SalesOfficerSidebarNavProps> = ({
     { id: 'overview', label: 'Home', icon: Home },
     { id: 'requests', label: 'Requests', icon: Send },
     { id: 'fleet-tracking', label: 'Fleet Tracker', icon: Navigation },
-    { id: 'network', label: 'Suppliers', icon: Briefcase },
   ];
 
   const primaryIds = new Set(primaryMobileTabs.map((t) => t.id));
@@ -214,7 +214,7 @@ export const SalesOfficerSidebarNav: React.FC<SalesOfficerSidebarNavProps> = ({
         className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur-md border-t border-[#D7DEE8] shadow-lg px-2 py-1.5"
         aria-label="Sales Officer Mobile Navigation"
       >
-        <div className="grid grid-cols-5 gap-1">
+        <div className="grid grid-cols-4 gap-1">
           {primaryMobileTabs.map((item) => {
             const Icon = item.icon;
             const isActive = activeTab === item.id;

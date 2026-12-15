@@ -89,6 +89,16 @@ export const SuperadminSidebarNav: React.FC<SuperadminSidebarNavProps> = ({
   const [isExpanded, setIsExpanded] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 1024 : true
   );
+
+  useEffect(() => {
+    const handleResize = () => {
+      if (window.innerWidth < 1024) {
+        setIsExpanded(false);
+      }
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
   const [hoveredCategory, setHoveredCategory] = useState<string | null>(null);
   const [isProfileHovered, setIsProfileHovered] = useState<boolean>(false);
   const flyoutTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -336,7 +346,7 @@ export const SuperadminSidebarNav: React.FC<SuperadminSidebarNavProps> = ({
 
         {/* ================= 2. EXPANDED CLEAN WARM-CREAM DRAWER ================= */}
         {isExpanded && (
-          <div className="absolute left-[62px] top-0 z-50 lg:static w-[230px] sm:w-72 bg-[#FFFDF7] rounded-[28px] sm:rounded-[32px] p-4 sm:p-5 shadow-2xl border border-[#D9CBB8] flex flex-col justify-between min-h-[480px] sm:min-h-[580px] lg:min-h-[640px] lg:ml-2 animate-fade-in transition-all duration-300">
+          <div className="hidden lg:flex absolute left-[62px] top-0 z-50 lg:static w-[230px] sm:w-72 bg-[#FFFDF7] rounded-[28px] sm:rounded-[32px] p-4 sm:p-5 shadow-2xl border border-[#D9CBB8] flex-col justify-between min-h-[480px] sm:min-h-[580px] lg:min-h-[640px] lg:ml-2 animate-fade-in transition-all duration-300">
             <div>
               {/* Header: "Admin" with Status Indicator */}
               <div className="flex items-center justify-between pb-4 border-b border-[#E5DECF] mb-4">

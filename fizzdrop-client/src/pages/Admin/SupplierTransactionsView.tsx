@@ -385,12 +385,10 @@ export const SupplierTransactionsView: React.FC = () => {
         <div 
           onClick={() => setIsWalletModalOpen(true)}
           className="p-5 rounded-3xl bg-gradient-to-br from-indigo-900 via-slate-900 to-indigo-950 text-white shadow-xs space-y-2 relative overflow-hidden cursor-pointer hover:shadow-md transition-all group"
-          title="Click to manage Commercial Digital Wallet & Top-Up"
+          title="Click to view SO-Allocated Wallet Budget & Settings"
         >
           <div className="flex items-center justify-between text-indigo-300">
-            <span className="text-[10px] font-bold uppercase tracking-wider">
-              Commercial Wallet
-            </span>
+            <span className="text-[10px] font-bold uppercase tracking-wider">-Allocated Wallet Budget            </span>
             <div className="p-2 rounded-xl bg-white/10 text-indigo-300 group-hover:bg-indigo-600 group-hover:text-white transition-all">
               <Wallet className="w-4 h-4" />
             </div>
@@ -399,8 +397,8 @@ export const SupplierTransactionsView: React.FC = () => {
             {formatCurrency(financialSummary.wallet_balance || 0)}
           </div>
           <div className="text-[11px] text-indigo-200/80 flex items-center justify-between">
-            <span>Available credit</span>
-            <span className="underline text-[10px] text-indigo-300 font-semibold group-hover:text-white">Top-Up &rarr;</span>
+            <span>Allocated by Sales Officers</span>
+            <span className="underline text-[10px] text-indigo-300 font-semibold group-hover:text-white">View Details &rarr;</span>
           </div>
         </div>
 

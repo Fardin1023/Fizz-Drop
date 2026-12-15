@@ -557,7 +557,10 @@ export const SalesOfficerPsrFleetSection: React.FC<SalesOfficerPsrFleetSectionPr
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {filteredPsrs.map((psr) => {
                 const isActive = (psr.status || 'ACTIVE').toUpperCase() === 'ACTIVE';
-                const outletsCount = psr.allotted_outlet_ids ? psr.allotted_outlet_ids.length : (psr.outlet_count || 0);
+                const outletsCount = Math.max(
+                  psr.outlet_count || 0,
+                  psr.allotted_outlet_ids ? psr.allotted_outlet_ids.length : 0
+                );
                 const targetCases = psr.target_cases || 50;
                 const achievedCases = psr.achieved_cases || 0;
                 const progressPct = Math.min(100, Math.round((achievedCases / targetCases) * 100));

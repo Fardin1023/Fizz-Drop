@@ -8,7 +8,7 @@ import {
   ChevronRight,
   ShieldCheck,
 } from 'lucide-react';
-import { formatOunces } from '../../utils/formatOunces';
+import { formatOunces, formatTotalOunces } from '../../utils/formatOunces';
 
 interface SoSupplierPurchasesLedgerProps {
   purchases: any[];
@@ -563,6 +563,7 @@ export const SoSupplierPurchasesLedger: React.FC<SoSupplierPurchasesLedgerProps>
                 <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Purchased From Supplier</th>
                 <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Product &amp; Size</th>
                 <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Quantity</th>
+                <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Quantity Oz</th>
                 <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Unit Rate</th>
                 <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Total Amount</th>
                 <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-center whitespace-nowrap">Status</th>
@@ -571,7 +572,7 @@ export const SoSupplierPurchasesLedger: React.FC<SoSupplierPurchasesLedgerProps>
             <tbody>
               {filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-8 px-4 text-center text-xs text-slate-500 border border-slate-300">
+                  <td colSpan={9} className="py-8 px-4 text-center text-xs text-slate-500 border border-slate-300">
                     No supplier purchase records match the selected filters.
                   </td>
                 </tr>
@@ -595,6 +596,9 @@ export const SoSupplierPurchasesLedger: React.FC<SoSupplierPurchasesLedgerProps>
                     </td>
                     <td className="py-2 px-3 text-right font-mono font-bold text-zinc-900 border border-slate-300 whitespace-nowrap">
                       {row.quantity.toLocaleString()} cases
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono font-bold text-[#1B4332] border border-slate-300 whitespace-nowrap">
+                      {formatTotalOunces(row.quantity, row.size_volume)}
                     </td>
                     <td className="py-2 px-3 text-right font-mono text-slate-600 border border-slate-300 whitespace-nowrap">
                       ৳{formatMoney(row.unit_price)}
@@ -620,6 +624,7 @@ export const SoSupplierPurchasesLedger: React.FC<SoSupplierPurchasesLedgerProps>
                   <td className="py-2 px-3 text-right border border-slate-300 whitespace-nowrap">
                     {totals.cases.toLocaleString()} cases
                   </td>
+                  <td className="py-2 px-3 border border-slate-300" />
                   <td className="py-2 px-3 border border-slate-300" />
                   <td className="py-2 px-3 text-right border border-slate-300 whitespace-nowrap">
                     ৳{formatMoney(totals.worth)}

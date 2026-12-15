@@ -1,7 +1,7 @@
 import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import { useAuth } from '../../context/AuthContext';
 import React, { useState, useEffect, useMemo } from 'react';
-import { formatOunces, formatTotalOunces } from '../../utils/formatOunces';
+import { formatTotalOunces } from '../../utils/formatOunces';
 import {
   PackageCheck,
   Truck,
@@ -311,8 +311,8 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
         </div>
       </div>
 
-      {/* Primary KPI Metrics Grid (5 Key Operational Indicators) */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-2.5 sm:gap-3">
+      {/* Primary KPI Metrics Grid (3 Key Operational Indicators) */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
         {/* Card 0: Stock Purchased from Superadmin */}
         <div className="bg-white rounded-2xl p-3 sm:p-3.5 border border-indigo-200/90 shadow-xs relative overflow-hidden group hover:shadow-sm transition-shadow bg-gradient-to-br from-white to-indigo-50/40">
           <div className="flex items-center justify-between">
@@ -333,30 +333,6 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
             </div>
             <p className="text-[10px] text-indigo-800/80 mt-1 font-medium truncate">
               {summary.categories_count || categoryBreakdown.length} Categories • {summary.current_total_depot_stock || 0} in Depot
-            </p>
-          </div>
-        </div>
-
-        {/* Card 1: Total Sold to Sales Officers */}
-        <div className="bg-white rounded-2xl p-3 sm:p-3.5 border border-slate-200/90 shadow-xs relative overflow-hidden group hover:shadow-sm transition-shadow">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-500">
-              Sold to SOs
-            </span>
-            <div className="w-7 h-7 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-              <PackageCheck className="w-3.5 h-3.5" />
-            </div>
-          </div>
-          <div className="mt-1.5">
-            <div className="font-oswald text-xl sm:text-2xl font-black text-slate-900 tracking-tight">
-              {summary.total_sold_units.toLocaleString()} <span className="text-[10px] font-sans text-slate-500 font-bold uppercase">Cases</span>
-            </div>
-            <div className="text-xs font-semibold text-blue-700 mt-0.5 flex items-center gap-1 font-mono">
-              <BadgeDollarSign className="w-3.5 h-3.5 text-blue-600" />
-              <span>৳{Number(summary.total_sold_value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-            </div>
-            <p className="text-[10px] text-slate-400 mt-1 truncate">
-              Wholesale sold to Sales Officers
             </p>
           </div>
         </div>
@@ -405,37 +381,6 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
             </div>
             <p className="text-[10px] text-amber-700/80 mt-1 truncate">
               Awaiting outlet delivery
-            </p>
-          </div>
-        </div>
-
-        {/* Card 4: Outlet Fulfillment Rate */}
-        <div className="col-span-2 lg:col-span-1 bg-white rounded-2xl p-3 sm:p-3.5 border border-purple-200/90 shadow-xs relative overflow-hidden group hover:shadow-sm transition-shadow bg-gradient-to-br from-white to-purple-50/30">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-purple-800">
-              Fulfillment Ratio
-            </span>
-            <div className="w-7 h-7 rounded-xl bg-purple-50 text-purple-600 border border-purple-200 flex items-center justify-center">
-              <TrendingUp className="w-3.5 h-3.5" />
-            </div>
-          </div>
-          <div className="mt-1.5 flex items-center justify-between gap-4 lg:block">
-            <div className="shrink-0">
-              <div className="font-oswald text-xl sm:text-2xl font-black text-purple-900 tracking-tight">
-                {summary.fulfillment_rate_pct.toFixed(1)}%
-              </div>
-              <p className="text-[10px] text-purple-700/80 mt-0.5 truncate lg:hidden">
-                Sold stock delivered to outlets
-              </p>
-            </div>
-            <div className="w-28 sm:w-36 lg:w-full bg-purple-100 rounded-full h-1.5 lg:mt-1.5 overflow-hidden shrink-0">
-              <div
-                className="bg-purple-600 h-1.5 rounded-full transition-all duration-500"
-                style={{ width: `${Math.min(100, summary.fulfillment_rate_pct)}%` }}
-              />
-            </div>
-            <p className="hidden lg:block text-[10px] text-purple-700/80 mt-1 truncate">
-              Sold stock delivered to outlets
             </p>
           </div>
         </div>
@@ -620,8 +565,9 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
                           <div className="font-bold text-sm text-slate-900 leading-tight truncate">
                             {p.brand} {p.flavor_variant}
                           </div>
-                          <div className="text-[10px] font-mono text-slate-500 mt-0.5 truncate">
-                            SKU: {p.sku || `FD-${p.product_id}`} {p.size_volume ? `• ${formatOunces(p.size_volume)}` : ''}
+                          <div className="text-xs font-medium text-slate-600 mt-0.5 truncate">
+                            {p.size_volume || 'Standard'}
+                            {p.packaging ? ` • ${p.packaging}` : ''}
                           </div>
                           <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#E3EDE5] text-[#101B14] border border-[#B8CBBE]">
                             <Tag className="w-2.5 h-2.5" /> {p.category || p.brand}
@@ -722,8 +668,9 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
                               <div className="font-bold text-slate-900 leading-tight">
                                 {p.brand} <span className="font-medium text-slate-600">{p.flavor_variant}</span>
                               </div>
-                              <div className="text-[10px] text-slate-400 font-mono mt-0.5">
-                                SKU: {p.sku || `FD-${p.product_id}`} {p.packaging ? `• ${p.packaging}` : ''} {p.size_volume ? `(${formatOunces(p.size_volume)})` : ''}
+                              <div className="text-xs font-medium text-slate-600 mt-0.5">
+                                {p.size_volume || 'Standard'}
+                                {p.packaging ? ` • ${p.packaging}` : ''}
                               </div>
                             </div>
                           </div>
@@ -748,7 +695,7 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
                         </td>
 
                         <td className="py-3.5 px-3 text-right font-mono font-bold text-[#1B4332] whitespace-nowrap">
-                          {formatTotalOunces(p.purchased_stock, p.size_volume)}
+                          {formatTotalOunces(p.current_depot_stock, p.size_volume)}
                         </td>
 
                         <td className="py-3.5 px-3 text-center">
@@ -839,25 +786,23 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
                   <th className="py-3 px-3">Category</th>
                   <th className="py-3 px-3 text-center">From Superadmin</th>
                   <th className="py-3 px-3 text-center">Depot Stock</th>
-                  <th className="py-3 px-3 text-right">Sold to Officers</th>
                   <th className="py-3 px-3 text-right">Dispatched to Outlets</th>
                   <th className="py-3 px-3 text-right">Buffer Pending</th>
-                  <th className="py-3 px-4">Fulfillment Ratio</th>
                   <th className="py-3 px-3 text-center">Status</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filteredProducts.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-10 text-center text-slate-400">
+                    <td colSpan={7} className="py-10 text-center text-slate-400">
                       No matching products found.
                     </td>
                   </tr>
                 ) : (
                   filteredProducts.map((p) => {
-                    const isFullyDispatched = p.sold_quantity > 0 && p.dispatched_quantity >= p.sold_quantity;
-                    const isPartiallyDispatched = p.dispatched_quantity > 0 && p.dispatched_quantity < p.sold_quantity;
-                    const isPending = p.sold_quantity > 0 && p.dispatched_quantity === 0;
+                    const isFullyDispatched = p.dispatched_quantity > 0 && p.remaining_quantity === 0;
+                    const isPartiallyDispatched = p.dispatched_quantity > 0 && p.remaining_quantity > 0;
+                    const isPending = p.dispatched_quantity === 0 && p.remaining_quantity > 0;
 
                     return (
                       <tr key={p.product_id} className="hover:bg-slate-50/70 transition-colors">
@@ -907,15 +852,6 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
                         </td>
 
                         <td className="py-3 px-3 text-right">
-                          <div className="font-oswald text-sm font-black text-slate-800">
-                            {p.sold_quantity.toLocaleString()}
-                          </div>
-                          <div className="text-[10px] font-mono text-slate-400">
-                            ৳{Number(p.sold_value || 0).toLocaleString()}
-                          </div>
-                        </td>
-
-                        <td className="py-3 px-3 text-right">
                           <div className="font-oswald text-sm font-black text-emerald-700">
                             {p.dispatched_quantity.toLocaleString()}
                           </div>
@@ -929,23 +865,6 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
                             {p.remaining_quantity.toLocaleString()}
                           </div>
                           <div className="text-[10px] text-slate-400">cases</div>
-                        </td>
-
-                        <td className="py-3 px-4 min-w-[140px]">
-                          <div className="flex items-center justify-between text-[10px] font-mono mb-1">
-                            <span className="font-bold text-slate-700">
-                              {p.dispatched_quantity} / {p.sold_quantity || 1}
-                            </span>
-                            <span className="font-bold text-purple-700">
-                              {p.fulfillment_pct}%
-                            </span>
-                          </div>
-                          <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
-                            <div
-                              className="bg-gradient-to-r from-emerald-500 to-indigo-600 h-1.5 rounded-full transition-all duration-300"
-                              style={{ width: `${Math.min(100, p.fulfillment_pct)}%` }}
-                            />
-                          </div>
                         </td>
 
                         <td className="py-3 px-3 text-center">
@@ -1002,13 +921,7 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
                   </span>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 mt-3.5 text-center">
-                  <div className="p-2 bg-slate-50 rounded-xl">
-                    <span className="text-[9px] font-bold uppercase text-slate-400 block">Sold</span>
-                    <span className="font-oswald text-base font-black text-slate-800">
-                      {o.sold_quantity}
-                    </span>
-                  </div>
+                <div className="grid grid-cols-2 gap-2 mt-3.5 text-center">
                   <div className="p-2 bg-emerald-50 rounded-xl border border-emerald-100">
                     <span className="text-[9px] font-bold uppercase text-emerald-700 block">Dispatched</span>
                     <span className="font-oswald text-base font-black text-emerald-800">
@@ -1022,25 +935,12 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
                     </span>
                   </div>
                 </div>
-
-                <div className="mt-3.5">
-                  <div className="flex items-center justify-between text-[10px] font-semibold text-slate-500 mb-1">
-                    <span>Outlet Delivery Progress</span>
-                    <span className="font-bold text-purple-700">{o.fulfillment_pct}%</span>
-                  </div>
-                  <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden">
-                    <div
-                      className="bg-purple-600 h-2 rounded-full transition-all duration-300"
-                      style={{ width: `${Math.min(100, o.fulfillment_pct)}%` }}
-                    />
-                  </div>
-                </div>
               </div>
 
               <div className="pt-3 border-t border-slate-100 mt-4 flex items-center justify-between text-[11px] text-slate-500">
                 <span>Phone: {o.phone || 'N/A'}</span>
                 <span className="font-mono font-semibold text-slate-700">
-                  ৳{Number(o.sold_value || 0).toLocaleString()}
+                  ৳{Number(o.dispatched_value || 0).toLocaleString()}
                 </span>
               </div>
             </div>

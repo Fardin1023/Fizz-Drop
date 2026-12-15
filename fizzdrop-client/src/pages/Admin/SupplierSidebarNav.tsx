@@ -108,8 +108,8 @@ export const SupplierSidebarNav: React.FC<SupplierSidebarNavProps> = ({
     },
     {
       id: 'history' as SupplierTab,
-      label: 'Order History',
-      shortLabel: 'Order History',
+      label: 'Outlet History',
+      shortLabel: 'Outlet History',
       icon: ClipboardList,
     },
     {
@@ -252,16 +252,24 @@ export const SupplierSidebarNav: React.FC<SupplierSidebarNavProps> = ({
 
     <aside
       className={`hidden md:block shrink-0 select-none transition-all duration-300 ease-in-out ${
-        isCollapsed ? 'w-14 sm:w-[72px]' : 'w-44 sm:w-56 md:w-64 lg:w-72'
+        isCollapsed ? 'w-[76px]' : 'w-44 sm:w-56 md:w-64 lg:w-72'
       }`}
       aria-label="Supplier Primary Navigation"
     >
-      <div className="bg-[#DEFDEF]/95 backdrop-blur-xl rounded-2xl sm:rounded-[32px] p-2 sm:p-4 border border-[#BFC8C5] shadow-xl sticky top-3 sm:top-[58px] flex flex-col justify-between min-h-[480px] sm:min-h-[640px] transition-all">
+      <div
+        className={`bg-[#DEFDEF]/95 backdrop-blur-xl rounded-2xl sm:rounded-[32px] border border-[#BFC8C5] shadow-xl sticky top-3 sm:top-[58px] flex flex-col justify-between min-h-[480px] sm:min-h-[640px] transition-all overflow-hidden ${
+          isCollapsed ? 'p-2.5' : 'p-2 sm:p-4'
+        }`}
+      >
         {/* ================= TOP SECTION: TRAFFIC LIGHT DOTS & PROFILE CARD ================= */}
         <div>
           {/* macOS Style Window Traffic Light Dots & Collapse Toggle */}
-          <div className="flex items-center justify-between pb-2 sm:pb-3 px-1 border-b border-[#BFC8C5]/60 mb-2 sm:mb-3">
-            <div className="flex items-center gap-1 sm:gap-1.5">
+          <div
+            className={`flex items-center pb-2 sm:pb-3 px-1 border-b border-[#BFC8C5]/60 mb-2 sm:mb-3 ${
+              isCollapsed ? 'flex-col gap-1.5 justify-center' : 'justify-between'
+            }`}
+          >
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
               <span className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-[#FF5F56] shadow-2xs" />
               <span className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-[#FFBD2E] shadow-2xs" />
               <span className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-[#27C93F] shadow-2xs" />
@@ -269,7 +277,7 @@ export const SupplierSidebarNav: React.FC<SupplierSidebarNavProps> = ({
 
             <button
               onClick={() => setIsCollapsed(!isCollapsed)}
-              className="p-1 rounded-lg text-[#4A5852] hover:text-[#15221C] hover:bg-[#C8F1E8] transition-colors cursor-pointer spt-nav-toggle"
+              className="p-1 rounded-lg text-[#4A5852] hover:text-[#15221C] hover:bg-[#C8F1E8] transition-colors cursor-pointer spt-nav-toggle shrink-0"
               title={isCollapsed ? 'Expand navigation' : 'Collapse navigation'}
             >
               {isCollapsed ? (

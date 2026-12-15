@@ -304,7 +304,20 @@ export const SupplierDeliveryManagement: React.FC<SupplierDeliveryManagementProp
     const interval = setInterval(() => {
       fetchData(activeSupplierIdRef.current);
     }, 5000);
-    return () => clearInterval(interval);
+    let channel: BroadcastChannel | null = null;
+    try {
+      channel = new BroadcastChannel('fizzdrop_realtime_events');
+      channel.onmessage = (event) => {
+        const t = event.data?.type;
+        if (t === 'FLEET_RIDE_STARTED' || t === 'FLEET_STOP_DELIVERED' || t === 'FLEET_STOCKS_BOARDED') {
+          fetchData(activeSupplierIdRef.current);
+        }
+      };
+    } catch {}
+    return () => {
+      clearInterval(interval);
+      if (channel) channel.close();
+    };
   }, [userId]);
 
   // When subroute changes in new dispatch form, auto-select outlets with pending demands

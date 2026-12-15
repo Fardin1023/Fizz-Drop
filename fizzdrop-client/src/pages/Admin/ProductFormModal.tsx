@@ -50,7 +50,21 @@ const CATEGORIES = [
 ];
 
 const DRINK_PACKAGINGS = ['Can', 'Bottle', 'Glass Bottle', 'PET Bottle'];
-const DRINK_VOLUMES = ['250ml', '400ml', '500ml', '600ml', '1L', '1.5L', '2L'];
+const DRINK_VOLUMES = ['250ml', '400ml', '500ml', '600ml', '1L', '1.5L', '1750ml', '2L'];
+
+const computeDefaultBottlesPerCase = (size: string): number => {
+  if (!size || !size.trim()) return 24;
+  const s = size.trim().toLowerCase();
+  const match = s.match(/([0-9]+(?:\.[0-9]+)?)/);
+  if (!match) return 24;
+  const val = parseFloat(match[1]);
+  if (isNaN(val) || val <= 0) return 24;
+  const ml = s.includes('ml') ? val : s.includes('l') ? val * 1000 : val;
+  if (ml <= 600) return 24;
+  if (Math.abs(ml - 1000) < 1 || ml <= 1250) return 12;
+  if (Math.abs(ml - 1500) < 1 || ml <= 1600) return 9;
+  return 6; // 1750ml, 2000ml (2L), and larger
+};
 
 const PRESET_IMAGES = [
   { name: 'Pepsi', src: pepsiImg, group: 'Drinks' },
@@ -85,6 +99,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
   const [flavorVariant, setFlavorVariant] = useState('');
   const [packaging, setPackaging] = useState('Can');
   const [sizeVolume, setSizeVolume] = useState('250ml');
+  const [bottlesPerCase, setBottlesPerCase] = useState<string>('24');
+  const [bottlesManuallyEdited, setBottlesManuallyEdited] = useState(false);
   const [basePrice, setBasePrice] = useState<string>('30');
   const [supplierPrice, setSupplierPrice] = useState<string>('30');
   const [outletPrice, setOutletPrice] = useState<string>('34.50');
@@ -112,7 +128,11 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setCustomBrand(b || '');
       setFlavorVariant(productToEdit.flavor_variant || productToEdit.flavorVariant || productToEdit.product_name || productToEdit.name || '');
       setPackaging(productToEdit.packaging || 'Can');
-      setSizeVolume(productToEdit.size_volume || productToEdit.sizeVolume || '250ml');
+      const initSize = productToEdit.size_volume || productToEdit.sizeVolume || '250ml';
+      setSizeVolume(initSize);
+      const existingBpc = productToEdit.bottles_per_case ?? productToEdit.bottlesPerCase;
+      setBottlesPerCase(String(existingBpc && Number(existingBpc) > 0 ? existingBpc : computeDefaultBottlesPerCase(initSize)));
+      setBottlesManuallyEdited(Boolean(existingBpc && Number(existingBpc) > 0));
       setSku(productToEdit.sku || '');
       setSkuManuallyEdited(true);
 
@@ -142,6 +162,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       setFlavorVariant('Regular');
       setPackaging('Can');
       setSizeVolume('250ml');
+      setBottlesPerCase('24');
+      setBottlesManuallyEdited(false);
       setBasePrice('30');
       setSupplierPrice('30');
       setOutletPrice('34.50');
@@ -192,6 +214,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       if (!isEditing) {
         setPackaging('Can');
         setSizeVolume('250ml');
+        setBottlesPerCase('24');
+        setBottlesManuallyEdited(false);
         setCentralStock('1500');
         setFlavorVariant('Regular');
         const match = PRESET_IMAGES.find((p) => p.name.toLowerCase() === newCat.toLowerCase());
@@ -308,6 +332,10 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
       const catToSave = effectiveBrand || 'Beverage';
       const fullName = `${effectiveBrand} ${flavorVariant.trim()}`.trim();
 
+      const parsedBpc = parseInt(bottlesPerCase, 10);
+      const finalBottlesPerCase =
+        !isNaN(parsedBpc) && parsedBpc > 0 ? parsedBpc : computeDefaultBottlesPerCase(sizeVolume);
+
       const payload = {
         name: fullName,
         product_name: fullName,
@@ -316,8 +344,10 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
         flavor_variant: flavorVariant.trim(),
         flavorVariant: flavorVariant.trim(),
         packaging,
-        size_volume: sizeVolume,
-        sizeVolume,
+        size_volume: sizeVolume.trim(),
+        sizeVolume: sizeVolume.trim(),
+        bottles_per_case: finalBottlesPerCase,
+        bottlesPerCase: finalBottlesPerCase,
         sku: sku.trim(),
         base_price: priceNum,
         basePrice: priceNum,
@@ -372,7 +402,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
     <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 sm:p-6 overflow-y-auto bg-black/60 backdrop-blur-md animate-fade-in">
       <div className="relative w-full max-w-4xl bg-white dark:bg-zinc-900 rounded-3xl border border-zinc-200 dark:border-zinc-800 shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
         {/* Modal Header */}
-        <div className="flex items-center justify-between px-6 py-5 border-b border-zinc-200 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-950/40">
+        <div className="flex items-center justify-between px-6 py-5 border-b border-zinc-200 dark:border-zinc-800 bg-slate-50 dark:bg-zinc-900">
           <div className="flex items-center gap-3">
             <div
               className={`w-10 h-10 rounded-xl flex items-center justify-center ${
@@ -385,7 +415,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="font-oswald text-xl font-bold uppercase tracking-wide text-zinc-900 dark:text-zinc-50">
+                <h3 className="font-oswald text-xl font-bold uppercase tracking-wide text-slate-900 dark:text-white">
                   {isEditing ? 'Edit Product Specifications & Pricing' : 'Input Product Details'}
                 </h3>
                 {isEditing && (
@@ -394,7 +424,7 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                   </span>
                 )}
               </div>
-              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+              <p className="text-xs font-medium text-slate-700 dark:text-zinc-200 mt-0.5">
                 {isEditing
                   ? `Modify commercial pricing, central depot stock, SKU & specs for "${effectiveBrand} ${flavorVariant}"`
                   : 'Register beverage item under brand categories with multi-tier pricing and central stock'}
@@ -403,8 +433,11 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
           </div>
 
           <button
+            type="button"
             onClick={onClose}
-            className="p-2 rounded-xl text-zinc-400 hover:text-zinc-600 dark:hover:text-zinc-200 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+            style={{ backgroundColor: '#FFFFFF', color: '#334155', borderColor: '#CBD5E1' }}
+            className="p-2 rounded-xl border hover:opacity-85 transition-colors cursor-pointer"
+            aria-label="Close modal"
           >
             <X className="w-5 h-5" />
           </button>
@@ -492,8 +525,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
             </div>
           </div>
 
-          {/* 2. Product Name / Flavor Variant, Packaging, Size */}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          {/* 2. Product Name / Flavor Variant, Packaging, Size & Bottles per Case */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 mb-1.5">
                 Product Name / Variant *
@@ -528,17 +561,87 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
 
             <div>
               <label className="block text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400 mb-1.5">
-                Drink Size / Volume
+                Product Size / Volume *
               </label>
-              <select
+              <input
+                type="text"
+                list="drink-volume-presets"
                 value={sizeVolume}
-                onChange={(e) => setSizeVolume(e.target.value)}
+                onChange={(e) => {
+                  const nextSize = e.target.value;
+                  setSizeVolume(nextSize);
+                  if (!bottlesManuallyEdited) {
+                    setBottlesPerCase(String(computeDefaultBottlesPerCase(nextSize)));
+                  }
+                }}
+                placeholder="e.g. 250ml, 600ml, 1L, 1500ml, 1750ml, 2L"
+                required
                 className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-sm text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
-              >
+              />
+              <datalist id="drink-volume-presets">
                 {DRINK_VOLUMES.map((v) => (
-                  <option key={v} value={v}>{v}</option>
+                  <option key={v} value={v} />
                 ))}
-              </select>
+              </datalist>
+              <div className="flex flex-wrap gap-1 mt-1.5">
+                {DRINK_VOLUMES.map((v) => {
+                  const isSelected = sizeVolume.trim().toLowerCase() === v.toLowerCase();
+                  return (
+                    <button
+                      key={v}
+                      type="button"
+                      onClick={() => {
+                        setSizeVolume(v);
+                        setBottlesPerCase(String(computeDefaultBottlesPerCase(v)));
+                        setBottlesManuallyEdited(false);
+                      }}
+                      style={
+                        isSelected
+                          ? { backgroundColor: '#1B4332', color: '#FFFFFF', borderColor: '#1B4332' }
+                          : { backgroundColor: '#FFFFFF', color: '#1E293B', borderColor: '#CBD5E1' }
+                      }
+                      className="px-2 py-0.5 rounded-md text-[10px] font-bold border transition cursor-pointer hover:opacity-90"
+                    >
+                      {v}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="text-xs font-semibold uppercase tracking-wider text-zinc-600 dark:text-zinc-400">
+                  Bottles / Units Per Case *
+                </label>
+                {bottlesManuallyEdited && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBottlesManuallyEdited(false);
+                      setBottlesPerCase(String(computeDefaultBottlesPerCase(sizeVolume)));
+                    }}
+                    className="text-[10px] font-bold text-indigo-600 hover:underline cursor-pointer"
+                  >
+                    Auto ({computeDefaultBottlesPerCase(sizeVolume)}/case)
+                  </button>
+                )}
+              </div>
+              <input
+                type="number"
+                min="1"
+                value={bottlesPerCase}
+                onChange={(e) => {
+                  setBottlesPerCase(e.target.value);
+                  setBottlesManuallyEdited(true);
+                }}
+                placeholder="e.g. 24, 12, 9, 6"
+                required
+                className="w-full px-3.5 py-2.5 rounded-xl bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700 text-sm font-mono font-bold text-zinc-900 dark:text-zinc-100 focus:outline-none focus:ring-2 focus:ring-indigo-500/40"
+              />
+              <span className="text-[10px] text-zinc-400 mt-1 block">
+                Rule: ≤600ml → 24 • 1L → 12 • 1500ml → 9 • 1750ml/2L → 6 (editable)
+              </span>
             </div>
           </div>
 
@@ -656,11 +759,12 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                     key={mode}
                     type="button"
                     onClick={() => setImageMode(mode)}
-                    className={`px-2 py-0.5 rounded text-[10px] font-bold uppercase transition-colors cursor-pointer ${
+                    style={
                       imageMode === mode
-                        ? 'bg-indigo-600 text-white'
-                        : 'bg-zinc-100 dark:bg-zinc-800 text-zinc-500 hover:text-zinc-700'
-                    }`}
+                        ? { backgroundColor: '#1B4332', color: '#FFFFFF', borderColor: '#1B4332' }
+                        : { backgroundColor: '#FFFFFF', color: '#1E293B', borderColor: '#CBD5E1' }
+                    }
+                    className="px-2.5 py-1 rounded text-[10px] font-bold uppercase border transition-colors cursor-pointer hover:opacity-90"
                   >
                     {mode}
                   </button>
@@ -702,9 +806,10 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="w-full py-4 border-2 border-dashed border-zinc-200 dark:border-zinc-700 rounded-xl text-center hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+                  style={{ backgroundColor: '#F8FAFC', color: '#1E293B', borderColor: '#94A3B8' }}
+                  className="w-full py-4 border-2 border-dashed rounded-xl text-center hover:opacity-90 transition-colors cursor-pointer"
                 >
-                  <span className="text-xs font-semibold text-zinc-600 dark:text-zinc-400">
+                  <span className="text-xs font-semibold text-slate-800">
                     Click to select image file from computer
                   </span>
                 </button>
@@ -728,7 +833,8 @@ export const ProductFormModal: React.FC<ProductFormModalProps> = ({
               type="button"
               onClick={onClose}
               disabled={submitting}
-              className="px-5 py-2.5 rounded-xl border border-zinc-200 dark:border-zinc-700 text-xs font-bold text-zinc-600 dark:text-zinc-300 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors cursor-pointer"
+              style={{ backgroundColor: '#FFFFFF', color: '#334155', borderColor: '#CBD5E1' }}
+              className="px-5 py-2.5 rounded-xl border text-xs font-bold hover:opacity-85 transition-colors cursor-pointer"
             >
               Cancel
             </button>

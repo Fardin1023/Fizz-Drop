@@ -53,49 +53,6 @@ const Navigation: React.FC<NavigationProps> = ({
                 Hot
               </span>
             </Link>
-
-            {/* Supplier Portal Link (Products Only) */}
-            <Link
-              to="/supplier"
-              className="px-2.5 py-1 rounded-xl bg-[#EDF7F7] border border-[#DCE8E9] text-[#1A282A] hover:bg-[#9BD8DA]/30 text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all shadow-xs"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-[#1A282A]" />
-              <span>Supplier Portal</span>
-            </Link>
-
-            {/* Outlet Portal Link (Store POS & Stock) */}
-            <Link
-              to="/outlet"
-              className="px-2.5 py-1 rounded-xl bg-[#65B016]/10 border border-[#65B016]/30 text-[#4B8510] hover:bg-[#65B016]/20 text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all shadow-xs"
-            >
-              <Store className="w-3.5 h-3.5 text-[#65B016]" />
-              <span>Outlet Portal</span>
-            </Link>
-
-            {/* Superadmin HUD Link (Outlets & Database) */}
-            <Link
-              to="/superadmin"
-              className="px-2.5 py-1 rounded-xl bg-[#FF6A00]/10 border border-[#FF6A00]/30 text-[#FF6A00] hover:bg-[#FF6A00]/20 text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all shadow-xs"
-            >
-              <Crown className="w-3.5 h-3.5 text-[#FFB62A]" />
-              <span>Superadmin</span>
-            </Link>
-
-            {/* Regional Sales Manager (RSM) Link */}
-            <Link
-              to="/rsm"
-              className="px-2.5 py-1 rounded-xl bg-[#FFB62A]/15 border border-[#FFB62A]/35 text-[#D98E00] hover:bg-[#FFB62A]/25 text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all shadow-xs"
-            >
-              <span>RSM (6 Divisions)</span>
-            </Link>
-
-            {/* Area Sales Manager (ASM) Link */}
-            <Link
-              to="/asm"
-              className="px-2.5 py-1 rounded-xl bg-[#9BD8DA]/30 border border-[#9BD8DA] text-[#1A282A] hover:bg-[#9BD8DA]/50 text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 transition-all shadow-xs"
-            >
-              <span>ASM (64 Districts)</span>
-            </Link>
           </nav>
 
           {/* Search, Outlet Selector & User Actions */}
@@ -247,41 +204,6 @@ const Navigation: React.FC<NavigationProps> = ({
             className="block text-sm font-medium text-zinc-800 dark:text-zinc-200 py-1"
           >
             Shop All Catalog
-          </Link>
-          <Link
-            to="/outlet"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block text-sm font-bold text-emerald-600 dark:text-emerald-400 py-1"
-          >
-            🏪 Outlet Portal (Store POS & Stock)
-          </Link>
-          <Link
-            to="/supplier"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block text-sm font-bold text-indigo-600 dark:text-indigo-400 py-1"
-          >
-            📦 Supplier Portal (Products Only)
-          </Link>
-          <Link
-            to="/superadmin"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block text-sm font-bold text-purple-600 dark:text-purple-400 py-1"
-          >
-            👑 Superadmin (Outlets & Database)
-          </Link>
-          <Link
-            to="/rsm"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block text-sm font-bold text-indigo-600 dark:text-indigo-400 py-1"
-          >
-            📊 Regional Sales Manager (RSM) Portal
-          </Link>
-          <Link
-            to="/asm"
-            onClick={() => setMobileMenuOpen(false)}
-            className="block text-sm font-bold text-blue-600 dark:text-blue-400 py-1"
-          >
-            🗺️ Area Sales Manager (ASM) Portal
           </Link>
         </div>
       )}

@@ -1882,9 +1882,14 @@ export const DeliveryFleetMap: React.FC<DeliveryFleetMapProps> = ({
         `);
       });
 
-      // Initial truck marker position
-      const initialCoord = v.flightPath[0] || v.depotCoords;
-      const isMoving = v.status === 'IN_TRANSIT' && isTestingMotion;
+      // Initial truck marker position (preserve live stepIndex across polling refreshes)
+      const existingMotion = motionStateRef.current.get(v.regNo);
+      const savedIdx =
+        existingMotion && v.flightPath.length > 0
+          ? existingMotion.stepIndex % v.flightPath.length
+          : 0;
+      const initialCoord = v.flightPath[savedIdx] || v.flightPath[0] || v.depotCoords;
+      const isMoving = v.status === 'IN_TRANSIT';
 
       const truckIcon = L.divIcon({
         className: 'custom-truck-icon',
@@ -2010,7 +2015,7 @@ export const DeliveryFleetMap: React.FC<DeliveryFleetMapProps> = ({
     if (!hasActiveOrders) return;
     const interval = setInterval(() => {
       mergedVehiclesData.forEach((v) => {
-        const isMoving = v.status === 'IN_TRANSIT' && isTestingMotion;
+        const isMoving = v.status === 'IN_TRANSIT';
         if (!isMoving) return;
 
         const motion = motionStateRef.current.get(v.regNo);
@@ -2224,7 +2229,7 @@ export const DeliveryFleetMap: React.FC<DeliveryFleetMapProps> = ({
               {/* Individual Vehicle Tabs */}
               {mergedVehiclesData.map((v) => {
                 const isSelected = focusedVehicleReg === v.regNo;
-                const isMoving = v.status === 'IN_TRANSIT' && isTestingMotion;
+                const isMoving = v.status === 'IN_TRANSIT';
                 return (
                   <button
                     key={v.regNo}

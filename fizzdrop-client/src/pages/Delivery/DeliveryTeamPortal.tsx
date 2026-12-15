@@ -389,6 +389,11 @@ export const DeliveryTeamPortal: React.FC = () => {
         )
       );
       setSuccessMsg('Ride started! Vehicle is now in transit to all assigned outlets.');
+      try {
+        const ch = new BroadcastChannel('fizzdrop_realtime_events');
+        ch.postMessage({ type: 'FLEET_RIDE_STARTED', tripId });
+        ch.close();
+      } catch {}
       fetchPortalData();
     } catch {
       setErrorMsg('Network error starting ride.');
@@ -415,6 +420,11 @@ export const DeliveryTeamPortal: React.FC = () => {
         )
       );
       setSuccessMsg('Ride stopped! Reached outlet destination. Confirm delivery below.');
+      try {
+        const ch = new BroadcastChannel('fizzdrop_realtime_events');
+        ch.postMessage({ type: 'FLEET_STOP_DELIVERED', tripId });
+        ch.close();
+      } catch {}
       fetchPortalData();
     } catch {
       setErrorMsg('Network error stopping delivery ride.');

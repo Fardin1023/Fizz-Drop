@@ -431,6 +431,9 @@ public class ProductController {
             if (product.getRetailPrice() == null && product.getOutletPrice() != null) {
                 product.setRetailPrice(product.getOutletPrice().multiply(BigDecimal.valueOf(1.15)).setScale(2, java.math.RoundingMode.HALF_UP));
             }
+            if (product.getBottlesPerCase() == null || product.getBottlesPerCase() <= 0) {
+                product.setBottlesPerCase(Product.computeDefaultBottlesPerCase(product.getSizeVolume()));
+            }
             Product saved = productRepository.save(product);
             List<Outlet> outlets = outletRepository.findAll();
 
@@ -544,7 +547,14 @@ public class ProductController {
                 existing.setFlavorVariant(productUpdates.getFlavorVariant().trim());
             }
             if (productUpdates.getPackaging() != null) existing.setPackaging(productUpdates.getPackaging());
-            if (productUpdates.getSizeVolume() != null) existing.setSizeVolume(productUpdates.getSizeVolume());
+            if (productUpdates.getSizeVolume() != null && !productUpdates.getSizeVolume().trim().isEmpty()) {
+                existing.setSizeVolume(productUpdates.getSizeVolume().trim());
+            }
+            if (productUpdates.getBottlesPerCase() != null && productUpdates.getBottlesPerCase() > 0) {
+                existing.setBottlesPerCase(productUpdates.getBottlesPerCase());
+            } else if (productUpdates.getSizeVolume() != null && !productUpdates.getSizeVolume().trim().isEmpty()) {
+                existing.setBottlesPerCase(Product.computeDefaultBottlesPerCase(existing.getSizeVolume()));
+            }
             if (productUpdates.getSku() != null) existing.setSku(productUpdates.getSku());
             if (productUpdates.getBasePrice() != null) existing.setBasePrice(productUpdates.getBasePrice());
             if (productUpdates.getSupplierPrice() != null) existing.setSupplierPrice(productUpdates.getSupplierPrice());

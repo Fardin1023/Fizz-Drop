@@ -47,11 +47,15 @@ interface SupplierPurchaseLedgerRow {
   requisition_id: number;
   requisition_code: string;
   supplier_id: number;
+  supplier_code?: string;
   supplier_name: string;
+  district_name?: string;
   product_id: number;
   product_name: string;
   sku: string;
   brand: string;
+  category?: string;
+  packaging?: string;
   size_volume?: string;
   quantity: number;
   unit_price: number;
@@ -1863,12 +1867,12 @@ export const SuperadminCommercialLogs: React.FC = () => {
                     <tr className="bg-[#1B4332] text-white">
                       <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">Purchase Date</th>
                       <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">Requisition</th>
-                      <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Supplier</th>
-                      <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Product &amp; SKU</th>
+                      <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Supplier &amp; District</th>
+                      <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Product, Size &amp; Category</th>
                       <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Quantity</th>
                       <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Quantity Oz</th>
                       <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Unit Price</th>
-                      <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Total Worth</th>
+                      <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Amount Spent</th>
                       <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-center whitespace-nowrap">Status</th>
                     </tr>
                   </thead>
@@ -1888,12 +1892,17 @@ export const SuperadminCommercialLogs: React.FC = () => {
                           <td className="py-2 px-3 font-mono font-bold text-[#1B4332] border border-[#D9CBB8] whitespace-nowrap">
                             {row.requisition_code}
                           </td>
-                          <td className="py-2 px-3 font-semibold text-[#101B14] border border-[#D9CBB8]">
-                            {row.supplier_name}
+                          <td className="py-2 px-3 border border-[#D9CBB8]">
+                            <div className="font-semibold text-[#101B14]">{row.supplier_name}</div>
+                            <div className="text-[10px] font-mono text-[#535E56]">
+                              {row.supplier_code || `SUP-${row.supplier_id}`} (ID: {row.supplier_id}){row.district_name ? ` • ${row.district_name}` : ''}
+                            </div>
                           </td>
                           <td className="py-2 px-3 border border-[#D9CBB8]">
                             <div className="font-semibold text-[#101B14]">{row.product_name}</div>
-                            <div className="text-[10px] font-mono text-[#535E56]">{row.sku}</div>
+                            <div className="text-[10px] font-mono text-[#535E56]">
+                              {row.sku}{row.size_volume ? ` • ${row.size_volume}` : ''}{row.packaging ? ` • ${row.packaging}` : ''}{row.category ? ` • ${row.category}` : ''}
+                            </div>
                           </td>
                           <td className="py-2 px-3 text-right font-mono font-bold text-[#101B14] border border-[#D9CBB8] whitespace-nowrap">
                             {Number(row.quantity || 0).toLocaleString()} cases

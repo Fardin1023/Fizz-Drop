@@ -976,21 +976,27 @@ public class AdminController {
                 "  sr.id AS requisition_id, " +
                 "  sr.requisition_code, " +
                 "  sr.supplier_id, " +
+                "  COALESCE(sp.supplier_code, 'SUP-' || sr.supplier_id) AS supplier_code, " +
                 "  COALESCE(sp.business_name, 'Supplier #' || sr.supplier_id) AS supplier_name, " +
+                "  COALESCE(d.name, 'Dhaka') AS district_name, " +
                 "  p.product_id, " +
                 "  (p.brand || ' ' || p.flavor_variant) AS product_name, " +
                 "  p.sku, " +
                 "  p.brand, " +
+                "  p.category, " +
+                "  p.packaging, " +
                 "  p.size_volume, " +
-                "  COALESCE(sri.approved_quantity, sri.requested_quantity, 0) AS quantity, " +
-                "  COALESCE(p.supplier_price, p.base_price, 0) AS unit_price, " +
-                "  (COALESCE(sri.approved_quantity, sri.requested_quantity, 0) * COALESCE(p.supplier_price, p.base_price, 0)) AS total_price, " +
+                "  (CASE WHEN UPPER(sr.status) = 'PENDING' THEN COALESCE(sri.requested_quantity, 0) ELSE COALESCE(sri.approved_quantity, sri.requested_quantity, 0) END) AS quantity, " +
+                "  COALESCE(dpp.supplier_price, p.supplier_price, p.base_price, 0) AS unit_price, " +
+                "  ((CASE WHEN UPPER(sr.status) = 'PENDING' THEN COALESCE(sri.requested_quantity, 0) ELSE COALESCE(sri.approved_quantity, sri.requested_quantity, 0) END) * COALESCE(dpp.supplier_price, p.supplier_price, p.base_price, 0)) AS total_price, " +
                 "  sr.status, " +
                 "  sr.created_at AS purchase_date " +
                 "FROM stock_requisitions sr " +
                 "JOIN stock_requisition_items sri ON sr.id = sri.requisition_id " +
                 "JOIN products p ON sri.product_id = p.product_id " +
                 "LEFT JOIN supplier_profiles sp ON sr.supplier_id = sp.id " +
+                "LEFT JOIN districts d ON COALESCE(sr.district_id, sp.primary_district_id) = d.id " +
+                "LEFT JOIN district_product_pricing dpp ON dpp.district_id = COALESCE(sr.district_id, sp.primary_district_id) AND dpp.product_id = p.product_id " +
                 "ORDER BY sr.created_at DESC, sr.id DESC";
             supplierPurchaseLedger = jdbcTemplate.queryForList(ledgerSql);
         } catch (Exception ex) {
@@ -1495,36 +1501,61 @@ public class AdminController {
         try {
             String sql =
                 "SELECT " +
-                "  r.id, " +
-                "  r.requisition_code, " +
-                "  r.created_date AS sale_date, " +
-                "  COALESCE(r.supplier_id, so.supplier_id) AS supplier_id, " +
-                "  COALESCE(sp.supplier_code, 'SUP-' || COALESCE(r.supplier_id, so.supplier_id)) AS supplier_code, " +
-                "  COALESCE(sp.business_name, 'Supplier #' || COALESCE(r.supplier_id, so.supplier_id)) AS supplier_name, " +
+                "  b.id, " +
+                "  b.updated_at AS budget_date, " +
+                "  TO_CHAR(COALESCE(b.updated_at, CURRENT_TIMESTAMP), 'YYYY-MM') AS month_key, " +
+                "  b.supplier_id, " +
+                "  COALESCE(sp.supplier_code, 'SUP-' || b.supplier_id) AS supplier_code, " +
+                "  COALESCE(sp.business_name, 'Supplier #' || b.supplier_id) AS supplier_name, " +
                 "  so.id AS so_id, " +
                 "  COALESCE(so.officer_code, 'SO-' || so.id) AS so_code, " +
                 "  COALESCE(so.name, 'Sales Officer #' || so.id) AS so_name, " +
                 "  COALESCE(so.assigned_area, '') AS so_area, " +
+                "  COALESCE(so.monthly_target, 0) AS so_budget, " +
                 "  COALESCE(so.district_id, sp.primary_district_id) AS district_id, " +
                 "  COALESCE(d.name, so.city, 'Dhaka') AS district_name, " +
-                "  r.product_id, " +
-                "  COALESCE(p.brand || ' ' || p.flavor_variant, r.product_name, 'Product') AS product_name, " +
-                "  COALESCE(p.size_volume, 'Standard') AS size_volume, " +
-                "  COALESCE(p.sku, '') AS sku, " +
-                "  COALESCE(r.quantity, 0) AS quantity, " +
-                "  COALESCE(r.unit_price, p.outlet_price, p.base_price, 0) AS unit_price, " +
-                "  COALESCE(r.total_amount, COALESCE(r.quantity, 0) * COALESCE(r.unit_price, p.outlet_price, p.base_price, 0)) AS total_amount, " +
-                "  COALESCE(r.status, 'PENDING') AS status, " +
-                "  COALESCE(r.urgency, 'NORMAL') AS urgency " +
-                "FROM outlet_requisitions r " +
-                "JOIN sales_officers so ON r.sales_officer_id = so.id " +
-                "LEFT JOIN supplier_profiles sp ON COALESCE(r.supplier_id, so.supplier_id) = sp.id " +
-                "LEFT JOIN products p ON r.product_id = p.product_id " +
+                "  COALESCE(b.allocated_budget, 0) AS allocated_budget, " +
+                "  COALESCE(b.deducted_amount, 0) AS spent_amount, " +
+                "  GREATEST(COALESCE(b.allocated_budget, 0) - COALESCE(b.deducted_amount, 0), 0) AS remaining_budget " +
+                "FROM so_supplier_budgets b " +
+                "JOIN sales_officers so ON b.sales_officer_id = so.id " +
+                "LEFT JOIN supplier_profiles sp ON b.supplier_id = sp.id " +
                 "LEFT JOIN districts d ON COALESCE(so.district_id, sp.primary_district_id) = d.id " +
-                "WHERE r.sales_officer_id IS NOT NULL " +
-                "  AND (r.requisition_code LIKE 'SO-REQ-%' OR r.outlet_id IS NULL) " +
-                "ORDER BY r.created_date DESC, r.id DESC";
+                "ORDER BY b.updated_at DESC, so.name ASC, sp.business_name ASC";
             logs = jdbcTemplate.queryForList(sql);
+            for (Map<String, Object> row : logs) {
+                BigDecimal spent = row.get("spent_amount") != null ? new BigDecimal(row.get("spent_amount").toString()) : BigDecimal.ZERO;
+                List<Map<String, Object>> details = new ArrayList<>();
+                if (spent.compareTo(BigDecimal.ZERO) > 0 && row.get("supplier_id") != null && row.get("so_id") != null) {
+                    Long supId = ((Number) row.get("supplier_id")).longValue();
+                    Long soId = ((Number) row.get("so_id")).longValue();
+                    try {
+                        List<Map<String, Object>> logRows = jdbcTemplate.queryForList(
+                            "SELECT deduction_type, reference_code, product_name, outlet_name, quantity, unit_rate, amount, status, created_at AS tx_date " +
+                            "FROM so_budget_deduction_logs " +
+                            "WHERE sales_officer_id = ? AND supplier_id = ? " +
+                            "ORDER BY created_at DESC, id DESC",
+                            soId, supId
+                        );
+                        for (Map<String, Object> lr : logRows) {
+                            Map<String, Object> d = new LinkedHashMap<>();
+                            String dtype = lr.get("deduction_type") != null ? lr.get("deduction_type").toString() : "OUTLET_DISPATCH";
+                            String prod = lr.get("product_name") != null ? lr.get("product_name").toString() : "Product";
+                            String outletNm = lr.get("outlet_name") != null ? lr.get("outlet_name").toString() : "";
+                            d.put("type", dtype);
+                            d.put("reference_code", lr.get("reference_code"));
+                            d.put("details", !outletNm.isEmpty() ? (outletNm + " — " + prod) : prod);
+                            d.put("quantity", lr.get("quantity"));
+                            d.put("unit_rate", lr.get("unit_rate"));
+                            d.put("amount", lr.get("amount"));
+                            d.put("tx_date", lr.get("tx_date"));
+                            d.put("status", lr.get("status"));
+                            details.add(d);
+                        }
+                    } catch (Exception ignored) {}
+                }
+                row.put("spent_details", details);
+            }
         } catch (Exception ex) {
             System.err.println("[Supplier to SO Logs] Query error: " + ex.getMessage());
         }

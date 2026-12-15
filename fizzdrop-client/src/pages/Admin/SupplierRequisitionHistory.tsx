@@ -76,7 +76,8 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
   const [datePreset, setDatePreset] = useState<'ALL' | 'TODAY' | 'YESTERDAY' | 'WEEK' | 'MONTH' | 'CUSTOM'>('ALL');
   const [startDate, setStartDate] = useState<string>('');
   const [endDate, setEndDate] = useState<string>('');
-  const [selectedSoId, setSelectedSoId] = useState<string>('ALL');
+  const [selectedOutlet, setSelectedOutlet] = useState<string>('ALL');
+  const [selectedSubRoute, setSelectedSubRoute] = useState<string>('ALL');
   const [selectedTeamId, setSelectedTeamId] = useState<string>('ALL');
   const [selectedProductId, setSelectedProductId] = useState<string>('ALL');
   const [selectedSize, setSelectedSize] = useState<string>('ALL');
@@ -336,20 +337,21 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
     return Array.from(set).sort();
   }, [products, soPurchases, deliveries]);
 
-  const soOptions = useMemo(() => {
-    const map = new Map<number, { id: number; name: string; officer_code: string }>();
-    salesOfficers.forEach((s) => map.set(s.id, s));
-    soPurchases.forEach((r) => {
-      if (r.sales_officer_id && !map.has(r.sales_officer_id)) {
-        map.set(r.sales_officer_id, {
-          id: r.sales_officer_id,
-          name: r.sales_officer_name,
-          officer_code: r.sales_officer_code,
-        });
-      }
+  const outletOptions = useMemo(() => {
+    const set = new Set<string>();
+    deliveries.forEach((d) => {
+      if (d.outlet_name && d.outlet_name.trim()) set.add(d.outlet_name.trim());
     });
-    return Array.from(map.values()).sort((a, b) => a.id - b.id);
-  }, [salesOfficers, soPurchases]);
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [deliveries]);
+
+  const subRouteOptions = useMemo(() => {
+    const set = new Set<string>();
+    deliveries.forEach((d) => {
+      if (d.sub_route && d.sub_route.trim() && d.sub_route !== '—') set.add(d.sub_route.trim());
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b));
+  }, [deliveries]);
 
   const teamOptions = useMemo(() => {
     const map = new Map<number, { id: number; team_name: string; vehicle_registration_no: string }>();
@@ -366,43 +368,11 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
     return Array.from(map.values()).sort((a, b) => a.id - b.id);
   }, [deliveryTeams, deliveries]);
 
-  const filteredSoPurchases = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    return soPurchases.filter((r) => {
-      if (selectedSoId !== 'ALL' && String(r.sales_officer_id) !== selectedSoId) return false;
-      if (selectedProductId !== 'ALL' && String(r.product_id) !== selectedProductId) return false;
-      if (selectedSize !== 'ALL' && r.size_volume !== selectedSize) return false;
-      if (startDate || endDate) {
-        const dStr = r.purchase_date ? r.purchase_date.slice(0, 10) : '';
-        if (!dStr) return false;
-        if (startDate && dStr < startDate) return false;
-        if (endDate && dStr > endDate) return false;
-      }
-      if (q) {
-        const hay = [
-          r.requisition_code,
-          String(r.sales_officer_id),
-          r.sales_officer_name,
-          r.sales_officer_code,
-          String(r.product_id),
-          r.product_name,
-          r.sku,
-          r.size_volume,
-          r.status,
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [soPurchases, selectedSoId, selectedProductId, selectedSize, startDate, endDate, searchQuery]);
-
   const filteredDeliveries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return deliveries.filter((d) => {
-      if (selectedSoId !== 'ALL' && String(d.sales_officer_id ?? '') !== selectedSoId) return false;
+      if (selectedOutlet !== 'ALL' && (d.outlet_name || '').trim() !== selectedOutlet) return false;
+      if (selectedSubRoute !== 'ALL' && (d.sub_route || '').trim() !== selectedSubRoute) return false;
       if (selectedTeamId !== 'ALL' && String(d.delivery_team_id) !== selectedTeamId) return false;
       if (selectedProductId !== 'ALL' && String(d.product_id) !== selectedProductId) return false;
       if (selectedSize !== 'ALL' && d.size_volume !== selectedSize) return false;
@@ -419,8 +389,8 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
           d.team_name,
           d.vehicle_registration_no,
           d.driver_name,
-          String(d.sales_officer_id ?? ''),
           d.outlet_name,
+          d.sub_route,
           String(d.product_id),
           d.product_name,
           d.sku,
@@ -434,19 +404,7 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
       }
       return true;
     });
-  }, [deliveries, selectedSoId, selectedTeamId, selectedProductId, selectedSize, startDate, endDate, searchQuery]);
-
-  const soTotals = useMemo(() => {
-    return filteredSoPurchases.reduce(
-      (acc, r) => {
-        acc.cases += Number(r.quantity || 0);
-        acc.oz += calculateTotalOunces(r.quantity, r.size_volume);
-        acc.worth += Number(r.total_amount || 0);
-        return acc;
-      },
-      { cases: 0, oz: 0, worth: 0 }
-    );
-  }, [filteredSoPurchases]);
+  }, [deliveries, selectedOutlet, selectedSubRoute, selectedTeamId, selectedProductId, selectedSize, startDate, endDate, searchQuery]);
 
   const deliveryTotals = useMemo(() => {
     return filteredDeliveries.reduce(
@@ -461,7 +419,8 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
   }, [filteredDeliveries]);
 
   const hasActiveFilters =
-    selectedSoId !== 'ALL' ||
+    selectedOutlet !== 'ALL' ||
+    selectedSubRoute !== 'ALL' ||
     selectedTeamId !== 'ALL' ||
     selectedProductId !== 'ALL' ||
     selectedSize !== 'ALL' ||
@@ -470,7 +429,8 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
     searchQuery.trim() !== '';
 
   const handleResetFilters = () => {
-    setSelectedSoId('ALL');
+    setSelectedOutlet('ALL');
+    setSelectedSubRoute('ALL');
     setSelectedTeamId('ALL');
     setSelectedProductId('ALL');
     setSelectedSize('ALL');
@@ -483,28 +443,7 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
 
   const handleExportCSV = () => {
     let csv = 'data:text/csv;charset=utf-8,';
-    csv += '"--- SO STOCK PURCHASES ---"\n';
-    csv += '"Purchase Date","Order Code","SO ID","SO Name","Product ID","Product Name","Size","Quantity (Cases)","Rate (BDT)","Total Worth (BDT)","Status"\n';
-    filteredSoPurchases.forEach((r) => {
-      csv += [
-        r.purchase_date ? new Date(r.purchase_date).toLocaleDateString('en-GB') : '',
-        r.requisition_code,
-        r.sales_officer_id,
-        r.sales_officer_name,
-        r.product_id,
-        r.product_name,
-        `${formatOunces(r.size_volume)} (${r.size_volume})`,
-        r.quantity,
-        Number(r.unit_price || 0).toFixed(2),
-        Number(r.total_amount || 0).toFixed(2),
-        r.status,
-      ]
-        .map((c) => `"${c}"`)
-        .join(',') + '\n';
-    });
-
-    csv += '\n"--- DELIVERED TO OUTLETS VIA DELIVERY TEAMS ---"\n';
-    csv += '"Delivery Date","Dispatch Code","Delivery Team ID","Delivery Team","Vehicle","SO ID","Outlet","Product ID","Product Name","Size","Cases Delivered","Status"\n';
+    csv += '"Delivery Date","Dispatch Code","Delivery Team ID","Delivery Team","Vehicle","Sub-Route","Outlet","Product ID","Product Name","Size","Cases Delivered","Status"\n';
     filteredDeliveries.forEach((d) => {
       csv += [
         d.delivery_date ? new Date(d.delivery_date).toLocaleDateString('en-GB') : '',
@@ -512,7 +451,7 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
         d.delivery_team_id,
         d.team_name,
         d.vehicle_registration_no,
-        d.sales_officer_id ?? '',
+        d.sub_route || '',
         d.outlet_name,
         d.product_id,
         d.product_name,
@@ -526,7 +465,7 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
 
     const link = document.createElement('a');
     link.setAttribute('href', encodeURI(csv));
-    link.setAttribute('download', `supplier-order-delivery-history-${new Date().toISOString().slice(0, 10)}.csv`);
+    link.setAttribute('download', `supplier-outlet-history-${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -588,21 +527,39 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
           </div>
         </div>
 
-        {/* 4 Dropdown Filters: SO ID, Delivery Team ID, Product ID, Product Size */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+        {/* 5 Dropdown Filters: Outlet, Sub-Route, Delivery Team ID, Product ID, Product Size */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
           <div>
             <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
-              Sales Officer (SO ID)
+              Outlet
             </label>
             <select
-              value={selectedSoId}
-              onChange={(e) => setSelectedSoId(e.target.value)}
+              value={selectedOutlet}
+              onChange={(e) => setSelectedOutlet(e.target.value)}
               className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-medium text-zinc-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer"
             >
-              <option value="ALL">All SOs ({soOptions.length})</option>
-              {soOptions.map((s) => (
-                <option key={s.id} value={String(s.id)}>
-                  SO #{s.id} — {s.name} ({s.officer_code})
+              <option value="ALL">All Outlets ({outletOptions.length})</option>
+              {outletOptions.map((o) => (
+                <option key={o} value={o}>
+                  {o}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
+              Sub-Route
+            </label>
+            <select
+              value={selectedSubRoute}
+              onChange={(e) => setSelectedSubRoute(e.target.value)}
+              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-medium text-zinc-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer"
+            >
+              <option value="ALL">All Sub-Routes ({subRouteOptions.length})</option>
+              {subRouteOptions.map((sr) => (
+                <option key={sr} value={sr}>
+                  {sr}
                 </option>
               ))}
             </select>
@@ -671,7 +628,7 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search SO ID, Delivery Team ID, Product ID, outlet, or size..."
+              placeholder="Search Outlet, Sub-Route, Delivery Team ID, Product ID, or size..."
               className="w-full pl-8 pr-7 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-zinc-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
             />
             {searchQuery && (
@@ -900,113 +857,7 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
         </div>
       ) : (
         <>
-          {/* Plain Bordered Table 1: Stock Purchased by SO at What Rate */}
-          <div className="bg-white rounded-2xl border border-emerald-200/80 shadow-xs p-4 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-black text-zinc-900">
-                  Stock Purchased by Sales Officers (SO)
-                </h2>
-                <p className="text-[11px] text-slate-500">
-                  Amount of each product purchased by Sales Officers at their wholesale rate.
-                </p>
-              </div>
-              <span className="text-xs font-mono font-bold text-emerald-900 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
-                {filteredSoPurchases.length} orders • {soTotals.cases.toLocaleString()} cases • ৳{formatMoney(soTotals.worth)}
-              </span>
-            </div>
-
-            <div className="overflow-x-auto border border-slate-300">
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="bg-[#1B4332] text-white">
-                    <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">Purchase Date</th>
-                    <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">Order Code</th>
-                    <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">SO (ID &amp; Name)</th>
-                    <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Product (ID, Name &amp; Size)</th>
-                    <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Quantity</th>
-                    <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Quantity Oz</th>
-                    <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Rate (Unit)</th>
-                    <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Total Worth</th>
-                    <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-center whitespace-nowrap">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredSoPurchases.length === 0 ? (
-                    <tr>
-                      <td colSpan={9} className="py-8 px-4 text-center text-xs text-slate-500 border border-slate-300">
-                        No SO purchase records match the selected filters.
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredSoPurchases.map((r) => (
-                      <tr key={r.id} className="hover:bg-emerald-50/40 transition-colors">
-                        <td className="py-2 px-3 font-mono text-zinc-900 border border-slate-300 whitespace-nowrap">
-                          {r.purchase_date ? new Date(r.purchase_date).toLocaleDateString('en-GB') : '—'}
-                        </td>
-                        <td className="py-2 px-3 font-mono font-bold text-[#1B4332] border border-slate-300 whitespace-nowrap">
-                          {r.requisition_code}
-                        </td>
-                        <td className="py-2 px-3 border border-slate-300">
-                          <div className="font-semibold text-zinc-900">
-                            SO #{r.sales_officer_id} — {r.sales_officer_name}
-                          </div>
-                          <div className="text-[10px] font-mono text-slate-500">{r.sales_officer_code}</div>
-                        </td>
-                        <td className="py-2 px-3 border border-slate-300">
-                          <div className="font-semibold text-zinc-900">
-                            #{r.product_id} — {r.product_name}
-                          </div>
-                          <div className="text-[10px] font-mono text-slate-500">
-                            {formatOunces(r.size_volume)} ({r.size_volume}) • {r.sku}
-                          </div>
-                        </td>
-                        <td className="py-2 px-3 text-right font-mono font-bold text-zinc-900 border border-slate-300 whitespace-nowrap">
-                          {r.quantity.toLocaleString()} cases
-                        </td>
-                        <td className="py-2 px-3 text-right font-mono font-bold text-[#1B4332] border border-slate-300 whitespace-nowrap">
-                          {formatTotalOunces(r.quantity, r.size_volume)}
-                        </td>
-                        <td className="py-2 px-3 text-right font-mono text-slate-600 border border-slate-300 whitespace-nowrap">
-                          ৳{formatMoney(r.unit_price)}
-                        </td>
-                        <td className="py-2 px-3 text-right font-mono font-bold text-[#1B4332] border border-slate-300 whitespace-nowrap">
-                          ৳{formatMoney(r.total_amount)}
-                        </td>
-                        <td className="py-2 px-3 text-center border border-slate-300 whitespace-nowrap">
-                          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-900 border border-emerald-200">
-                            {r.status}
-                          </span>
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-                {filteredSoPurchases.length > 0 && (
-                  <tfoot>
-                    <tr className="bg-emerald-50 font-mono text-xs font-black text-zinc-900">
-                      <td colSpan={4} className="py-2 px-3 border border-slate-300 uppercase text-[10px]">
-                        Total ({filteredSoPurchases.length} SO orders)
-                      </td>
-                      <td className="py-2 px-3 text-right border border-slate-300 whitespace-nowrap">
-                        {soTotals.cases.toLocaleString()} cases
-                      </td>
-                      <td className="py-2 px-3 text-right border border-slate-300 whitespace-nowrap text-[#1B4332]">
-                        {soTotals.oz.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} oz
-                      </td>
-                      <td className="py-2 px-3 border border-slate-300" />
-                      <td className="py-2 px-3 text-right border border-slate-300 whitespace-nowrap">
-                        ৳{formatMoney(soTotals.worth)}
-                      </td>
-                      <td className="py-2 px-3 border border-slate-300" />
-                    </tr>
-                  </tfoot>
-                )}
-              </table>
-            </div>
-          </div>
-
-          {/* Plain Bordered Table 2: Stock Delivered to Outlets via Delivery Teams */}
+          {/* Plain Bordered Table: Stock Delivered to Outlets via Delivery Teams */}
           <div className="bg-white rounded-2xl border border-emerald-200/80 shadow-xs p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div>
@@ -1058,9 +909,6 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
                           <div className="font-semibold text-zinc-900">
                             Team #{d.delivery_team_id} — {d.team_name}
                           </div>
-                          <div className="text-[10px] font-mono text-slate-500">
-                            {[d.vehicle_registration_no, d.driver_name].filter(Boolean).join(' • ') || '—'}
-                          </div>
                         </td>
                         <td className="py-2 px-3 font-mono font-semibold text-slate-700 border border-slate-300 whitespace-nowrap">
                           {d.sales_officer_id ? `SO #${d.sales_officer_id}` : '—'}
@@ -1074,9 +922,6 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
                         <td className="py-2 px-3 border border-slate-300">
                           <div className="font-semibold text-zinc-900">
                             #{d.product_id} — {d.product_name}
-                          </div>
-                          <div className="text-[10px] font-mono text-slate-500">
-                            {formatOunces(d.size_volume)} ({d.size_volume}) • {d.sku}
                           </div>
                         </td>
                         <td className="py-2 px-3 text-right font-mono font-bold text-zinc-900 border border-slate-300 whitespace-nowrap">

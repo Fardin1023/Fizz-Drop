@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { History, Search, Calendar, RotateCcw } from 'lucide-react';
-import { formatOunces } from '../../utils/formatOunces';
+import { History, Search, Calendar, RotateCcw, ChevronLeft, ChevronRight } from 'lucide-react';
+import { formatTotalOunces } from '../../utils/formatOunces';
 
 interface SoHistoryLogsSectionProps {
   officer: any;
@@ -10,6 +10,8 @@ interface SoHistoryLogsSectionProps {
   outlets: any[];
   products: any[];
   psrOrders: any[];
+  requisitions?: any[];
+  distributions?: any[];
 }
 
 export const SoHistoryLogsSection: React.FC<SoHistoryLogsSectionProps> = ({
@@ -20,10 +22,14 @@ export const SoHistoryLogsSection: React.FC<SoHistoryLogsSectionProps> = ({
   outlets = [],
   products = [],
   psrOrders = [],
+  requisitions = [],
+  distributions = [],
 }) => {
   const [psrIdInput, setPsrIdInput] = useState<string>('');
   const [appliedPsrId, setAppliedPsrId] = useState<string>('');
-  const [datePreset, setDatePreset] = useState<'ALL' | 'TODAY' | 'YESTERDAY' | 'WEEK' | 'MONTH'>('ALL');
+  const [datePreset, setDatePreset] = useState<'ALL' | 'TODAY' | 'YESTERDAY' | 'WEEK' | 'MONTH' | 'CUSTOM'>('ALL');
+  const [openCalendar, setOpenCalendar] = useState<'start' | 'end' | null>(null);
+  const [calendarMonth, setCalendarMonth] = useState<Date>(() => new Date());
   const [startDate, setStartDate] = useState<string>('');
   const [endDate, setEndDate] = useState<string>('');
   const [selectedSupplier, setSelectedSupplier] = useState<string>('ALL');
@@ -71,75 +77,162 @@ export const SoHistoryLogsSection: React.FC<SoHistoryLogsSectionProps> = ({
   }, [products]);
 
   const historyRows = useMemo(() => {
-    return psrOrders.map((ord: any, idx: number) => {
-      const psrId = ord.psr_id != null ? Number(ord.psr_id) : null;
-      const psrObj = psrId != null ? psrMap.get(psrId) : psrs.find((p: any) => p.name === ord.psr_name);
-
-      const outletId = ord.outlet_id != null ? Number(ord.outlet_id) : null;
+    const buildRow = (ord: any, idx: number, sourcePrefix: string) => {
+      const outletId = ord.outlet_id != null ? Number(ord.outlet_id) : (ord.OUTLET_ID != null ? Number(ord.OUTLET_ID) : null);
       const outletObj = outletId != null ? outletMap.get(outletId) : undefined;
 
-      const productId = ord.product_id != null ? Number(ord.product_id) : null;
+      const subRouteRaw =
+        ord.sub_route ||
+        ord.SUB_ROUTE ||
+        outletObj?.sub_route ||
+        '';
+
+      const explicitPsrId = ord.psr_id ?? ord.PSR_ID ?? outletObj?.assigned_psr_id ?? null;
+      const psrIdNum = explicitPsrId != null ? Number(explicitPsrId) : null;
+      const psrObj =
+        (psrIdNum != null ? psrMap.get(psrIdNum) : undefined) ||
+        (ord.psr_name ? psrs.find((p: any) => p.name === ord.psr_name) : undefined) ||
+        (subRouteRaw
+          ? psrs.find(
+              (p: any) =>
+                p.sub_route &&
+                String(p.sub_route).trim().toLowerCase() === String(subRouteRaw).trim().toLowerCase()
+            )
+          : undefined);
+
+      const productId = ord.product_id != null ? Number(ord.product_id) : (ord.PRODUCT_ID != null ? Number(ord.PRODUCT_ID) : null);
       const prodObj = productId != null ? productMap.get(productId) : undefined;
 
-      const supIdRaw = ord.supplier_id ?? psrObj?.supplier_id ?? supplier?.id ?? officer?.supplier_id;
+      const supIdRaw =
+        ord.supplier_id ??
+        ord.SUPPLIER_ID ??
+        psrObj?.supplier_id ??
+        supplier?.id ??
+        officer?.supplier_id;
       const supplierId = supIdRaw != null ? Number(supIdRaw) : null;
       const supplierName =
         ord.supplier_name ||
+        ord.SUPPLIER_NAME ||
         psrObj?.supplier_name ||
         (supplierId != null ? supplierMap.get(supplierId) : undefined) ||
         supplier?.business_name ||
         officer?.supplier_name ||
         'Assigned Supplier';
 
-      const quantity = Number(ord.quantity ?? ord.cases ?? 0);
-      const totalWorth = Number(ord.total_amount ?? ord.total_price ?? 0);
+      const quantity = Number(ord.quantity ?? ord.QUANTITY ?? ord.cases ?? 0);
+      const totalWorth = Number(ord.total_amount ?? ord.TOTAL_AMOUNT ?? ord.total_price ?? ord.total_revenue ?? ord.TOTAL_REVENUE ?? 0);
       const unitRate =
-        Number(ord.unit_price ?? ord.rate ?? 0) ||
+        Number(ord.unit_price ?? ord.UNIT_PRICE ?? ord.sale_price ?? ord.SALE_PRICE ?? ord.rate ?? 0) ||
         (quantity > 0 && totalWorth > 0 ? totalWorth / quantity : Number(prodObj?.outlet_price ?? 0));
       const computedWorth = totalWorth > 0 ? totalWorth : unitRate * quantity;
 
-      const sizeVolume = ord.size_volume || prodObj?.size_volume || '';
+      const sizeVolume = ord.size_volume || ord.SIZE_VOLUME || prodObj?.size_volume || '';
       const productName =
         ord.product_name ||
+        ord.PRODUCT_NAME ||
         (prodObj ? `${prodObj.brand || ''} ${prodObj.flavor_variant || ''}`.trim() : '') ||
         `Product #${productId ?? '—'}`;
 
-      const subRoute =
-        ord.sub_route ||
-        outletObj?.sub_route ||
-        psrObj?.sub_route ||
-        'Unassigned';
+      const subRoute = subRouteRaw || psrObj?.sub_route || 'Unassigned';
 
-      const rawDate = ord.created_at || ord.order_date || ord.updated_at || '';
+      const rawDate =
+        ord.created_at ||
+        ord.CREATED_AT ||
+        ord.created_date ||
+        ord.CREATED_DATE ||
+        ord.distribution_date ||
+        ord.DISTRIBUTION_DATE ||
+        ord.updated_date ||
+        ord.UPDATED_DATE ||
+        ord.order_date ||
+        '';
       const dateObj = rawDate ? new Date(rawDate) : null;
       const validDate = dateObj && !isNaN(dateObj.getTime()) ? dateObj : null;
 
+      const resolvedPsrId = psrIdNum ?? psrObj?.id ?? null;
+
       return {
-        key: `${ord.id ?? idx}-${ord.order_code ?? ''}-${productId ?? ''}`,
-        orderCode: ord.order_code || `ORD-${ord.id ?? idx + 1}`,
+        key: `${sourcePrefix}-${ord.id ?? ord.ID ?? idx}-${ord.order_code ?? ord.requisition_code ?? ''}-${productId ?? ''}`,
+        orderCode: String(ord.order_code || ord.requisition_code || ord.REQUISITION_CODE || `${sourcePrefix.toUpperCase()}-${ord.id ?? ord.ID ?? idx + 1}`),
         rawDate,
         dateObj: validDate,
         dateDisplay: validDate ? validDate.toLocaleDateString('en-GB') : '—',
         productId,
         productName,
-        sku: ord.sku || prodObj?.sku || '',
+        sku: ord.sku || ord.SKU || prodObj?.sku || '',
         sizeVolume,
         quantity,
-        ozDisplay: formatOunces(sizeVolume, quantity) || '—',
+        ozDisplay: formatTotalOunces(quantity, sizeVolume) || '—',
         unitRate,
         totalWorth: computedWorth,
         outletId,
-        outletName: ord.outlet_name || outletObj?.outlet_name || outletObj?.name || 'Retail Outlet',
+        outletName: ord.outlet_name || ord.OUTLET_NAME || outletObj?.outlet_name || outletObj?.name || 'Retail Outlet',
         subRoute: String(subRoute),
-        psrId: psrId ?? psrObj?.id ?? null,
-        psrCode: ord.psr_code || psrObj?.psr_code || (psrId != null ? `PSR-${psrId}` : '—'),
-        psrName: ord.psr_name || psrObj?.name || 'Field PSR',
+        psrId: resolvedPsrId,
+        psrCode: ord.psr_code || psrObj?.psr_code || (resolvedPsrId != null ? `PSR-${resolvedPsrId}` : '—'),
+        psrName: ord.psr_name || psrObj?.name || outletObj?.assigned_psr_name || 'Unassigned PSR',
         supplierId,
         supplierName,
-        status: String(ord.status || 'SUBMITTED_TO_SO').toUpperCase(),
+        status: String(ord.status ?? ord.STATUS ?? 'SUBMITTED_TO_SO').toUpperCase(),
       };
+    };
+
+    const combined: ReturnType<typeof buildRow>[] = [];
+    const seenKeys = new Set<string>();
+    const seenCodes = new Set<string>();
+
+    // 1. PSR Orders
+    psrOrders.forEach((ord: any, idx: number) => {
+      const row = buildRow(ord, idx, 'psr');
+      const dedupe = `${row.orderCode}-${row.productId ?? ''}-${row.outletId ?? ''}`;
+      if (!seenKeys.has(dedupe)) {
+        seenKeys.add(dedupe);
+        seenCodes.add(row.orderCode);
+        combined.push(row);
+      }
     });
-  }, [psrOrders, psrMap, psrs, outletMap, productMap, supplierMap, supplier, officer]);
+
+    // 2. Outlet Requisitions (OUT-REQ-*, OUT-OFFER-*, etc.)
+    (requisitions || []).forEach((r: any, idx: number) => {
+      const code = String(r.requisition_code ?? r.REQUISITION_CODE ?? '');
+      const oid = Number(r.outlet_id ?? r.OUTLET_ID ?? 0);
+      const isOutletOrder = oid > 0 && (!code.startsWith('SO-REQ-') || code.startsWith('OUT-'));
+      if (!isOutletOrder) return;
+      const status = String(r.status ?? r.STATUS ?? 'PENDING').toUpperCase();
+      if (status.includes('CANCELLED')) return;
+
+      const row = buildRow(r, idx, 'req');
+      const dedupe = `${row.orderCode}-${row.productId ?? ''}-${row.outletId ?? ''}`;
+      if (!seenKeys.has(dedupe)) {
+        seenKeys.add(dedupe);
+        seenCodes.add(row.orderCode);
+        combined.push(row);
+      }
+    });
+
+    // 3. Outlet Distributions (DIST-*)
+    (distributions || []).forEach((d: any, idx: number) => {
+      const notes = String(d.notes ?? d.NOTES ?? '');
+      if (notes && Array.from(seenCodes).some((c) => c && notes.includes(c))) return;
+      const row = buildRow(
+        {
+          ...d,
+          order_code: `DIST-${d.id ?? d.ID ?? idx + 1}`,
+          status: 'DELIVERED',
+        },
+        idx,
+        'dist'
+      );
+      const dedupe = `${row.orderCode}-${row.productId ?? ''}-${row.outletId ?? ''}`;
+      if (!seenKeys.has(dedupe)) {
+        seenKeys.add(dedupe);
+        combined.push(row);
+      }
+    });
+
+    combined.sort((a, b) => (b.rawDate || '').localeCompare(a.rawDate || ''));
+    return combined;
+  }, [psrOrders, requisitions, distributions, psrMap, psrs, outletMap, productMap, supplierMap, supplier, officer]);
 
   const supplierOptions = useMemo(() => {
     const map = new Map<string, string>();
@@ -342,25 +435,181 @@ export const SoHistoryLogsSection: React.FC<SoHistoryLogsSectionProps> = ({
             })}
           </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="flex items-center gap-1.5">
-              <Calendar className="w-3.5 h-3.5 text-slate-500" />
-              <input
-                type="date"
-                value={startDate}
-                onChange={(e) => setStartDate(e.target.value)}
-                aria-label="Start Date"
-                className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-[#1B4332]"
-              />
-            </div>
-            <span className="text-xs text-slate-500 font-semibold">to</span>
-            <input
-              type="date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              aria-label="End Date"
-              className="px-2.5 py-1.5 text-xs rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-[#1B4332]"
-            />
+          <div className="relative flex items-center gap-2 flex-wrap justify-end">
+            <span className="text-[10px] font-bold text-slate-600 uppercase tracking-wider flex items-center gap-1">
+              <Calendar className="w-3.5 h-3.5 text-[#1B4332]" /> Dates:
+            </span>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (startDate) {
+                  const [y, m] = startDate.split('-').map(Number);
+                  if (y && m) setCalendarMonth(new Date(y, m - 1, 1));
+                }
+                setOpenCalendar(openCalendar === 'start' ? null : 'start');
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-mono transition-colors cursor-pointer ${
+                openCalendar === 'start'
+                  ? 'bg-emerald-50 border-[#1B4332] text-zinc-900 font-bold'
+                  : 'bg-white border-slate-300 text-zinc-800 hover:bg-emerald-50/50'
+              }`}
+            >
+              <Calendar className="w-3.5 h-3.5 text-[#1B4332]" />
+              <span>
+                {startDate
+                  ? new Date(startDate + 'T00:00:00').toLocaleDateString('en-GB', {
+                      day: '2-digit',
+                      month: 'short',
+                      year: 'numeric',
+                    })
+                  : 'Select Start Date'}
+              </span>
+            </button>
+
+            <span className="text-slate-400 text-xs font-semibold">to</span>
+
+            <button
+              type="button"
+              onClick={() => {
+                if (endDate) {
+                  const [y, m] = endDate.split('-').map(Number);
+                  if (y && m) setCalendarMonth(new Date(y, m - 1, 1));
+                }
+                setOpenCalendar(openCalendar === 'end' ? null : 'end');
+              }}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-mono transition-colors cursor-pointer ${
+                openCalendar === 'end'
+                  ? 'bg-emerald-50 border-[#1B4332] text-zinc-900 font-bold'
+                  : 'bg-white border-slate-300 text-zinc-800 hover:bg-emerald-50/50'
+              }`}
+            >
+              <Calendar className="w-3.5 h-3.5 text-[#1B4332]" />
+              <span>
+                {endDate
+                  ? new Date(endDate + 'T00:00:00').toLocaleDateString('en-GB', {
+                      day: '2-digit',
+                      month: 'short',
+                      year: 'numeric',
+                    })
+                  : 'Select End Date'}
+              </span>
+            </button>
+
+            {openCalendar && (
+              <div className="absolute right-0 top-full mt-2 z-50 w-72 bg-white rounded-2xl border border-emerald-200 shadow-xl p-3.5 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() - 1, 1))
+                    }
+                    className="p-1 rounded-lg bg-slate-50 border border-slate-200 text-zinc-800 hover:bg-emerald-50 cursor-pointer"
+                    aria-label="Previous month"
+                  >
+                    <ChevronLeft className="w-4 h-4" />
+                  </button>
+                  <div className="text-center">
+                    <div className="text-xs font-black text-zinc-900">
+                      {calendarMonth.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })}
+                    </div>
+                    <div className="text-[10px] font-semibold text-[#1B4332]">
+                      {openCalendar === 'start' ? 'Pick Start Date' : 'Pick End Date'}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setCalendarMonth(new Date(calendarMonth.getFullYear(), calendarMonth.getMonth() + 1, 1))
+                    }
+                    className="p-1 rounded-lg bg-slate-50 border border-slate-200 text-zinc-800 hover:bg-emerald-50 cursor-pointer"
+                    aria-label="Next month"
+                  >
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-slate-500 mb-1">
+                  {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map((d) => (
+                    <div key={d} className="py-1">
+                      {d}
+                    </div>
+                  ))}
+                </div>
+
+                <div className="grid grid-cols-7 gap-1 text-center text-xs">
+                  {(() => {
+                    const year = calendarMonth.getFullYear();
+                    const month = calendarMonth.getMonth();
+                    const firstDay = new Date(year, month, 1).getDay();
+                    const daysInMonth = new Date(year, month + 1, 0).getDate();
+                    const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+                    const cells: React.ReactNode[] = [];
+                    for (let i = 0; i < firstDay; i++) {
+                      cells.push(<div key={`empty-${i}`} />);
+                    }
+                    for (let day = 1; day <= daysInMonth; day++) {
+                      const iso = `${year}-${pad(month + 1)}-${pad(day)}`;
+                      const isStart = startDate === iso;
+                      const isEnd = endDate === iso;
+                      const inRange = Boolean(startDate && endDate && iso > startDate && iso < endDate);
+                      cells.push(
+                        <button
+                          key={iso}
+                          type="button"
+                          onClick={() => {
+                            if (openCalendar === 'start') {
+                              setStartDate(iso);
+                              if (endDate && iso > endDate) setEndDate(iso);
+                            } else {
+                              setEndDate(iso);
+                              if (startDate && iso < startDate) setStartDate(iso);
+                            }
+                            setDatePreset('CUSTOM');
+                            setOpenCalendar(null);
+                          }}
+                          className={`py-1.5 rounded-lg font-mono text-[11px] font-bold transition-colors cursor-pointer ${
+                            isStart || isEnd
+                              ? 'bg-[#1B4332] text-white'
+                              : inRange
+                              ? 'bg-emerald-100 text-emerald-950'
+                              : 'bg-slate-50 text-zinc-800 hover:bg-emerald-50'
+                          }`}
+                        >
+                          {day}
+                        </button>
+                      );
+                    }
+                    return cells;
+                  })()}
+                </div>
+
+                <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const now = new Date();
+                      const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+                      const todayIso = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+                      if (openCalendar === 'start') setStartDate(todayIso);
+                      else setEndDate(todayIso);
+                      setDatePreset('CUSTOM');
+                      setOpenCalendar(null);
+                    }}
+                    className="text-[11px] font-bold text-[#1B4332] hover:underline cursor-pointer"
+                  >
+                    Today
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setOpenCalendar(null)}
+                    className="text-[11px] font-semibold text-slate-500 hover:text-zinc-900 cursor-pointer"
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
 

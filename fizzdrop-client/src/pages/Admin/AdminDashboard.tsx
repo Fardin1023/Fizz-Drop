@@ -267,9 +267,9 @@ export const AdminDashboard: React.FC = () => {
     },
     {
       id: 'history' as const,
-      label: 'Requisitions History & Tracking',
-      shortLabel: 'Order History',
-      desc: 'Live order statuses, approvals & dispatches',
+      label: 'Outlet History & Tracking',
+      shortLabel: 'Outlet History',
+      desc: 'Live outlet order statuses, deliveries & dispatches',
       icon: ClipboardList,
       gradient: 'from-cyan-600 via-teal-600 to-blue-600',
       badge: unreadCount > 0 ? `${unreadCount} NEW` : 'Tracking',
@@ -379,20 +379,17 @@ export const AdminDashboard: React.FC = () => {
                   setIsWalletModalOpen(true);
                 }}
                 className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-[#FFE8BD] hover:bg-[#FADECF] border border-[#BFC8C5] text-[#15221C] font-bold text-xs transition-all cursor-pointer shadow-2xs group"
-                title="Manage Commercial Wallet, Banking Accounts & Top-up"
+                title="View SO-Allocated Wallet Budget, Banking Accounts & P&L"
               >
                 <div className="w-5 h-5 rounded-lg bg-[#C8F1E8] text-[#15221C] flex items-center justify-center shrink-0 border border-[#BFC8C5] group-hover:scale-105 transition-transform">
                   <Wallet className="w-3 h-3 text-[#15221C]" />
                 </div>
                 <div className="flex flex-col text-left">
-                  <span className="text-[8px] uppercase tracking-wider text-[#4A5852] font-bold leading-none">Wallet</span>
+                  <span className="text-[8px] uppercase tracking-wider text-[#4A5852] font-bold leading-none">SO Budget</span>
                   <span className="font-oswald text-xs font-black text-[#15221C] leading-tight">
                     ৳{walletBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                   </span>
                 </div>
-                <span className="text-[9px] px-1.5 py-0.5 rounded-md bg-[#C8F1E8] text-[#15221C] border border-[#BFC8C5] font-sans font-bold ml-0.5">
-                  + Top Up
-                </span>
               </button>
 
               <NotificationDropdown

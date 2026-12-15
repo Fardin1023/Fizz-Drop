@@ -39,6 +39,7 @@ public class SalesOfficerController {
     private final JdbcTemplate jdbcTemplate;
     private final AppNotificationRepository notificationRepository;
     private final com.fizzdrop.service.IncrementalIdService incrementalIdService;
+    private final SoSupplierBudgetRepository soSupplierBudgetRepository;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     public SalesOfficerController(SalesOfficerRepository salesOfficerRepository,
@@ -58,8 +59,10 @@ public class SalesOfficerController {
                                   PsrAllocationRequestRepository psrAllocationRequestRepository,
                                   JdbcTemplate jdbcTemplate,
                                   AppNotificationRepository notificationRepository,
-                                  com.fizzdrop.service.IncrementalIdService incrementalIdService) {
+                                  com.fizzdrop.service.IncrementalIdService incrementalIdService,
+                                  SoSupplierBudgetRepository soSupplierBudgetRepository) {
         this.notificationRepository = notificationRepository;
+        this.soSupplierBudgetRepository = soSupplierBudgetRepository;
         this.salesOfficerRepository = salesOfficerRepository;
         this.supplierProfileRepository = supplierProfileRepository;
         this.outletRepository = outletRepository;
@@ -1442,6 +1445,188 @@ public class SalesOfficerController {
     public ResponseEntity<?> getSoPsrRequests(@PathVariable Long soId) {
         List<PsrAllocationRequest> list = psrAllocationRequestRepository.findBySalesOfficerIdOrderByCreatedAtDesc(soId);
         return ResponseEntity.ok(list);
+    }
+
+    /**
+     * Get Supplier Budgets distributed by this Sales Officer.
+     */
+    @GetMapping("/api/v1/sales-officer/{soId}/supplier-budgets")
+    public ResponseEntity<?> getSupplierBudgets(@PathVariable Long soId) {
+        SalesOfficer officer = salesOfficerRepository.findById(soId).orElse(null);
+        if (officer == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ApiResponse.fail("Sales Officer not found."));
+        }
+
+        Set<Long> allocatedSupplierIds = new LinkedHashSet<>();
+        if (officer.getSupplierId() != null && officer.getSupplierId() > 0) {
+            allocatedSupplierIds.add(officer.getSupplierId());
+        }
+        if (officer.getAllocatedSupplierIds() != null && !officer.getAllocatedSupplierIds().trim().isEmpty()) {
+            for (String part : officer.getAllocatedSupplierIds().split(",")) {
+                try {
+                    long parsed = Long.parseLong(part.trim());
+                    if (parsed > 0) allocatedSupplierIds.add(parsed);
+                } catch (NumberFormatException ignored) {}
+            }
+        }
+
+        List<SoSupplierBudget> savedBudgets = soSupplierBudgetRepository.findBySalesOfficerId(soId);
+        Map<Long, SoSupplierBudget> budgetBySup = new HashMap<>();
+        for (SoSupplierBudget b : savedBudgets) {
+            budgetBySup.put(b.getSupplierId(), b);
+            allocatedSupplierIds.add(b.getSupplierId());
+        }
+
+        Map<Long, SupplierProfile> supplierMap = new HashMap<>();
+        supplierProfileRepository.findAllById(allocatedSupplierIds).forEach(sp -> supplierMap.put(sp.getId(), sp));
+
+        List<Map<String, Object>> rows = new ArrayList<>();
+        BigDecimal totalDistributed = BigDecimal.ZERO;
+        BigDecimal totalDeducted = BigDecimal.ZERO;
+
+        for (Long supId : allocatedSupplierIds) {
+            SupplierProfile sp = supplierMap.get(supId);
+            if (sp == null) continue;
+            SoSupplierBudget b = budgetBySup.get(supId);
+            BigDecimal allocated = b != null ? b.getAllocatedBudget() : BigDecimal.ZERO;
+            BigDecimal deducted = b != null ? b.getDeductedAmount() : BigDecimal.ZERO;
+            BigDecimal remaining = allocated.subtract(deducted);
+            totalDistributed = totalDistributed.add(allocated);
+            totalDeducted = totalDeducted.add(deducted);
+
+            Map<String, Object> row = new LinkedHashMap<>();
+            row.put("supplier_id", supId);
+            row.put("supplier_name", sp.getBusinessName());
+            row.put("supplier_code", sp.getSupplierCode() != null ? sp.getSupplierCode() : "SUP-" + supId);
+            row.put("allocated_budget", allocated);
+            row.put("deducted_amount", deducted);
+            row.put("remaining_budget", remaining);
+            row.put("supplier_wallet_balance", sp.getWalletBalance() != null ? sp.getWalletBalance() : BigDecimal.ZERO);
+            row.put("updated_at", b != null ? b.getUpdatedAt() : null);
+
+            List<Map<String, Object>> spentDetails = new ArrayList<>();
+            if (deducted.compareTo(BigDecimal.ZERO) > 0) {
+                try {
+                    List<Map<String, Object>> logRows = jdbcTemplate.queryForList(
+                        "SELECT deduction_type, reference_code, product_name, outlet_name, quantity, unit_rate, amount, status, created_at AS tx_date " +
+                        "FROM so_budget_deduction_logs " +
+                        "WHERE sales_officer_id = ? AND supplier_id = ? " +
+                        "ORDER BY created_at DESC, id DESC",
+                        soId, supId
+                    );
+                    for (Map<String, Object> lr : logRows) {
+                        Map<String, Object> d = new LinkedHashMap<>();
+                        String dtype = lr.get("deduction_type") != null ? lr.get("deduction_type").toString() : "OUTLET_DISPATCH";
+                        String prod = lr.get("product_name") != null ? lr.get("product_name").toString() : "Product";
+                        String outletNm = lr.get("outlet_name") != null ? lr.get("outlet_name").toString() : "";
+                        d.put("type", dtype);
+                        d.put("reference_code", lr.get("reference_code"));
+                        d.put("details", !outletNm.isEmpty() ? (outletNm + " — " + prod) : prod);
+                        d.put("quantity", lr.get("quantity"));
+                        d.put("unit_rate", lr.get("unit_rate"));
+                        d.put("amount", lr.get("amount"));
+                        d.put("tx_date", lr.get("tx_date"));
+                        d.put("status", lr.get("status"));
+                        spentDetails.add(d);
+                    }
+                } catch (Exception ignored) {}
+            }
+            row.put("spent_details", spentDetails);
+            rows.add(row);
+        }
+
+        BigDecimal soBudget = officer.getMonthlyTarget() != null ? officer.getMonthlyTarget() : BigDecimal.ZERO;
+        BigDecimal unallocated = soBudget.subtract(totalDistributed);
+
+        Map<String, Object> res = new LinkedHashMap<>();
+        res.put("sales_officer_id", officer.getId());
+        res.put("so_budget", soBudget);
+        res.put("total_distributed", totalDistributed);
+        res.put("total_deducted", totalDeducted);
+        res.put("remaining_unallocated", unallocated);
+        res.put("budgets", rows);
+        return ResponseEntity.ok(res);
+    }
+
+    /**
+     * Allocate / distribute SO budget to one or more suppliers.
+     */
+    @PostMapping("/api/v1/sales-officer/{soId}/supplier-budgets")
+    @Transactional
+    public ResponseEntity<?> saveSupplierBudget(
+            @PathVariable Long soId,
+            @RequestBody Map<String, Object> body) {
+        SalesOfficer officer = salesOfficerRepository.findById(soId).orElse(null);
+        if (officer == null) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ApiResponse.fail("Sales Officer not found."));
+        }
+
+        List<Map<String, Object>> updates = new ArrayList<>();
+        if (body.get("budgets") instanceof List<?>) {
+            for (Object item : (List<?>) body.get("budgets")) {
+                if (item instanceof Map<?, ?>) {
+                    @SuppressWarnings("unchecked")
+                    Map<String, Object> m = (Map<String, Object>) item;
+                    updates.add(m);
+                }
+            }
+        } else if (body.get("supplier_id") != null) {
+            updates.add(body);
+        }
+
+        if (updates.isEmpty()) {
+            return ResponseEntity.badRequest().body(ApiResponse.fail("No supplier budget updates provided."));
+        }
+
+        List<SoSupplierBudget> existing = soSupplierBudgetRepository.findBySalesOfficerId(soId);
+        Map<Long, SoSupplierBudget> bySup = new HashMap<>();
+        for (SoSupplierBudget b : existing) {
+            bySup.put(b.getSupplierId(), b);
+        }
+
+        for (Map<String, Object> upd : updates) {
+            Long supId = Long.parseLong(upd.get("supplier_id").toString());
+            BigDecimal amount = new BigDecimal(upd.getOrDefault("allocated_budget", "0").toString());
+            if (amount.compareTo(BigDecimal.ZERO) < 0) {
+                return ResponseEntity.badRequest().body(ApiResponse.fail("Allocated budget cannot be negative."));
+            }
+            SoSupplierBudget record = bySup.computeIfAbsent(supId, k -> {
+                SoSupplierBudget nb = new SoSupplierBudget();
+                nb.setSalesOfficerId(soId);
+                nb.setSupplierId(supId);
+                nb.setDeductedAmount(BigDecimal.ZERO);
+                return nb;
+            });
+            record.setAllocatedBudget(amount);
+            record.setUpdatedAt(LocalDateTime.now());
+        }
+
+        BigDecimal soBudget = officer.getMonthlyTarget() != null ? officer.getMonthlyTarget() : BigDecimal.ZERO;
+        BigDecimal totalDistributed = bySup.values().stream()
+                .map(SoSupplierBudget::getAllocatedBudget)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+        if (soBudget.compareTo(BigDecimal.ZERO) > 0 && totalDistributed.compareTo(soBudget) > 0) {
+            return ResponseEntity.badRequest().body(ApiResponse.fail(
+                    "Total distributed budget (৳" + totalDistributed + ") exceeds SO allocated budget (৳" + soBudget + ")."
+            ));
+        }
+
+        soSupplierBudgetRepository.saveAll(bySup.values());
+        for (Long supId : bySup.keySet()) {
+            try {
+                BigDecimal rem = jdbcTemplate.queryForObject(
+                    "SELECT GREATEST(COALESCE(SUM(allocated_budget), 0) - COALESCE(SUM(deducted_amount), 0), 0) " +
+                    "FROM so_supplier_budgets WHERE supplier_id = ?",
+                    BigDecimal.class,
+                    supId
+                );
+                if (rem != null) {
+                    jdbcTemplate.update("UPDATE supplier_profiles SET wallet_balance = ?, updated_at = NOW() WHERE id = ?", rem, supId);
+                }
+            } catch (Exception ignored) {}
+        }
+        return getSupplierBudgets(soId);
     }
 
 }

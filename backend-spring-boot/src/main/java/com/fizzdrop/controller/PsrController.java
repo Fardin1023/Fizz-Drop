@@ -500,6 +500,36 @@ public class PsrController {
                     psrSupplierId, psrSupplierName
             );
 
+            // Send order directly to the PSR's assigned Supplier via outlet_requisitions
+            try {
+                Integer existingReqCount = jdbcTemplate.queryForObject(
+                        "SELECT COUNT(*) FROM outlet_requisitions WHERE requisition_code = ?",
+                        Integer.class, orderCode
+                );
+                if (existingReqCount == null || existingReqCount == 0) {
+                    String directNote = "Direct PSR Order from " + outletName.trim() + " via PSR " + psr.getName() +
+                            " (" + (psr.getPsrCode() != null ? psr.getPsrCode() : "PSR-" + psr.getId()) + ")";
+                    jdbcTemplate.update(
+                            "INSERT INTO outlet_requisitions (requisition_code, outlet_id, product_id, product_name, quantity, unit_price, total_amount, urgency, status, sales_officer_id, supplier_id, outlet_remarks, admin_supplier_notes, created_date, updated_date) " +
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, NOW(), NOW())",
+                            orderCode, outlet.getOutletId(), product.getProductId(), productName.trim(),
+                            quantity, unitPrice, totalAmount, urgency, psr.getSalesOfficerId(),
+                            psrSupplierId, outletRemarks != null ? outletRemarks : directNote, directNote
+                    );
+                }
+
+                AppNotification supNotif = new AppNotification();
+                supNotif.setRecipientRole("SUPPLIER");
+                supNotif.setRecipientUserId(psrSupplierId);
+                supNotif.setReferenceId(outlet.getOutletId());
+                supNotif.setTitle("New Outlet Order via PSR " + psr.getName());
+                supNotif.setMessage(outletName.trim() + " ordered " + quantity + " cases of " + productName.trim() +
+                        " (৳" + totalAmount + ") directly via PSR " + psr.getName() + ".");
+                supNotif.setType("OUTLET_REQUISITION_CREATED");
+                supNotif.setReferenceCode(orderCode);
+                notificationRepository.save(supNotif);
+            } catch (Exception ignored) {}
+
             // Log visit
             try {
                 jdbcTemplate.update(
@@ -609,13 +639,29 @@ public class PsrController {
                     psrSupplierId, psrSupplierName, id
             );
 
-            // Keep outlet_requisitions in sync
+            // Keep outlet_requisitions in sync and ensure direct delivery to Supplier
             try {
                 Long targetSoId = ord.get("sales_officer_id") != null ? Long.parseLong(ord.get("sales_officer_id").toString()) : (psr != null ? psr.getSalesOfficerId() : null);
-                jdbcTemplate.update(
+                int updatedReq = jdbcTemplate.update(
                     "UPDATE outlet_requisitions SET status = 'PENDING', sales_officer_id = COALESCE(sales_officer_id, ?), supplier_id = COALESCE(supplier_id, ?), updated_date = NOW() WHERE requisition_code = ?",
                     targetSoId, psrSupplierId, orderCode
                 );
+                if (updatedReq == 0) {
+                    Long outId = ord.get("outlet_id") != null ? Long.parseLong(ord.get("outlet_id").toString()) : null;
+                    Long prodId = ord.get("product_id") != null ? Long.parseLong(ord.get("product_id").toString()) : null;
+                    BigDecimal uPrice = ord.get("unit_price") != null ? new BigDecimal(ord.get("unit_price").toString()) : BigDecimal.ZERO;
+                    BigDecimal tAmt = totalAmount != null ? new BigDecimal(totalAmount.toString()) : uPrice.multiply(BigDecimal.valueOf(quantity));
+                    String urg = ord.get("urgency") != null ? ord.get("urgency").toString() : "NORMAL";
+                    String rem = ord.get("outlet_remarks") != null ? ord.get("outlet_remarks").toString() : ("Direct PSR Order via " + psrName);
+                    if (outId != null && prodId != null) {
+                        jdbcTemplate.update(
+                            "INSERT INTO outlet_requisitions (requisition_code, outlet_id, product_id, product_name, quantity, unit_price, total_amount, urgency, status, sales_officer_id, supplier_id, outlet_remarks, admin_supplier_notes, created_date, updated_date) " +
+                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, NOW(), NOW())",
+                            orderCode, outId, prodId, productName, quantity, uPrice, tAmt, urg,
+                            targetSoId, psrSupplierId, rem, "Direct PSR Order via " + psrName
+                        );
+                    }
+                }
             } catch (Exception ignored) {}
 
             boolean suppressNotification = req != null && Boolean.TRUE.equals(req.get("suppress_notification"));
@@ -1532,13 +1578,21 @@ public class PsrController {
         } catch (Exception ignored) {}
 
         // --- BATCH QUERY OPTIMIZATION: 0 database queries inside the loop ---
-        Map<Long, Integer> outletCountByPsr = new HashMap<>();
-        Map<String, Integer> outletCountByRoute = new HashMap<>();
+        Map<Long, Set<Long>> outletIdsByPsr = new HashMap<>();
+        Map<String, Set<Long>> outletIdsByRoute = new HashMap<>();
         try {
-            jdbcTemplate.query("SELECT assigned_psr_id, COUNT(*) as cnt FROM outlets WHERE assigned_psr_id IS NOT NULL GROUP BY assigned_psr_id",
-                    rs -> { outletCountByPsr.put(rs.getLong("assigned_psr_id"), rs.getInt("cnt")); });
-            jdbcTemplate.query("SELECT LOWER(TRIM(sub_route)) as route, COUNT(*) as cnt FROM outlets WHERE sub_route IS NOT NULL AND TRIM(sub_route) != '' GROUP BY LOWER(TRIM(sub_route))",
-                    rs -> { outletCountByRoute.put(rs.getString("route"), rs.getInt("cnt")); });
+            jdbcTemplate.query("SELECT outlet_id, assigned_psr_id, LOWER(TRIM(sub_route)) as route FROM outlets",
+                    rs -> {
+                        Long oid = rs.getLong("outlet_id");
+                        Long apsr = rs.getObject("assigned_psr_id") != null ? rs.getLong("assigned_psr_id") : null;
+                        String rt = rs.getString("route");
+                        if (apsr != null) {
+                            outletIdsByPsr.computeIfAbsent(apsr, k -> new HashSet<>()).add(oid);
+                        }
+                        if (rt != null && !rt.trim().isEmpty()) {
+                            outletIdsByRoute.computeIfAbsent(rt.trim(), k -> new HashSet<>()).add(oid);
+                        }
+                    });
         } catch (Exception ignored) {}
 
         Map<Long, Integer> activeOrdersByPsr = new HashMap<>();
@@ -1601,12 +1655,13 @@ public class PsrController {
             }
             psr.setSupplierName(supplierNames.getOrDefault(psr.getSupplierId(), "Dhaka Metropolitan & Central Beverage Logistics Hub"));
 
-            // Instant in-memory lookups
-            int oCnt = outletCountByPsr.getOrDefault(psr.getId(), 0);
-            if (oCnt == 0 && psr.getSubRoute() != null) {
-                oCnt = outletCountByRoute.getOrDefault(psr.getSubRoute().trim().toLowerCase(), 0);
+            // Instant in-memory lookups: union of outlets directly assigned to PSR and outlets on PSR's sub-route
+            Set<Long> matchedOutletIds = new HashSet<>(outletIdsByPsr.getOrDefault(psr.getId(), Collections.emptySet()));
+            if (psr.getSubRoute() != null && !psr.getSubRoute().trim().isEmpty()
+                    && !"unassigned".equalsIgnoreCase(psr.getSubRoute().trim())) {
+                matchedOutletIds.addAll(outletIdsByRoute.getOrDefault(psr.getSubRoute().trim().toLowerCase(), Collections.emptySet()));
             }
-            psr.setOutletCount(oCnt);
+            psr.setOutletCount(matchedOutletIds.size());
             psr.setActiveOrdersCount(activeOrdersByPsr.getOrDefault(psr.getId(), 0));
             psr.setPendingRefundsCount(pendingRefundsByPsr.getOrDefault(psr.getId(), 0));
 
