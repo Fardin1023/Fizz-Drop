@@ -2144,6 +2144,51 @@ public class RequisitionProcessingService {
             System.err.println("[Backfill Warning] Dispatched outlet requisitions backfill: " + ex.getMessage());
         }
 
+        // 1b. Backfill any COMPENSATED free stock claims missing a receipt in supplier_transactions
+        try {
+            List<Map<String, Object>> compClaims = jdbcTemplate.queryForList(
+                "SELECT id, compensated_requisition_code, free_product_name, free_quantity, compensated_at " +
+                "FROM psr_free_stock_claims " +
+                "WHERE supplier_id = ? AND UPPER(COALESCE(status, '')) = 'COMPENSATED' " +
+                "AND compensated_requisition_code IS NOT NULL",
+                supplierId
+            );
+            for (Map<String, Object> cc : compClaims) {
+                String compRef = String.valueOf(cc.get("compensated_requisition_code"));
+                List<Map<String, Object>> existingFreeTx = jdbcTemplate.queryForList(
+                    "SELECT id FROM supplier_transactions WHERE supplier_id = ? AND reference_code = ?",
+                    supplierId, compRef
+                );
+                if (existingFreeTx.isEmpty()) {
+                    int fQty = cc.get("free_quantity") != null ? ((Number) cc.get("free_quantity")).intValue() : 0;
+                    String fName = cc.get("free_product_name") != null ? String.valueOf(cc.get("free_product_name")) : "Free Stock";
+                    SupplierTransaction freeTx = new SupplierTransaction(
+                        "TXN-FREE-" + System.currentTimeMillis() + "-" + (100 + new Random().nextInt(900)),
+                        supplierId,
+                        null,
+                        null,
+                        compRef,
+                        "FREE_STOCK_COMPENSATION",
+                        "CREDIT",
+                        java.math.BigDecimal.ZERO,
+                        "FREE_STOCK_ALLOTMENT",
+                        "Free stock compensation receipt: +" + fQty + " cases of " + fName + " allotted by Superadmin (" + compRef + ") to depot stock (৳0.00).",
+                        "COMPLETED"
+                    );
+                    if (cc.get("compensated_at") != null) {
+                        try {
+                            String ts = cc.get("compensated_at").toString().replace(" ", "T");
+                            if (ts.length() > 19) ts = ts.substring(0, 19);
+                            freeTx.setCreatedAt(LocalDateTime.parse(ts));
+                        } catch (Exception ignored) {}
+                    }
+                    supplierTransactionRepository.saveAndFlush(freeTx);
+                }
+            }
+        } catch (Exception ex) {
+            System.err.println("[Backfill Warning] Free stock compensation receipt backfill: " + ex.getMessage());
+        }
+
         // 2. Fetch all transactions for this supplier
         List<SupplierTransaction> txList = supplierTransactionRepository.findBySupplierIdOrderByCreatedAtDesc(supplierId);
 

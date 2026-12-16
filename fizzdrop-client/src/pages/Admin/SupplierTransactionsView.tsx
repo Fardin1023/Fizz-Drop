@@ -19,7 +19,10 @@ import {
   Layers,
   Boxes,
   Wallet,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
+import { formatTotalOunces } from '../../utils/formatOunces';
 import { useAuth } from '../../context/AuthContext';
 import { SupplierWalletModal } from './SupplierWalletModal';
 import {
@@ -81,6 +84,8 @@ export const SupplierTransactionsView: React.FC = () => {
   });
 
   const [returnRequests, setReturnRequests] = useState<ReturnRequestRecord[]>([]);
+  const [requisitionsByCode, setRequisitionsByCode] = useState<Record<string, any>>({});
+  const [expandedTxKeys, setExpandedTxKeys] = useState<Record<string, boolean>>({});
   const [activeSubTab, setActiveSubTab] = useState<'ledger' | 'returns'>('ledger');
 
   // Search & Filters
@@ -146,6 +151,23 @@ export const SupplierTransactionsView: React.FC = () => {
       }
 
       // 4. Fetch Profit & Loss Telemetry
+      // 4. Fetch Superadmin Stock Requisitions for Quantity & Product Breakdown
+      const resReqs = await fetch(`http://localhost:8080/api/v1/supplier/requisitions?userId=${userId}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (resReqs.ok) {
+        const reqList = await resReqs.json();
+        const reqMap: Record<string, any> = {};
+        if (Array.isArray(reqList)) {
+          reqList.forEach((r: any) => {
+            if (r?.requisition_code) {
+              reqMap[String(r.requisition_code).trim()] = r;
+            }
+          });
+        }
+        setRequisitionsByCode(reqMap);
+      }
+
       const resWallet = await fetch(`http://localhost:8080/api/v1/supplier/wallet?userId=${userId}`);
       if (resWallet.ok) {
         const text = await resWallet.text();
@@ -234,6 +256,10 @@ export const SupplierTransactionsView: React.FC = () => {
         return <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">Return Cash Refund</span>;
       case 'PRODUCT_EXCHANGE':
         return <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">Product Exchange</span>;
+      case 'FREE_STOCK_COMPENSATION':
+        return <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-50 text-amber-900 border border-amber-300">Free Stock Receipt</span>;
+      case 'OUTLET_DISPATCH':
+        return <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-50 text-rose-700 border border-rose-200">Outlet Dispatch</span>;
       case 'DUE_SETTLEMENT':
         return <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">Due Settlement</span>;
       default:
@@ -574,17 +600,36 @@ export const SupplierTransactionsView: React.FC = () => {
                       <th className="py-3 px-4">Date & Time</th>
                       <th className="py-3 px-4">Reference</th>
                       <th className="py-3 px-4">Type</th>
+                      <th className="py-3 px-4 whitespace-nowrap">Total Quantity</th>
                       <th className="py-3 px-4 text-center">Flow</th>
                       <th className="py-3 px-4 text-right">Amount</th>
                       <th className="py-3 px-4">Payment Method</th>
-                      <th className="py-3 px-4">Description / Audit Note</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {filteredTransactions.map((tx) => {
                       const isCredit = tx.entry_type === 'CREDIT';
+                      const refCode = tx.reference_code ? String(tx.reference_code).trim() : '';
+                      const matchedReq = refCode ? requisitionsByCode[refCode] : undefined;
+                      const reqItems: any[] = Array.isArray(matchedReq?.items) ? matchedReq.items : [];
+                      const totalReqCases = matchedReq
+                        ? Number(
+                            matchedReq.total_approved_cases > 0
+                              ? matchedReq.total_approved_cases
+                              : matchedReq.total_requested_cases ||
+                                  reqItems.reduce(
+                                    (s: number, it: any) =>
+                                      s + Number(it.approved_quantity > 0 ? it.approved_quantity : it.requested_quantity || 0),
+                                    0
+                                  )
+                          )
+                        : 0;
+                      const descMatch = !matchedReq && tx.description ? String(tx.description).match(/(\d+)\s*cases?/i) : null;
+                      const txKey = String(tx.id ?? tx.transaction_code);
+                      const isExpanded = !!expandedTxKeys[txKey];
                       return (
-                        <tr key={tx.id} className="hover:bg-slate-50/50 transition-colors">
+                        <React.Fragment key={tx.id}>
+                          <tr className="hover:bg-slate-50/50 transition-colors">
                           <td className="py-3 px-4 font-mono font-bold text-slate-900">
                             {tx.transaction_code}
                           </td>
@@ -596,6 +641,33 @@ export const SupplierTransactionsView: React.FC = () => {
                           </td>
                           <td className="py-3 px-4">
                             {getTypeBadge(tx.type)}
+                          </td>
+                          <td className="py-3 px-4 whitespace-nowrap">
+                            {matchedReq && reqItems.length > 0 ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedTxKeys((prev) => ({
+                                    ...prev,
+                                    [txKey]: !prev[txKey],
+                                  }))
+                                }
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-xs font-mono font-bold text-[#1B4332] cursor-pointer transition"
+                                title="Click to view purchased products breakdown"
+                              >
+                                <span>
+                                  {totalReqCases.toLocaleString()} cases
+                                  {reqItems.length > 1 ? ` (${reqItems.length} products)` : ''}
+                                </span>
+                                {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                              </button>
+                            ) : descMatch ? (
+                              <span className="font-mono font-semibold text-slate-700">
+                                {Number(descMatch[1]).toLocaleString()} cases
+                              </span>
+                            ) : (
+                              <span className="text-slate-400">—</span>
+                            )}
                           </td>
                           <td className="py-3 px-4 text-center">
                             <span className={`inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[10px] font-black ${
@@ -612,10 +684,76 @@ export const SupplierTransactionsView: React.FC = () => {
                           <td className="py-3 px-4 text-slate-600 text-[11px]">
                             {(tx.payment_method || 'BANK TRANSFER').replace(/_/g, ' ')}
                           </td>
-                          <td className="py-3 px-4 text-slate-600 max-w-xs truncate" title={tx.description}>
-                            {tx.description || '—'}
-                          </td>
                         </tr>
+                        {isExpanded && matchedReq && (
+                          <tr className="bg-emerald-50/30">
+                            <td colSpan={8} className="p-3 border-t border-b border-emerald-200">
+                              <div className="rounded-xl bg-white border border-emerald-200 overflow-hidden">
+                                <div className="px-3.5 py-2 bg-emerald-50 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-[#1B4332]">
+                                  <span>
+                                    Superadmin Purchase Breakdown — {matchedReq.requisition_code}
+                                    {matchedReq.invoice_number ? ` • Invoice: ${matchedReq.invoice_number}` : ''}
+                                    {matchedReq.status ? ` • Status: ${matchedReq.status}` : ''}
+                                  </span>
+                                  <span className="font-mono">
+                                    Purchased: {totalReqCases.toLocaleString()} cases • Paid: {formatCurrency(matchedReq.fulfilled_amount || matchedReq.total_amount || tx.amount)}
+                                    {Number(matchedReq.refund_amount || 0) > 0 ? ` • Refunded: ${formatCurrency(matchedReq.refund_amount)}` : ''}
+                                  </span>
+                                </div>
+                                <table className="w-full text-left text-[11px] border-collapse">
+                                  <thead className="bg-slate-50 text-[10px] uppercase text-slate-600 border-b border-slate-200">
+                                    <tr>
+                                      <th className="py-2 px-3">Product &amp; SKU</th>
+                                      <th className="py-2 px-3">Size &amp; Packaging</th>
+                                      <th className="py-2 px-3 text-right">Requested</th>
+                                      <th className="py-2 px-3 text-right">Purchased Cases</th>
+                                      <th className="py-2 px-3 text-right">Quantity Oz</th>
+                                      <th className="py-2 px-3 text-right">Rate / Case</th>
+                                      <th className="py-2 px-3 text-right">Subtotal</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-slate-100">
+                                    {reqItems.map((it: any, idx: number) => {
+                                      const reqQty = Number(it.requested_quantity || 0);
+                                      const appQty = Number(it.approved_quantity > 0 ? it.approved_quantity : matchedReq.status === 'PENDING' ? reqQty : 0);
+                                      const rate = Number(it.base_price || 0);
+                                      const sub = appQty * rate;
+                                      return (
+                                        <tr key={`${txKey}-it-${it.product_id}-${idx}`} className="hover:bg-slate-50">
+                                          <td className="py-2 px-3">
+                                            <div className="font-semibold text-slate-900">
+                                              {it.brand} {it.flavor_variant}
+                                            </div>
+                                            <div className="text-[10px] font-mono text-slate-500">{it.sku}</div>
+                                          </td>
+                                          <td className="py-2 px-3 font-mono text-slate-600">
+                                            {it.size_volume || '—'}{it.packaging ? ` • ${it.packaging}` : ''}
+                                          </td>
+                                          <td className="py-2 px-3 text-right font-mono text-slate-500">
+                                            {reqQty.toLocaleString()} cs
+                                          </td>
+                                          <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">
+                                            {appQty.toLocaleString()} cs
+                                          </td>
+                                          <td className="py-2 px-3 text-right font-mono text-[#1B4332]">
+                                            {formatTotalOunces(appQty, it.size_volume)}
+                                          </td>
+                                          <td className="py-2 px-3 text-right font-mono text-slate-700">
+                                            {formatCurrency(rate)}
+                                          </td>
+                                          <td className="py-2 px-3 text-right font-mono font-bold text-[#1B4332]">
+                                            {formatCurrency(sub)}
+                                          </td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                        </React.Fragment>
                       );
                     })}
                   </tbody>

@@ -617,6 +617,9 @@ public class DeliveryController {
         jdbcTemplate.update("UPDATE supplier_delivery_teams SET status = 'ON_DELIVERY', updated_at = NOW() WHERE id = ?", teamId);
 
         // Update assigned outlet requisitions to DISPATCHED and deduct from SO's Supplier Budget
+        BigDecimal totalDispatchDebitAmount = BigDecimal.ZERO;
+        int totalPaidDispatchedCases = 0;
+        Set<String> dispatchedOutletNames = new LinkedHashSet<>();
         for (Map<String, Object> it : items) {
             String rCode = it.get("requisition_code") != null ? it.get("requisition_code").toString() : null;
             Long itemReqId = null;
@@ -647,9 +650,26 @@ public class DeliveryController {
                 } catch (Exception ignored) {}
             }
 
-            // Deduct dispatched stock value from the SO's allocated budget for this supplier
+            // Deduct dispatched stock value from the SO's allocated budget for this supplier (never deduct for free stocks)
             try {
+                boolean isFreeItem = Boolean.TRUE.equals(it.get("is_free"))
+                        || "FREE_OFFER".equalsIgnoreCase(String.valueOf(it.get("item_type")));
+                if (isFreeItem) {
+                    continue;
+                }
                 Long itemSoId = it.get("sales_officer_id") != null ? Long.parseLong(it.get("sales_officer_id").toString()) : null;
+                int q = it.get("assigned_cases") != null
+                        ? Integer.parseInt(it.get("assigned_cases").toString())
+                        : (it.get("demanded_cases") != null
+                            ? Integer.parseInt(it.get("demanded_cases").toString())
+                            : (it.get("quantity") != null ? Integer.parseInt(it.get("quantity").toString()) : 0));
+                BigDecimal payloadUnitPrice = BigDecimal.ZERO;
+                if (it.get("unit_price") != null) {
+                    try {
+                        payloadUnitPrice = new BigDecimal(it.get("unit_price").toString());
+                    } catch (Exception ignored) {}
+                }
+
                 BigDecimal itemAmount = BigDecimal.ZERO;
                 if (itemReqId != null) {
                     List<Map<String, Object>> reqInfo = jdbcTemplate.queryForList(
@@ -661,7 +681,16 @@ public class DeliveryController {
                         if (itemSoId == null && ri.get("sales_officer_id") != null) {
                             itemSoId = ((Number) ri.get("sales_officer_id")).longValue();
                         }
-                        if (ri.get("total_amount") != null) {
+                        if (q <= 0 && ri.get("quantity") != null) {
+                            q = ((Number) ri.get("quantity")).intValue();
+                        }
+                        if (payloadUnitPrice.compareTo(BigDecimal.ZERO) > 0 && q > 0) {
+                            itemAmount = payloadUnitPrice.multiply(BigDecimal.valueOf(q));
+                            jdbcTemplate.update(
+                                "UPDATE outlet_requisitions SET unit_price = ?, total_amount = ?, updated_date = NOW() WHERE id = ?",
+                                payloadUnitPrice, itemAmount, itemReqId
+                            );
+                        } else if (ri.get("total_amount") != null) {
                             itemAmount = new BigDecimal(ri.get("total_amount").toString());
                         } else if (ri.get("unit_price") != null && ri.get("quantity") != null) {
                             itemAmount = new BigDecimal(ri.get("unit_price").toString())
@@ -669,14 +698,8 @@ public class DeliveryController {
                         }
                     }
                 }
-                if (itemAmount.compareTo(BigDecimal.ZERO) <= 0) {
-                    int q = it.get("assigned_cases") != null
-                            ? Integer.parseInt(it.get("assigned_cases").toString())
-                            : (it.get("demanded_cases") != null
-                                ? Integer.parseInt(it.get("demanded_cases").toString())
-                                : (it.get("quantity") != null ? Integer.parseInt(it.get("quantity").toString()) : 0));
-                    BigDecimal up = it.get("unit_price") != null ? new BigDecimal(it.get("unit_price").toString()) : BigDecimal.ZERO;
-                    itemAmount = up.multiply(BigDecimal.valueOf(q));
+                if (itemAmount.compareTo(BigDecimal.ZERO) <= 0 && payloadUnitPrice.compareTo(BigDecimal.ZERO) > 0 && q > 0) {
+                    itemAmount = payloadUnitPrice.multiply(BigDecimal.valueOf(q));
                 }
                 if (itemAmount.compareTo(BigDecimal.ZERO) > 0) {
                     Long logSoId = itemSoId;
@@ -704,11 +727,6 @@ public class DeliveryController {
                         }
                     }
                     if (logSoId != null) {
-                        int q = it.get("assigned_cases") != null
-                                ? Integer.parseInt(it.get("assigned_cases").toString())
-                                : (it.get("demanded_cases") != null
-                                    ? Integer.parseInt(it.get("demanded_cases").toString())
-                                    : (it.get("quantity") != null ? Integer.parseInt(it.get("quantity").toString()) : 0));
                         BigDecimal unitRate = q > 0
                                 ? itemAmount.divide(BigDecimal.valueOf(q), 2, java.math.RoundingMode.HALF_UP)
                                 : itemAmount;
@@ -729,8 +747,31 @@ public class DeliveryController {
                     if (rem != null) {
                         jdbcTemplate.update("UPDATE supplier_profiles SET wallet_balance = ?, updated_at = NOW() WHERE id = ?", rem, sId);
                     }
+                    totalDispatchDebitAmount = totalDispatchDebitAmount.add(itemAmount);
+                    totalPaidDispatchedCases += q;
+                    if (it.get("outlet_name") != null) {
+                        dispatchedOutletNames.add(it.get("outlet_name").toString());
+                    }
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception ex) {
+                System.err.println("[DeliveryController] Wallet/budget deduction failed: " + ex.getMessage());
+            }
+        }
+
+        // Record DEBIT transaction in supplier_transactions for the paid dispatched products (excluding free stocks)
+        if (totalDispatchDebitAmount.compareTo(BigDecimal.ZERO) > 0 && sId != null) {
+            try {
+                String outletLabel = dispatchedOutletNames.isEmpty() ? "Outlet" : String.join(", ", dispatchedOutletNames);
+                String txCode = "TXN-DSP-" + System.currentTimeMillis() + "-" + (100 + new Random().nextInt(900));
+                jdbcTemplate.update(
+                    "INSERT INTO supplier_transactions (transaction_code, supplier_id, reference_code, type, entry_type, amount, payment_method, description, status, created_at) " +
+                    "VALUES (?, ?, ?, 'OUTLET_DISPATCH', 'DEBIT', ?, 'WALLET_BUDGET', ?, 'COMPLETED', NOW())",
+                    txCode, sId, dispatchCode, totalDispatchDebitAmount,
+                    "Dispatched " + totalPaidDispatchedCases + " paid cases to " + outletLabel + " (" + dispatchCode + "). Free cases not charged."
+                );
+            } catch (Exception ex) {
+                System.err.println("[DeliveryController] Failed to record dispatch debit transaction: " + ex.getMessage());
+            }
         }
 
         // Fetch team details for response
@@ -1546,13 +1587,23 @@ public class DeliveryController {
                         );
                     } catch (Exception ignored) {}
 
-                    // Also fulfill free bonus package items if any
+                    // Also fulfill free bonus package items (from outlet_requisitions OR psr_free_stock_claims)
                     try {
+                        String reqCodeForFree = it.get("requisition_code") != null ? it.get("requisition_code").toString().trim() : "";
                         List<Map<String, Object>> freeItems = jdbcTemplate.queryForList(
                             "SELECT free_product_id, free_quantity FROM outlet_requisitions " +
                             "WHERE outlet_id = ? AND product_id = ? AND free_product_id IS NOT NULL AND free_quantity > 0 ORDER BY id DESC LIMIT 1",
                             outletId, prodId
                         );
+                        boolean fromPsrClaim = false;
+                        if (freeItems.isEmpty() && !reqCodeForFree.isEmpty()) {
+                            freeItems = jdbcTemplate.queryForList(
+                                "SELECT free_product_id, free_quantity FROM psr_free_stock_claims " +
+                                "WHERE order_code = ? AND free_product_id IS NOT NULL AND free_quantity > 0 ORDER BY id DESC LIMIT 1",
+                                reqCodeForFree
+                            );
+                            if (!freeItems.isEmpty()) fromPsrClaim = true;
+                        }
                         if (!freeItems.isEmpty()) {
                             Long freePId = ((Number) freeItems.get(0).get("free_product_id")).longValue();
                             int freeQ = ((Number) freeItems.get(0).get("free_quantity")).intValue();
@@ -1572,13 +1623,15 @@ public class DeliveryController {
                                         freeQ, outletId, freePId
                                     );
                                 }
-                                Optional<SupplierProfile> spOpt = supplierProfileRepository.findById(supplierId);
-                                if (spOpt.isPresent() && spOpt.get().getPrimaryDistrictId() != null) {
-                                    Long distId = spOpt.get().getPrimaryDistrictId();
-                                    jdbcTemplate.update(
-                                        "UPDATE district_inventory SET current_stock = GREATEST(0, current_stock - ?) WHERE district_id = ? AND product_id = ?",
-                                        freeQ, distId, freePId
-                                    );
+                                if (!fromPsrClaim) {
+                                    Optional<SupplierProfile> spOpt = supplierProfileRepository.findById(supplierId);
+                                    if (spOpt.isPresent() && spOpt.get().getPrimaryDistrictId() != null) {
+                                        Long distId = spOpt.get().getPrimaryDistrictId();
+                                        jdbcTemplate.update(
+                                            "UPDATE district_inventory SET current_stock = GREATEST(0, current_stock - ?) WHERE district_id = ? AND product_id = ?",
+                                            freeQ, distId, freePId
+                                        );
+                                    }
                                 }
                             }
                         }

@@ -27,6 +27,7 @@ import {
   ChevronUp,
   CheckCheck,
   PhoneCall,
+  Gift,
 } from 'lucide-react';
 import { Link, useSearchParams } from 'react-router-dom';
 import type { VehicleDispatch, DeliveryTeam } from '../Admin/SupplierDeliveryManagement';
@@ -43,6 +44,7 @@ export const DeliveryTeamPortal: React.FC = () => {
   const initialRegNo = searchParams.get('regNo') || '';
 
   const [regNo, setRegNo] = useState<string>(initialRegNo);
+  const [freeClaimsByOrderCode, setFreeClaimsByOrderCode] = useState<Record<string, any>>({});
   const currentRegNoRef = useRef<string>(initialRegNo);
 
   const [loading, setLoading] = useState<boolean>(true);
@@ -121,7 +123,22 @@ export const DeliveryTeamPortal: React.FC = () => {
         ? `http://localhost:8080/api/v1/delivery/team-portal?regNo=${encodeURIComponent(q)}`
         : 'http://localhost:8080/api/v1/delivery/team-portal';
 
-      const res = await fetch(url);
+      const [res, claimsRes] = await Promise.all([
+        fetch(url),
+        fetch('http://localhost:8080/api/v1/psr/free-stock-claims').catch(() => null),
+      ]);
+      if (claimsRes && claimsRes.ok) {
+        const claimsData = await claimsRes.json();
+        const claimMap: Record<string, any> = {};
+        if (Array.isArray(claimsData)) {
+          claimsData.forEach((c: any) => {
+            if (c?.order_code && Number(c?.free_quantity || 0) > 0) {
+              claimMap[String(c.order_code).trim()] = c;
+            }
+          });
+        }
+        setFreeClaimsByOrderCode(claimMap);
+      }
       if (res.ok) {
         const data = await res.json();
         setTeam(data.team || null);
@@ -602,6 +619,8 @@ export const DeliveryTeamPortal: React.FC = () => {
 
   // Calculate cargo breakdown on truck across effective run
   const cargoBreakdown: Record<string, { brand: string; cases: number }> = {};
+  const freeCargoBreakdown: Record<string, { brand: string; cases: number }> = {};
+  let totalFreeCases = 0;
   if (effectiveTrip && Array.isArray(effectiveTrip.items)) {
     effectiveTrip.items.forEach((it: any) => {
       const name = it.product_name || 'Beverage Product';
@@ -610,6 +629,18 @@ export const DeliveryTeamPortal: React.FC = () => {
         cargoBreakdown[name] = { brand: name, cases: 0 };
       }
       cargoBreakdown[name].cases += cases;
+
+      const reqCode = String(it.requisition_code || '').trim();
+      const claim = reqCode ? freeClaimsByOrderCode[reqCode] : null;
+      const freeQty = Number(it.free_quantity || claim?.free_quantity || 0);
+      const freeName = it.free_product_name || claim?.free_product_name || '';
+      if (freeQty > 0 && freeName) {
+        if (!freeCargoBreakdown[freeName]) {
+          freeCargoBreakdown[freeName] = { brand: freeName, cases: 0 };
+        }
+        freeCargoBreakdown[freeName].cases += freeQty;
+        totalFreeCases += freeQty;
+      }
     });
   }
 
@@ -963,7 +994,7 @@ export const DeliveryTeamPortal: React.FC = () => {
                   <span>Stocks Loaded / Assigned on Truck</span>
                 </span>
                 <span className="text-xs font-mono font-bold text-[#164E63] bg-[#EBFFD8] px-2.5 py-1 rounded-lg border border-[#8DBCC7]">
-                  {effectiveTrip.total_cases} Total Cases
+                  {effectiveTrip.total_cases} Total Cases{totalFreeCases > 0 ? ` (+${totalFreeCases} Free)` : ''}
                 </span>
               </div>
 
@@ -973,6 +1004,17 @@ export const DeliveryTeamPortal: React.FC = () => {
                     <span className="text-xs font-bold text-[#0F172A] truncate pr-2">{cargo.brand}</span>
                     <span className="font-mono text-xs font-black px-2 py-0.5 rounded-md bg-[#C4E1E6] text-[#0F172A] border border-[#8DBCC7] shrink-0">
                       {cargo.cases} cases
+                    </span>
+                  </div>
+                ))}
+                {Object.values(freeCargoBreakdown).map((freeCargo, idx) => (
+                  <div key={`free-${idx}`} className="p-2.5 rounded-xl bg-amber-50 border border-amber-300 flex items-center justify-between">
+                    <span className="text-xs font-bold text-amber-950 truncate pr-2 flex items-center gap-1.5">
+                      <Gift className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                      <span className="truncate">{freeCargo.brand}</span>
+                    </span>
+                    <span className="font-mono text-xs font-black px-2 py-0.5 rounded-md bg-amber-200 text-amber-950 border border-amber-400 shrink-0">
+                      +{freeCargo.cases} FREE
                     </span>
                   </div>
                 ))}
@@ -1006,7 +1048,7 @@ export const DeliveryTeamPortal: React.FC = () => {
                     className="w-4 h-4 rounded text-[#164E63] focus:ring-[#8DBCC7] bg-white border-[#8DBCC7] cursor-pointer"
                   />
                   <span>
-                    I confirm this delivery order and that all <strong className="text-[#0F172A] font-bold">{effectiveTrip.total_cases} beverage cases</strong> have been inspected and boarded on vehicle.
+                    I confirm this delivery order and that all <strong className="text-[#0F172A] font-bold">{effectiveTrip.total_cases} beverage cases{totalFreeCases > 0 ? ` + ${totalFreeCases} free cases` : ''}</strong> have been inspected and boarded on vehicle.
                   </span>
                 </label>
 
@@ -1301,6 +1343,14 @@ export const DeliveryTeamPortal: React.FC = () => {
                             <span className="text-[10px] uppercase font-bold text-[#164E63] block">Assigned Delivery</span>
                             <span className={`font-mono text-sm font-black ${isCancelled ? 'text-rose-600 line-through' : 'text-[#0F172A]'}`}>
                               {outlet.total_assigned_cases} Cases
+                              {(() => {
+                                const freeSum = outlet.items.reduce((s: number, it: any) => {
+                                  const reqCode = String(it.requisition_code || '').trim();
+                                  const claim = reqCode ? freeClaimsByOrderCode[reqCode] : null;
+                                  return s + Number(it.free_quantity || claim?.free_quantity || 0);
+                                }, 0);
+                                return freeSum > 0 ? <span className="ml-1 text-xs text-amber-800">(+{freeSum} Free)</span> : null;
+                              })()}
                             </span>
                           </div>
                         </div>
@@ -1333,6 +1383,23 @@ export const DeliveryTeamPortal: React.FC = () => {
                                       +{it.offered_cases || it.assigned_cases} Offer Pending Acceptance
                                     </span>
                                   )}
+                                </span>
+                              );
+                            })}
+                            {outlet.items.map((it: any, itemIdx: number) => {
+                              const reqCode = String(it.requisition_code || '').trim();
+                              const claim = reqCode ? freeClaimsByOrderCode[reqCode] : null;
+                              const freeQty = Number(it.free_quantity || claim?.free_quantity || 0);
+                              const freeName = it.free_product_name || claim?.free_product_name || '';
+                              if (freeQty <= 0 || !freeName) return null;
+                              return (
+                                <span
+                                  key={`free-stop-${itemIdx}`}
+                                  className="text-xs px-2.5 py-1 rounded-lg border bg-amber-50 border-amber-300 text-amber-950 flex items-center gap-1.5"
+                                >
+                                  <Gift className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                                  <span className="font-bold">{freeName}</span>
+                                  <strong className="font-mono text-amber-900">+{freeQty} FREE</strong>
                                 </span>
                               );
                             })}

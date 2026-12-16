@@ -144,6 +144,15 @@ export default function PsrDashboard() {
   const [urgency, setUrgency] = useState<string>('NORMAL');
   const [remarks, setRemarks] = useState<string>('');
   const [refundReason, setRefundReason] = useState<string>('DAMAGED_LEAKAGE');
+  const [orderLines, setOrderLines] = useState<Array<{
+    key: string;
+    productId: string;
+    quantity: number;
+    customPrice: string;
+    includeFreeOffer: boolean;
+    freeProductId: string;
+    freeQuantity: number;
+  }>>([]);
   const [actionLoading, setActionLoading] = useState<boolean>(false);
   const [actionSuccess, setActionSuccess] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -449,31 +458,43 @@ export default function PsrDashboard() {
     }
   };
 
-  // Handle Create Order
+  // Handle Create Order (supports multi-product orders with per-product free stock offer)
   const handleCreateOrder = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!orderModalOutlet || !selectedProductId || quantity <= 0) return;
+    if (!orderModalOutlet) return;
+    const validLines = orderLines.filter((l) => l.productId && l.quantity > 0);
+    if (validLines.length === 0) {
+      setActionError('Please select at least one product and quantity.');
+      return;
+    }
 
     setActionLoading(true);
     setActionError(null);
     try {
+      const itemsPayload = validLines.map((l) => {
+        const item: any = {
+          product_id: Number(l.productId),
+          quantity: Number(l.quantity),
+        };
+        if (l.customPrice && !isNaN(Number(l.customPrice))) {
+          item.unit_price = Number(l.customPrice);
+        }
+        if (l.includeFreeOffer && l.freeProductId && l.freeQuantity > 0) {
+          item.free_product_id = Number(l.freeProductId);
+          item.free_quantity = Number(l.freeQuantity);
+        }
+        return item;
+      });
+
       const payload: any = {
         psr_id: data?.psr?.id || activePsrId,
         outlet_id: orderModalOutlet.outlet_id,
-        product_id: Number(selectedProductId),
-        quantity: quantity,
         urgency: urgency,
         outlet_remarks: remarks,
         psr_notes: `Order taken by ${data?.psr?.name} on sub-route ${data?.sub_route}`,
         status: 'SUBMITTED_TO_SO',
+        items: itemsPayload,
       };
-      if (customPrice && !isNaN(Number(customPrice))) {
-        payload.unit_price = Number(customPrice);
-      }
-      if (includeFreeOffer && freeProductId && freeQuantity > 0) {
-        payload.free_product_id = Number(freeProductId);
-        payload.free_quantity = Number(freeQuantity);
-      }
 
       const res = await fetch('http://localhost:8080/api/v1/psr/orders', {
         method: 'POST',
@@ -484,31 +505,35 @@ export default function PsrDashboard() {
       const resJson = await res.json();
       if (!res.ok) throw new Error(resJson.error || resJson.message || 'Failed to place order');
 
-      setActionSuccess(
-        includeFreeOffer && freeProductId && freeQuantity > 0
-          ? `Order ${resJson.order_code} recorded with +${freeQuantity} free case(s) deducted from supplier stash!`
-          : `Order ${resJson.order_code} recorded and sent to Sales Officer!`
+      const totalFreeCases = validLines.reduce(
+        (s, l) => s + (l.includeFreeOffer && l.freeProductId ? Number(l.freeQuantity || 0) : 0),
+        0
       );
-      // Broadcast event for realtime update across tabs
+      const totalOrderCases = validLines.reduce((s, l) => s + Number(l.quantity || 0), 0);
+
+      setActionSuccess(
+        totalFreeCases > 0
+          ? `Order ${resJson.order_code} (${validLines.length} product(s)) recorded with +${totalFreeCases} free case(s) deducted from supplier stash!`
+          : `Order ${resJson.order_code} (${validLines.length} product(s)) recorded and sent to Supplier!`
+      );
       try {
         const channel = new BroadcastChannel('fizzdrop_realtime_events');
         channel.postMessage({
           type: 'NEW_PSR_ORDER',
-          recipientRole: 'SALES_OFFICER',
-          recipientUserId: data?.sales_officer?.user_id || (data?.sales_officer?.id ? 100 + data.sales_officer.id : undefined),
-          referenceId: data?.sales_officer?.id,
-          title: `Stock Permission Requested by PSR ${data?.psr?.name || 'Field Agent'}`,
-          message: `PSR ${data?.psr?.name || 'Field Agent'} booked ${quantity} units for ${orderModalOutlet.franchise_name || orderModalOutlet.outlet_name || 'Outlet'} and requested SO stock permission.`,
+          recipientRole: 'SUPPLIER',
+          title: `New Outlet Order by PSR ${data?.psr?.name || 'Field Agent'}`,
+          message: `PSR ${data?.psr?.name || 'Field Agent'} booked ${totalOrderCases} cases for ${orderModalOutlet.franchise_name || orderModalOutlet.outlet_name || 'Outlet'}.`,
           referenceCode: resJson.order_code,
           order_code: resJson.order_code,
           outlet_name: orderModalOutlet.franchise_name || orderModalOutlet.outlet_name || 'Outlet',
-          quantity: quantity,
+          quantity: totalOrderCases,
         });
         channel.close();
       } catch (err) {}
 
       setTimeout(() => {
         setOrderModalOutlet(null);
+        setOrderLines([]);
         setSelectedProductId('');
         setQuantity(1);
         setCustomPrice('');
@@ -580,42 +605,6 @@ export default function PsrDashboard() {
       }, 1500);
     } catch (err: any) {
       setActionError(err.message || 'Error submitting refund request');
-    } finally {
-      setActionLoading(false);
-    }
-  };
-
-  // Batch submit draft orders
-  const handleBatchSubmit = async () => {
-    if (!data?.psr?.id) return;
-    setActionLoading(true);
-    try {
-      const res = await fetch('http://localhost:8080/api/v1/psr/orders/submit-batch', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ psr_id: data.psr.id }),
-      });
-      if (res.ok) {
-        try {
-          const channel = new BroadcastChannel('fizzdrop_realtime_events');
-          channel.postMessage({
-            type: 'NEW_PSR_ORDER',
-            recipientRole: 'SALES_OFFICER',
-            title: `Batch Field Orders from PSR ${data?.psr?.name}`,
-            message: `PSR ${data?.psr?.name} submitted batch orders for your review and approval.`,
-          });
-          channel.close();
-        } catch (err) {}
-
-        setRequestAlert({
-          type: 'success',
-          title: 'Batch Orders Submitted',
-          message: 'All pending draft orders have been submitted to your Sales Officer for approval!',
-        });
-        loadDashboard();
-      }
-    } catch (err) {
-      console.error(err);
     } finally {
       setActionLoading(false);
     }
@@ -1201,17 +1190,6 @@ export default function PsrDashboard() {
                 />
               </div>
             )}
-
-            {activeTab === 'orders' && (
-              <button
-                onClick={handleBatchSubmit}
-                disabled={actionLoading}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold bg-[#0F172A] hover:bg-[#1E293B] text-white shadow-xs border border-[#b7c4cd] transition self-end cursor-pointer disabled:opacity-50"
-              >
-                <Send className="h-3.5 w-3.5" />
-                <span>Submit All Drafts to SO</span>
-              </button>
-            )}
           </div>
         )}
 
@@ -1473,26 +1451,10 @@ export default function PsrDashboard() {
                         <button
                           type="button"
                           onClick={() => {
-                            setOrderModalOutlet(normalizedOutlet);
-                            if (data?.psr?.target_product_id) {
-                              setSelectedProductId(String(data.psr.target_product_id));
-                            } else if (data?.products?.[0]?.product_id) {
-                              setSelectedProductId(String(data.products[0].product_id));
-                            }
-                          }}
-                          className="flex-1 flex items-center justify-center gap-1 px-3 py-2 rounded-xl text-xs font-bold bg-[#0F172A] hover:bg-[#1E293B] text-white shadow-2xs border border-[#b7c4cd] transition cursor-pointer"
-                        >
-                          <PlusCircle className="h-3.5 w-3.5" />
-                          <span>Take Order</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
                             setRefundModalOutlet(normalizedOutlet);
                             setSelectedProductId(data?.products?.[0]?.product_id ? String(data.products[0].product_id) : '');
                           }}
-                          className="flex items-center justify-center gap-1 px-3 py-2 rounded-xl text-xs font-bold bg-[#f7fbff] hover:bg-rose-50 text-rose-700 border border-[#c4dde9] hover:border-rose-300 transition cursor-pointer"
+                          className="flex-1 flex items-center justify-center gap-1 px-3 py-2 rounded-xl text-xs font-bold bg-[#f7fbff] hover:bg-rose-50 text-rose-700 border border-[#c4dde9] hover:border-rose-300 transition cursor-pointer"
                           title="Log defective / expired return"
                         >
                           <RotateCcw className="h-3.5 w-3.5" />
@@ -2337,143 +2299,276 @@ export default function PsrDashboard() {
             )}
 
             <form onSubmit={handleCreateOrder} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-[#0F172A] mb-1">
-                  Select Product Item *
-                </label>
-                <select
-                  required
-                  value={selectedProductId}
-                  onChange={(e) => {
-                    setSelectedProductId(e.target.value);
-                    const pr = data?.products?.find((p) => String(p.product_id) === e.target.value);
-                    if (pr) setCustomPrice(String(pr.outlet_price || pr.base_price || ''));
-                  }}
-                  className="w-full p-2.5 rounded-xl border border-[#c4dde9] bg-white text-sm text-[#0F172A] font-medium focus:ring-2 focus:ring-[#b7c4cd] focus:outline-none"
-                >
-                  <option value="">-- Choose beverage product --</option>
-                  {(data?.products || []).map((p) => (
-                    <option key={p.product_id} value={p.product_id}>
-                      {p.brand} {p.flavor_variant} ({p.size_volume ? formatOunces(p.size_volume) : p.packaging}) - Outlet Price: ৳{p.outlet_price || p.base_price}
-                    </option>
-                  ))}
-                </select>
-              </div>
+              {(() => {
+                const activeLines =
+                  orderLines.length > 0
+                    ? orderLines
+                    : [
+                        {
+                          key: 'line-0',
+                          productId: selectedProductId || String(data?.products?.[0]?.product_id || ''),
+                          quantity: quantity || 1,
+                          customPrice: customPrice,
+                          includeFreeOffer: includeFreeOffer,
+                          freeProductId: freeProductId,
+                          freeQuantity: freeQuantity || 1,
+                        },
+                      ];
+                const grandTotal = activeLines.reduce((sum, l) => {
+                  const pr = data?.products?.find((p) => String(p.product_id) === String(l.productId));
+                  const rate = l.customPrice ? Number(l.customPrice) : Number(pr?.outlet_price || pr?.base_price || 0);
+                  return sum + rate * Number(l.quantity || 0);
+                }, 0);
+                const grandCases = activeLines.reduce((s, l) => s + Number(l.quantity || 0), 0);
+                const grandFreeCases = activeLines.reduce(
+                  (s, l) => s + (l.includeFreeOffer && l.freeProductId ? Number(l.freeQuantity || 0) : 0),
+                  0
+                );
 
-              {/* Optional PSR Free Case Offer (Any Product from Supplier Main Stash) */}
-              <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-3">
-                <label className="flex items-center justify-between gap-2 cursor-pointer">
-                  <div className="flex items-center gap-2">
-                    <input
-                      type="checkbox"
-                      checked={includeFreeOffer}
-                      onChange={(e) => {
-                        setIncludeFreeOffer(e.target.checked);
-                        if (e.target.checked && !freeProductId && data?.products?.length) {
-                          setFreeProductId(String(selectedProductId || data.products[0].product_id));
-                        }
-                      }}
-                      className="w-4 h-4 text-emerald-700 rounded border-gray-300 cursor-pointer"
-                    />
-                    <span className="text-xs font-black text-emerald-950 flex items-center gap-1.5">
-                      <Gift className="w-4 h-4 text-emerald-600" />
-                      Give Free Case Offer (Optional)
-                    </span>
-                  </div>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
-                    Deducted from Supplier Stash
-                  </span>
-                </label>
+                return (
+                  <>
+                    <div className="space-y-3 max-h-[45vh] overflow-y-auto pr-1">
+                      {activeLines.map((line, idx) => {
+                        const lineProd = data?.products?.find((p) => String(p.product_id) === String(line.productId));
+                        return (
+                          <div key={line.key} className="p-3.5 rounded-2xl bg-white border border-[#c4dde9] space-y-3 shadow-2xs">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[11px] font-black uppercase tracking-wider text-[#0284c7]">
+                                Product Item #{idx + 1}
+                              </span>
+                              {activeLines.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setOrderLines((prev) => prev.filter((x) => x.key !== line.key))}
+                                  className="text-[11px] font-bold text-rose-600 hover:text-rose-800 cursor-pointer"
+                                >
+                                  Remove
+                                </button>
+                              )}
+                            </div>
 
-                {includeFreeOffer && (
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-emerald-200/80">
-                    <div className="sm:col-span-2">
-                      <label className="block text-[11px] font-bold text-emerald-950 mb-1">
-                        Free Product (Any Product)
-                      </label>
-                      <select
-                        value={freeProductId}
-                        onChange={(e) => setFreeProductId(e.target.value)}
-                        className="w-full p-2 rounded-xl border border-emerald-300 bg-white text-xs text-[#0F172A] font-medium"
-                      >
-                        <option value="">-- Choose free product --</option>
-                        {(data?.products || []).map((p) => (
-                          <option key={p.product_id} value={p.product_id}>
-                            {p.brand} {p.flavor_variant} ({p.size_volume || p.packaging})
-                          </option>
-                        ))}
-                      </select>
+                            <div>
+                              <label className="block text-xs font-bold text-[#0F172A] mb-1">
+                                Select Product Item *
+                              </label>
+                              <select
+                                required
+                                value={line.productId}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  const pr = data?.products?.find((p) => String(p.product_id) === val);
+                                  setOrderLines((prev) => {
+                                    const base = prev.length > 0 ? prev : activeLines;
+                                    return base.map((item) =>
+                                      item.key === line.key
+                                        ? {
+                                            ...item,
+                                            productId: val,
+                                            customPrice: pr ? String(pr.outlet_price || pr.base_price || '') : item.customPrice,
+                                          }
+                                        : item
+                                    );
+                                  });
+                                }}
+                                className="w-full p-2.5 rounded-xl border border-[#c4dde9] bg-white text-sm text-[#0F172A] font-medium focus:ring-2 focus:ring-[#b7c4cd] focus:outline-none"
+                              >
+                                <option value="">-- Choose beverage product --</option>
+                                {(data?.products || []).map((p) => (
+                                  <option key={p.product_id} value={p.product_id}>
+                                    {p.brand} {p.flavor_variant} ({p.size_volume ? formatOunces(p.size_volume) : p.packaging}) - Outlet Price: ৳{p.outlet_price || p.base_price}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+
+                            <div className="grid grid-cols-2 gap-3">
+                              <div>
+                                <label className="block text-xs font-bold text-[#0F172A] mb-1">
+                                  Order Quantity (Cases) *
+                                </label>
+                                <input
+                                  type="number"
+                                  min="1"
+                                  required
+                                  value={line.quantity}
+                                  onChange={(e) => {
+                                    const q = Math.max(1, parseInt(e.target.value) || 1);
+                                    setOrderLines((prev) => {
+                                      const base = prev.length > 0 ? prev : activeLines;
+                                      return base.map((item) => (item.key === line.key ? { ...item, quantity: q } : item));
+                                    });
+                                  }}
+                                  className="w-full p-2.5 rounded-xl border border-[#c4dde9] bg-white text-sm text-[#0F172A] font-bold focus:ring-2 focus:ring-[#b7c4cd] focus:outline-none"
+                                />
+                              </div>
+
+                              <div>
+                                <label className="block text-xs font-bold text-[#0F172A] mb-1">
+                                  Unit Price (৳)
+                                </label>
+                                <input
+                                  type="number"
+                                  step="0.01"
+                                  value={line.customPrice}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setOrderLines((prev) => {
+                                      const base = prev.length > 0 ? prev : activeLines;
+                                      return base.map((item) => (item.key === line.key ? { ...item, customPrice: val } : item));
+                                    });
+                                  }}
+                                  placeholder={String(lineProd?.outlet_price || lineProd?.base_price || 0)}
+                                  className="w-full p-2.5 rounded-xl border border-[#c4dde9] bg-white text-sm text-[#0F172A] font-bold focus:ring-2 focus:ring-[#b7c4cd] focus:outline-none"
+                                />
+                              </div>
+                            </div>
+
+                            {/* Optional Per-Product Free Case Offer */}
+                            <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-2.5">
+                              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                                <div className="flex items-center gap-2">
+                                  <input
+                                    type="checkbox"
+                                    checked={line.includeFreeOffer}
+                                    onChange={(e) => {
+                                      const checked = e.target.checked;
+                                      setOrderLines((prev) => {
+                                        const base = prev.length > 0 ? prev : activeLines;
+                                        return base.map((item) =>
+                                          item.key === line.key
+                                            ? {
+                                                ...item,
+                                                includeFreeOffer: checked,
+                                                freeProductId:
+                                                  checked && !item.freeProductId
+                                                    ? String(item.productId || data?.products?.[0]?.product_id || '')
+                                                    : item.freeProductId,
+                                              }
+                                            : item
+                                        );
+                                      });
+                                    }}
+                                    className="w-4 h-4 text-emerald-700 rounded border-gray-300 cursor-pointer"
+                                  />
+                                  <span className="text-xs font-black text-emerald-950 flex items-center gap-1.5">
+                                    <Gift className="w-4 h-4 text-emerald-600" />
+                                    Give Free Case Offer (Optional)
+                                  </span>
+                                </div>
+                                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
+                                  Deducted from Supplier Stash
+                                </span>
+                              </label>
+
+                              {line.includeFreeOffer && (
+                                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-emerald-200/80">
+                                  <div className="sm:col-span-2">
+                                    <label className="block text-[11px] font-bold text-emerald-950 mb-1">
+                                      Free Product (Any Product)
+                                    </label>
+                                    <select
+                                      value={line.freeProductId}
+                                      onChange={(e) => {
+                                        const val = e.target.value;
+                                        setOrderLines((prev) => {
+                                          const base = prev.length > 0 ? prev : activeLines;
+                                          return base.map((item) =>
+                                            item.key === line.key ? { ...item, freeProductId: val } : item
+                                          );
+                                        });
+                                      }}
+                                      className="w-full p-2 rounded-xl border border-emerald-300 bg-white text-xs text-[#0F172A] font-medium"
+                                    >
+                                      <option value="">-- Choose free product --</option>
+                                      {(data?.products || []).map((p) => (
+                                        <option key={p.product_id} value={p.product_id}>
+                                          {p.brand} {p.flavor_variant} ({p.size_volume || p.packaging})
+                                        </option>
+                                      ))}
+                                    </select>
+                                  </div>
+                                  <div>
+                                    <label className="block text-[11px] font-bold text-emerald-950 mb-1">
+                                      Free Cases
+                                    </label>
+                                    <input
+                                      type="number"
+                                      min="1"
+                                      max="50"
+                                      value={line.freeQuantity}
+                                      onChange={(e) => {
+                                        const fq = Math.max(1, parseInt(e.target.value) || 1);
+                                        setOrderLines((prev) => {
+                                          const base = prev.length > 0 ? prev : activeLines;
+                                          return base.map((item) =>
+                                            item.key === line.key ? { ...item, freeQuantity: fq } : item
+                                          );
+                                        });
+                                      }}
+                                      className="w-full p-2 rounded-xl border border-emerald-300 bg-white text-xs font-mono font-bold text-[#0F172A]"
+                                    />
+                                  </div>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
-                    <div>
-                      <label className="block text-[11px] font-bold text-emerald-950 mb-1">
-                        Free Cases
-                      </label>
-                      <input
-                        type="number"
-                        min="1"
-                        max="50"
-                        value={freeQuantity}
-                        onChange={(e) => setFreeQuantity(Math.max(1, parseInt(e.target.value) || 1))}
-                        className="w-full p-2 rounded-xl border border-emerald-300 bg-white text-xs font-mono font-bold text-[#0F172A]"
-                      />
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setOrderLines((prev) => {
+                          const base = prev.length > 0 ? prev : activeLines;
+                          return [
+                            ...base,
+                            {
+                              key: `line-${Date.now()}-${base.length}`,
+                              productId: String(data?.products?.[0]?.product_id || ''),
+                              quantity: 1,
+                              customPrice: '',
+                              includeFreeOffer: false,
+                              freeProductId: '',
+                              freeQuantity: 1,
+                            },
+                          ];
+                        })
+                      }
+                      className="w-full py-2 rounded-xl border-2 border-dashed border-[#0284c7]/40 hover:border-[#0284c7] bg-[#e8f4ff]/50 hover:bg-[#e8f4ff] text-[#0284c7] font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer"
+                    >
+                      <PlusCircle className="w-4 h-4" />
+                      <span>Add Another Product to Order</span>
+                    </button>
+
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-bold text-[#0F172A] mb-1">
+                          Dispatch Priority
+                        </label>
+                        <select
+                          value={urgency}
+                          onChange={(e) => setUrgency(e.target.value)}
+                          className="w-full p-2.5 rounded-xl border border-[#c4dde9] bg-white text-sm text-[#0F172A] font-medium focus:ring-2 focus:ring-[#b7c4cd] focus:outline-none"
+                        >
+                          <option value="NORMAL">Normal Delivery</option>
+                          <option value="HIGH">High Priority</option>
+                          <option value="URGENT">Urgent (Stock Out Risk)</option>
+                        </select>
+                      </div>
+
+                      <div className="bg-[#e8f4ff] p-2.5 rounded-xl border border-[#c4dde9] flex flex-col justify-center">
+                        <span className="text-[10px] text-[#475569] uppercase font-bold">
+                          Estimated Total ({grandCases} cs{grandFreeCases > 0 ? ` + ${grandFreeCases} free` : ''})
+                        </span>
+                        <span className="text-lg font-black text-[#0F172A]">
+                          ৳{grandTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                )}
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-[#0F172A] mb-1">
-                    Order Quantity (Cases) *
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    required
-                    value={quantity}
-                    onChange={(e) => setQuantity(Math.max(1, parseInt(e.target.value) || 1))}
-                    className="w-full p-2.5 rounded-xl border border-[#c4dde9] bg-white text-sm text-[#0F172A] font-bold focus:ring-2 focus:ring-[#b7c4cd] focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-[#0F172A] mb-1">
-                    Unit Price (৳)
-                  </label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    value={customPrice}
-                    onChange={(e) => setCustomPrice(e.target.value)}
-                    placeholder={String(selectedProduct?.outlet_price || selectedProduct?.base_price || 0)}
-                    className="w-full p-2.5 rounded-xl border border-[#c4dde9] bg-white text-sm text-[#0F172A] font-bold focus:ring-2 focus:ring-[#b7c4cd] focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-[#0F172A] mb-1">
-                    Dispatch Priority
-                  </label>
-                  <select
-                    value={urgency}
-                    onChange={(e) => setUrgency(e.target.value)}
-                    className="w-full p-2.5 rounded-xl border border-[#c4dde9] bg-white text-sm text-[#0F172A] font-medium focus:ring-2 focus:ring-[#b7c4cd] focus:outline-none"
-                  >
-                    <option value="NORMAL">Normal Delivery</option>
-                    <option value="HIGH">High Priority</option>
-                    <option value="URGENT">Urgent (Stock Out Risk)</option>
-                  </select>
-                </div>
-
-                <div className="bg-[#e8f4ff] p-2.5 rounded-xl border border-[#c4dde9] flex flex-col justify-center">
-                  <span className="text-[10px] text-[#475569] uppercase font-bold">Estimated Total</span>
-                  <span className="text-lg font-black text-[#0F172A]">
-                    ৳{calculatedTotal.toLocaleString(undefined, { minimumFractionDigits: 2 })}
-                  </span>
-                </div>
-              </div>
+                  </>
+                );
+              })()}
 
               <div>
                 <label className="block text-xs font-bold text-[#0F172A] mb-1">
@@ -2502,7 +2597,7 @@ export default function PsrDashboard() {
                   className="flex items-center gap-1.5 px-5 py-2 rounded-xl text-xs sm:text-sm font-bold bg-[#0F172A] hover:bg-[#1E293B] text-white shadow-2xs border border-[#b7c4cd] transition disabled:opacity-50 cursor-pointer"
                 >
                   <Send className="h-4 w-4" />
-                  <span>{actionLoading ? 'Booking Order...' : 'Submit to Sales Officer'}</span>
+                  <span>{actionLoading ? 'Booking Order...' : 'Submit to Supplier'}</span>
                 </button>
               </div>
             </form>

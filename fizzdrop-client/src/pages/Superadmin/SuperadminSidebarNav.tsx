@@ -354,9 +354,6 @@ export const SuperadminSidebarNav: React.FC<SuperadminSidebarNavProps> = ({
                   <h2 className="text-lg font-black text-[#101B14] tracking-tight">Admin</h2>
                   <span className="w-2 h-2 rounded-full bg-[#2E7D32] animate-pulse" title="System Online" />
                 </div>
-                <span className="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-[#CFE0D2] text-[#122018] border border-[#B8CBBE]">
-                  V2.4 OPS
-                </span>
               </div>
 
               {/* Categorized Navigation Groups */}

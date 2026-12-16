@@ -56,13 +56,13 @@ export const AnimatedFizzdropBackdrop: React.FC<AnimatedFizzdropBackdropProps> =
 
       {/* 3. Deep Ambient Cyan Shadow/Blur Text (Echo Layer) - FIZZ on left, DROP on right */}
       <div
-        className="absolute top-1/2 left-[18%] sm:left-[20%] lg:left-[21%] transform -translate-x-1/2 -translate-y-1/2 font-oswald font-black uppercase tracking-[0.18em] text-[13vw] sm:text-[14vw] md:text-[15vw] lg:text-[16vw] leading-none whitespace-nowrap text-cyan-400/25 blur-2xl animate-fizzdrop-outline"
+        className="absolute top-1/2 left-[15%] sm:left-[16.5%] lg:left-[17%] transform -translate-x-1/2 -translate-y-1/2 font-oswald font-black uppercase tracking-[0.18em] text-[11.5vw] sm:text-[12vw] md:text-[12.5vw] lg:text-[13vw] leading-none whitespace-nowrap text-cyan-400/25 blur-2xl animate-fizzdrop-outline"
         style={{ userSelect: 'none' }}
       >
         FIZZ
       </div>
       <div
-        className="absolute top-1/2 left-[82%] sm:left-[80%] lg:left-[79%] transform -translate-x-1/2 -translate-y-1/2 font-oswald font-black uppercase tracking-[0.18em] text-[13vw] sm:text-[14vw] md:text-[15vw] lg:text-[16vw] leading-none whitespace-nowrap text-cyan-400/25 blur-2xl animate-fizzdrop-outline"
+        className="absolute top-1/2 left-[85%] sm:left-[83.5%] lg:left-[83%] transform -translate-x-1/2 -translate-y-1/2 font-oswald font-black uppercase tracking-[0.18em] text-[11.5vw] sm:text-[12vw] md:text-[12.5vw] lg:text-[13vw] leading-none whitespace-nowrap text-cyan-400/25 blur-2xl animate-fizzdrop-outline"
         style={{ userSelect: 'none' }}
       >
         DROP
@@ -70,7 +70,7 @@ export const AnimatedFizzdropBackdrop: React.FC<AnimatedFizzdropBackdropProps> =
 
       {/* 4. Giant Hologram Outline Echo (Layer 2) - FIZZ on left, DROP on right */}
       <div
-        className="absolute top-1/2 left-[18%] sm:left-[20%] lg:left-[21%] transform -translate-x-1/2 -translate-y-1/2 font-oswald font-black uppercase tracking-[0.2em] text-[13.5vw] sm:text-[14.5vw] md:text-[15.5vw] lg:text-[16.5vw] leading-none whitespace-nowrap text-transparent animate-fizzdrop-outline"
+        className="absolute top-1/2 left-[15%] sm:left-[16.5%] lg:left-[17%] transform -translate-x-1/2 -translate-y-1/2 font-oswald font-black uppercase tracking-[0.2em] text-[12vw] sm:text-[12.5vw] md:text-[13vw] lg:text-[13.5vw] leading-none whitespace-nowrap text-transparent animate-fizzdrop-outline"
         style={{
           WebkitTextStroke: '1.5px rgba(103, 232, 249, 0.35)',
           userSelect: 'none',
@@ -79,7 +79,7 @@ export const AnimatedFizzdropBackdrop: React.FC<AnimatedFizzdropBackdropProps> =
         FIZZ
       </div>
       <div
-        className="absolute top-1/2 left-[82%] sm:left-[80%] lg:left-[79%] transform -translate-x-1/2 -translate-y-1/2 font-oswald font-black uppercase tracking-[0.2em] text-[13.5vw] sm:text-[14.5vw] md:text-[15.5vw] lg:text-[16.5vw] leading-none whitespace-nowrap text-transparent animate-fizzdrop-outline"
+        className="absolute top-1/2 left-[85%] sm:left-[83.5%] lg:left-[83%] transform -translate-x-1/2 -translate-y-1/2 font-oswald font-black uppercase tracking-[0.2em] text-[12vw] sm:text-[12.5vw] md:text-[13vw] lg:text-[13.5vw] leading-none whitespace-nowrap text-transparent animate-fizzdrop-outline"
         style={{
           WebkitTextStroke: '1.5px rgba(103, 232, 249, 0.35)',
           userSelect: 'none',
@@ -89,9 +89,9 @@ export const AnimatedFizzdropBackdrop: React.FC<AnimatedFizzdropBackdropProps> =
       </div>
 
       {/* 5. Main Primary Animated Cyan-White Text - FIZZ on left, DROP on right */}
-      <div className="absolute top-1/2 left-[18%] sm:left-[20%] lg:left-[21%] transform -translate-x-1/2 -translate-y-1/2">
+      <div className="absolute top-1/2 left-[15%] sm:left-[16.5%] lg:left-[17%] transform -translate-x-1/2 -translate-y-1/2">
         <h1
-          className="font-oswald font-black uppercase text-[12.5vw] sm:text-[13.5vw] md:text-[14.5vw] lg:text-[15.5vw] leading-none whitespace-nowrap animate-fizzdrop-text animate-fizzdrop-shimmer bg-gradient-to-r from-cyan-400 via-white via-cyan-100 to-cyan-300 bg-clip-text text-transparent transition-all"
+          className="font-oswald font-black uppercase text-[11vw] sm:text-[11.5vw] md:text-[12vw] lg:text-[12.5vw] leading-none whitespace-nowrap animate-fizzdrop-text animate-fizzdrop-shimmer bg-gradient-to-r from-cyan-400 via-white via-cyan-100 to-cyan-300 bg-clip-text text-transparent transition-all"
           style={{
             userSelect: 'none',
             textShadow: '0 0 30px rgba(34, 211, 238, 0.4), 0 0 70px rgba(255, 255, 255, 0.25)',
@@ -100,9 +100,9 @@ export const AnimatedFizzdropBackdrop: React.FC<AnimatedFizzdropBackdropProps> =
           FIZZ
         </h1>
       </div>
-      <div className="absolute top-1/2 left-[82%] sm:left-[80%] lg:left-[79%] transform -translate-x-1/2 -translate-y-1/2">
+      <div className="absolute top-1/2 left-[85%] sm:left-[83.5%] lg:left-[83%] transform -translate-x-1/2 -translate-y-1/2">
         <h1
-          className="font-oswald font-black uppercase text-[12.5vw] sm:text-[13.5vw] md:text-[14.5vw] lg:text-[15.5vw] leading-none whitespace-nowrap animate-fizzdrop-text animate-fizzdrop-shimmer bg-gradient-to-r from-cyan-300 via-white via-cyan-100 to-cyan-400 bg-clip-text text-transparent transition-all"
+          className="font-oswald font-black uppercase text-[11vw] sm:text-[11.5vw] md:text-[12vw] lg:text-[12.5vw] leading-none whitespace-nowrap animate-fizzdrop-text animate-fizzdrop-shimmer bg-gradient-to-r from-cyan-300 via-white via-cyan-100 to-cyan-400 bg-clip-text text-transparent transition-all"
           style={{
             userSelect: 'none',
             textShadow: '0 0 30px rgba(34, 211, 238, 0.4), 0 0 70px rgba(255, 255, 255, 0.25)',

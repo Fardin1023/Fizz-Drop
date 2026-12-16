@@ -90,6 +90,10 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
   const [openCalendar, setOpenCalendar] = useState<'start' | 'end' | null>(null);
   const [calendarMonth, setCalendarMonth] = useState<Date>(() => new Date());
   const [expandedDeliveryKeys, setExpandedDeliveryKeys] = useState<Record<string, boolean>>({});
+  const [psrByOrderCode, setPsrByOrderCode] = useState<Record<string, string>>({});
+  const [psrByOutletId, setPsrByOutletId] = useState<Record<number, string>>({});
+  const [freeClaimsByOrderCode, setFreeClaimsByOrderCode] = useState<Record<string, any>>({});
+  const [productSizeById, setProductSizeById] = useState<Record<number, string>>({});
   const [deliveryReturns, setDeliveryReturns] = useState<any[]>([]);
 
   const fetchAllOrderHistory = async (silent = false) => {
@@ -99,14 +103,76 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
       const uid = user?.user_id || 4;
       const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
 
-      const [reqRes, dispRes, soRes, teamRes, prodRes, retRes] = await Promise.all([
+      const [reqRes, dispRes, soRes, teamRes, prodRes, retRes, logsRes, claimsRes] = await Promise.all([
         fetch(`http://localhost:8080/api/inventory/supplier/outlet-requisitions?userId=${uid}`, { headers }),
         fetch(`http://localhost:8080/api/v1/delivery/dispatches?userId=${uid}`, { headers }),
         fetch(`http://localhost:8080/api/v1/supplier/sales-officers?userId=${uid}`, { headers }),
         fetch(`http://localhost:8080/api/v1/delivery/teams?userId=${uid}`, { headers }),
         fetch(`http://localhost:8080/api/products?userId=${uid}`),
         fetch(`http://localhost:8080/api/v1/delivery/returns?userId=${uid}`, { headers }),
+        fetch('http://localhost:8080/api/admin/commercial-logs').catch(() => null),
+        fetch('http://localhost:8080/api/v1/psr/free-stock-claims').catch(() => null),
       ]);
+      if (claimsRes && claimsRes.ok) {
+        const claimsData = await claimsRes.json();
+        const claimMap: Record<string, any> = {};
+        if (Array.isArray(claimsData)) {
+          claimsData.forEach((c: any) => {
+            if (c?.order_code && Number(c?.free_quantity || 0) > 0) {
+              claimMap[String(c.order_code).trim()] = c;
+            }
+          });
+        }
+        setFreeClaimsByOrderCode(claimMap);
+      }
+      if (logsRes && logsRes.ok) {
+        const logsData = await logsRes.json();
+        const psrCodeById: Record<number, string> = {};
+        const psrByRoute: Record<string, string> = {};
+        const formatPsrNum = (code?: string, id?: any) => {
+          const raw = code ? String(code).trim() : id != null ? String(id) : '';
+          return raw.replace(/^PSR-/i, '');
+        };
+        if (Array.isArray(logsData?.psrs)) {
+          logsData.psrs.forEach((p: any) => {
+            const num = formatPsrNum(p.psr_code, p.id);
+            if (p.id && num) psrCodeById[Number(p.id)] = num;
+            if (p.sub_route && num) {
+              String(p.sub_route)
+                .split(',')
+                .forEach((sr) => {
+                  const clean = sr.trim().toLowerCase();
+                  if (clean) psrByRoute[clean] = num;
+                });
+            }
+          });
+        }
+        const outletMap: Record<number, string> = {};
+        if (Array.isArray(logsData?.outlets)) {
+          logsData.outlets.forEach((o: any) => {
+            const oid = Number(o.outlet_id ?? o.id ?? 0);
+            if (!oid) return;
+            const num =
+              formatPsrNum(o.psr_code, o.psr_id) ||
+              (o.psr_id ? psrCodeById[Number(o.psr_id)] : '') ||
+              (o.sub_route ? psrByRoute[String(o.sub_route).trim().toLowerCase()] : '');
+            if (num) outletMap[oid] = num;
+          });
+        }
+        const orderMap: Record<string, string> = {};
+        if (Array.isArray(logsData?.psr_orders)) {
+          logsData.psr_orders.forEach((ord: any) => {
+            const code = ord.order_code ? String(ord.order_code).trim() : '';
+            const num =
+              (ord.psr_id ? psrCodeById[Number(ord.psr_id)] : '') ||
+              (ord.outlet_id ? outletMap[Number(ord.outlet_id)] : '') ||
+              (ord.psr_id ? String(ord.psr_id) : '');
+            if (code && num) orderMap[code] = num;
+          });
+        }
+        setPsrByOutletId(outletMap);
+        setPsrByOrderCode(orderMap);
+      }
       if (retRes.ok) {
         const retRows = await retRes.json();
         setDeliveryReturns(Array.isArray(retRows) ? retRows : []);
@@ -114,6 +180,7 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
 
       const prodData = prodRes.ok ? await prodRes.json() : [];
       const prodMap = new Map<number, { name: string; size_volume: string; sku: string }>();
+      const prodSizeObj: Record<number, string> = {};
       const prodList: Array<{ product_id: number; name: string; size_volume: string; sku: string }> = [];
       if (Array.isArray(prodData)) {
         prodData.forEach((p: any) => {
@@ -123,10 +190,12 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
           const sku = String(p.sku || `SKU-${pid}`);
           if (pid) {
             prodMap.set(pid, { name, size_volume, sku });
+            prodSizeObj[pid] = size_volume;
             prodList.push({ product_id: pid, name, size_volume, sku });
           }
         });
       }
+      setProductSizeById(prodSizeObj);
       setProducts(prodList);
 
       const soData = soRes.ok ? await soRes.json() : [];
@@ -436,9 +505,11 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
         sub_route: string;
         stop_status: string;
         total_cases: number;
+        free_cases: number;
         total_oz: number;
         total_worth: number;
         items: DeliveryOutletRow[];
+        free_items: Array<{ product_id: number; product_name: string; size_volume: string; cases: number }>;
       }
     >();
     filteredDeliveries.forEach((d) => {
@@ -458,9 +529,11 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
           sub_route: d.sub_route,
           stop_status: d.stop_status,
           total_cases: 0,
+          free_cases: 0,
           total_oz: 0,
           total_worth: 0,
           items: [],
+          free_items: [],
         };
         map.set(gKey, grp);
       }
@@ -468,9 +541,31 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
       grp.total_cases += Number(d.delivered_cases || 0);
       grp.total_oz += calculateTotalOunces(d.delivered_cases, d.size_volume);
       grp.total_worth += Number(d.delivered_cases || 0) * Number(d.unit_price || 0);
+
+      const reqCode = String((d as any).requisition_code || '').trim();
+      const claim = reqCode ? freeClaimsByOrderCode[reqCode] : null;
+      const freeQty = Number((d as any).free_quantity || claim?.free_quantity || 0);
+      const freeProdId = Number((d as any).free_product_id || claim?.free_product_id || 0);
+      const freeProdName = String((d as any).free_product_name || claim?.free_product_name || '');
+      if (freeQty > 0 && freeProdName) {
+        const freeSize = String((d as any).free_size_volume || claim?.free_size_volume || (freeProdId ? productSizeById[freeProdId] : '') || 'Standard');
+        const alreadyAdded = grp.free_items.some(
+          (fi) => fi.product_id === freeProdId && fi.product_name === freeProdName && fi.cases === freeQty
+        );
+        if (!alreadyAdded) {
+          grp.free_items.push({
+            product_id: freeProdId,
+            product_name: freeProdName,
+            size_volume: freeSize,
+            cases: freeQty,
+          });
+          grp.free_cases += freeQty;
+          grp.total_oz += calculateTotalOunces(freeQty, freeSize);
+        }
+      }
     });
     return Array.from(map.values());
-  }, [filteredDeliveries]);
+  }, [filteredDeliveries, freeClaimsByOrderCode, productSizeById]);
 
   const deliveryTotals = useMemo(() => {
     return filteredDeliveries.reduce(
@@ -512,7 +607,7 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
       'Delivery Day',
       'Dispatch Code',
       'Delivery Team',
-      'SO ID',
+      'PSR ID',
       'Outlet Delivered To',
       'Sub-Route',
       'Product ID',
@@ -530,7 +625,7 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
     groupedDeliveries.forEach((grp) => {
       const dateStr = grp.delivery_date ? new Date(grp.delivery_date).toLocaleDateString('en-GB') : '';
       const teamLabel = `Team #${grp.delivery_team_id} — ${grp.team_name}`;
-      const soLabel = grp.sales_officer_id ? `SO #${grp.sales_officer_id}` : '—';
+      const soLabel = ((grp.items[0] as any)?.requisition_code && psrByOrderCode[String((grp.items[0] as any).requisition_code).trim()]) || psrByOutletId[Number(grp.outlet_id)] || '—';
       grp.items.forEach((it) => {
         const cases = Number(it.delivered_cases || 0);
         const oz = calculateTotalOunces(cases, it.size_volume);
@@ -601,7 +696,7 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
     const rowsHtml = groupedDeliveries
       .map((grp) => {
         const dateStr = grp.delivery_date ? new Date(grp.delivery_date).toLocaleDateString('en-GB') : '—';
-        const soLabel = grp.sales_officer_id ? `SO #${grp.sales_officer_id}` : '—';
+        const soLabel = ((grp.items[0] as any)?.requisition_code && psrByOrderCode[String((grp.items[0] as any).requisition_code).trim()]) || psrByOutletId[Number(grp.outlet_id)] || '—';
         const productsSummary = grp.items
           .map((it) => {
             const sub = Number(it.delivered_cases || 0) * Number(it.unit_price || 0);
@@ -647,7 +742,7 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
       <tr>
         <th>Delivery Day</th>
         <th>Delivery Team</th>
-        <th>SO ID</th>
+        <th>PSR ID</th>
         <th>Outlet Delivered To</th>
         <th>Order Quantity &amp; Breakdown</th>
         <th>Sub-Route</th>
@@ -697,12 +792,12 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
                 key={item.key}
                 type="button"
                 onClick={() => handleDatePreset(item.key)}
+                style={{
+                  backgroundColor: datePreset === item.key ? '#1B4332' : '#FFFFFF',
+                  color: datePreset === item.key ? '#FFFFFF' : '#1E293B',
+                }}
                 className={`px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
                   idx > 0 ? 'border-l border-slate-200' : ''
-                } ${
-                  datePreset === item.key
-                    ? 'bg-[#1B4332] text-white'
-                    : 'bg-white text-zinc-800 hover:bg-emerald-50'
                 }`}
               >
                 {item.label}
@@ -1110,7 +1205,7 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
                           <div className="min-w-0">
                             <div className="text-[11px] font-mono text-slate-500">
                               {grp.delivery_date ? new Date(grp.delivery_date).toLocaleDateString('en-GB') : '—'} •{' '}
-                              {grp.sales_officer_id ? `SO #${grp.sales_officer_id}` : '—'}
+                              PSR {((grp.items[0] as any)?.requisition_code && psrByOrderCode[String((grp.items[0] as any).requisition_code).trim()]) || psrByOutletId[Number(grp.outlet_id)] || '—'}
                             </div>
                             <div className="text-sm font-bold text-zinc-900 leading-snug mt-0.5">
                               {grp.outlet_name}
@@ -1216,7 +1311,7 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
                   <tr className="bg-[#1B4332] text-white">
                     <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">Delivery Day</th>
                     <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Delivery Team (ID &amp; Name)</th>
-                    <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">SO ID</th>
+                    <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">PSR ID</th>
                     <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Outlet Delivered To</th>
                     <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Order Quantity</th>
                     <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Sub-Route</th>
@@ -1247,8 +1342,8 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
                                 Team #{grp.delivery_team_id} — {grp.team_name}
                               </div>
                             </td>
-                            <td className="py-2 px-3 font-mono font-semibold text-slate-700 border border-slate-300 whitespace-nowrap">
-                              {grp.sales_officer_id ? `SO #${grp.sales_officer_id}` : '—'}
+                            <td className="py-2 px-3 font-mono font-bold text-[#1B4332] border border-slate-300 whitespace-nowrap">
+                              {((grp.items[0] as any)?.requisition_code && psrByOrderCode[String((grp.items[0] as any).requisition_code).trim()]) || psrByOutletId[Number(grp.outlet_id)] || '—'}
                             </td>
                             <td className="py-2 px-3 font-semibold text-zinc-900 border border-slate-300">
                               {grp.outlet_name}
@@ -1268,6 +1363,7 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
                                 <span>
                                   {grp.total_cases.toLocaleString()} cases
                                   {isBulk ? ` (${grp.items.length} products)` : ''}
+                                  {grp.free_cases > 0 ? ` (+${grp.free_cases} FREE)` : ''}
                                 </span>
                                 {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                               </button>
@@ -1332,6 +1428,25 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
                                           </tr>
                                         );
                                       })}
+                                      {grp.free_items.map((fit, fi) => (
+                                        <tr key={`${grp.group_key}-free-${fit.product_id}-${fi}`} className="bg-amber-50/70">
+                                          <td className="py-1.5 px-3 font-semibold text-amber-950">
+                                            #{fit.product_id} — {fit.product_name}{' '}
+                                            <span className="ml-1 px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[9px] font-mono font-black uppercase">
+                                              FREE OFFER
+                                            </span>
+                                          </td>
+                                          <td className="py-1.5 px-3 font-mono text-amber-900">{fit.size_volume || '—'}</td>
+                                          <td className="py-1.5 px-3 text-right font-mono font-bold text-amber-900">
+                                            +{fit.cases.toLocaleString()} cs FREE
+                                          </td>
+                                          <td className="py-1.5 px-3 text-right font-mono text-amber-900">
+                                            {formatTotalOunces(fit.cases, fit.size_volume)}
+                                          </td>
+                                          <td className="py-1.5 px-3 text-right font-mono text-amber-800">৳0.00</td>
+                                          <td className="py-1.5 px-3 text-right font-mono font-bold text-amber-900">৳0.00</td>
+                                        </tr>
+                                      ))}
                                     </tbody>
                                   </table>
                                 </div>

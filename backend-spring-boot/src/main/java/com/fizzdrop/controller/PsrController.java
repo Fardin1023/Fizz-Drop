@@ -450,32 +450,32 @@ public class PsrController {
             Outlet outlet = outletRepository.findById(outletId)
                     .orElseThrow(() -> new RuntimeException("Outlet with ID " + outletId + " not found."));
 
-            Long productId = Long.parseLong(req.get("product_id").toString());
-            Product product = productRepository.findById(productId)
-                    .orElseThrow(() -> new RuntimeException("Product with ID " + productId + " not found."));
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> rawItems = (req.get("items") instanceof List)
+                    ? (List<Map<String, Object>>) req.get("items")
+                    : null;
 
-            int quantity = Integer.parseInt(req.get("quantity").toString());
-            if (quantity <= 0) {
-                return ResponseEntity.badRequest().body(ApiResponse.fail("Order quantity must be at least 1."));
+            List<Map<String, Object>> orderItemsInput = new ArrayList<>();
+            if (rawItems != null && !rawItems.isEmpty()) {
+                orderItemsInput.addAll(rawItems);
+            } else {
+                Map<String, Object> single = new HashMap<>();
+                single.put("product_id", req.get("product_id"));
+                single.put("quantity", req.get("quantity"));
+                if (req.containsKey("unit_price")) single.put("unit_price", req.get("unit_price"));
+                if (req.containsKey("free_product_id")) single.put("free_product_id", req.get("free_product_id"));
+                if (req.containsKey("free_quantity")) single.put("free_quantity", req.get("free_quantity"));
+                orderItemsInput.add(single);
             }
 
-            BigDecimal unitPrice = product.getOutletPrice() != null ? product.getOutletPrice() : product.getBasePrice();
-            if (req.containsKey("unit_price") && req.get("unit_price") != null) {
-                try {
-                    unitPrice = new BigDecimal(req.get("unit_price").toString());
-                } catch (Exception ignored) {}
-            }
-
-            BigDecimal totalAmount = unitPrice.multiply(BigDecimal.valueOf(quantity));
             String urgency = req.getOrDefault("urgency", "NORMAL").toString();
-            String outletRemarks = (String) req.get("outlet_remarks");
+            String baseOutletRemarks = (String) req.get("outlet_remarks");
             String psrNotes = (String) req.get("psr_notes");
             String status = req.getOrDefault("status", "SUBMITTED_TO_SO").toString();
 
-            String orderCode = "PSR-ORD-" + (1000 + (int)(Math.random() * 9000));
-            String outletName = (outlet.getFranchiseName() != null ? outlet.getFranchiseName() : "") + " " +
-                                (outlet.getBranchName() != null ? outlet.getBranchName() : "");
-            String productName = product.getBrand() + " " + (product.getFlavorVariant() != null ? product.getFlavorVariant() : "");
+            String baseOrderCode = "PSR-ORD-" + (1000 + (int)(Math.random() * 9000));
+            String outletName = ((outlet.getFranchiseName() != null ? outlet.getFranchiseName() : "") + " " +
+                                (outlet.getBranchName() != null ? outlet.getBranchName() : "")).trim();
 
             Long psrSupplierId = psr.getSupplierId();
             String psrSupplierName = psr.getSupplierName();
@@ -496,91 +496,168 @@ public class PsrController {
             if (psrSupplierId == null) psrSupplierId = 1L;
             if (psrSupplierName == null) psrSupplierName = "Dhaka Metropolitan & Central Beverage Logistics Hub";
 
-            // Optional PSR Free Case Offer (deducted from Supplier's main product stash & logged for Superadmin compensation)
-            Long freeProductId = null;
-            int freeQuantity = 0;
-            String freeProductName = null;
-            if (req.get("free_product_id") != null && !req.get("free_product_id").toString().trim().isEmpty()
-                    && req.get("free_quantity") != null) {
-                try {
-                    freeProductId = Long.parseLong(req.get("free_product_id").toString());
-                    freeQuantity = Integer.parseInt(req.get("free_quantity").toString());
-                } catch (Exception ignored) {}
+            Long stashDistrictId = (supplierProfile != null && supplierProfile.getPrimaryDistrictId() != null)
+                    ? supplierProfile.getPrimaryDistrictId()
+                    : (outlet.getDistrictId() != null ? outlet.getDistrictId() : 1L);
+
+            // Pre-validate all items & aggregate free stock demands per free_product_id before mutating DB
+            class PreparedOrderLine {
+                Product product;
+                String productName;
+                int quantity;
+                BigDecimal unitPrice;
+                BigDecimal totalAmount;
+                Long freeProductId;
+                String freeProductName;
+                int freeQuantity;
             }
-            if (freeProductId != null && freeQuantity > 0) {
-                final Long finalFreeProductId = freeProductId;
-                Product freeProd = productRepository.findById(finalFreeProductId)
-                        .orElseThrow(() -> new RuntimeException("Free offer product with ID " + finalFreeProductId + " not found."));
-                freeProductName = (freeProd.getBrand() + " " + (freeProd.getFlavorVariant() != null ? freeProd.getFlavorVariant() : "")).trim();
-                Long stashDistrictId = (supplierProfile != null && supplierProfile.getPrimaryDistrictId() != null)
-                        ? supplierProfile.getPrimaryDistrictId()
-                        : (outlet.getDistrictId() != null ? outlet.getDistrictId() : 1L);
+            List<PreparedOrderLine> preparedLines = new ArrayList<>();
+            Map<Long, Integer> totalFreeNeededByProduct = new HashMap<>();
+
+            for (Map<String, Object> itemMap : orderItemsInput) {
+                if (itemMap.get("product_id") == null || itemMap.get("quantity") == null) {
+                    return ResponseEntity.badRequest().body(ApiResponse.fail("Each order item must specify product_id and quantity."));
+                }
+                Long productId = Long.parseLong(itemMap.get("product_id").toString());
+                Product product = productRepository.findById(productId)
+                        .orElseThrow(() -> new RuntimeException("Product with ID " + productId + " not found."));
+
+                int qty = Integer.parseInt(itemMap.get("quantity").toString());
+                if (qty <= 0) {
+                    return ResponseEntity.badRequest().body(ApiResponse.fail("Order quantity must be at least 1."));
+                }
+
+                BigDecimal unitPrice = product.getOutletPrice() != null ? product.getOutletPrice() : product.getBasePrice();
+                if (itemMap.containsKey("unit_price") && itemMap.get("unit_price") != null && !itemMap.get("unit_price").toString().trim().isEmpty()) {
+                    try {
+                        unitPrice = new BigDecimal(itemMap.get("unit_price").toString());
+                    } catch (Exception ignored) {}
+                }
+
+                PreparedOrderLine line = new PreparedOrderLine();
+                line.product = product;
+                line.productName = (product.getBrand() + " " + (product.getFlavorVariant() != null ? product.getFlavorVariant() : "")).trim();
+                line.quantity = qty;
+                line.unitPrice = unitPrice;
+                line.totalAmount = unitPrice.multiply(BigDecimal.valueOf(qty));
+
+                if (itemMap.get("free_product_id") != null && !itemMap.get("free_product_id").toString().trim().isEmpty()
+                        && itemMap.get("free_quantity") != null) {
+                    try {
+                        Long fPid = Long.parseLong(itemMap.get("free_product_id").toString());
+                        int fQty = Integer.parseInt(itemMap.get("free_quantity").toString());
+                        if (fPid > 0 && fQty > 0) {
+                            Product freeProd = productRepository.findById(fPid)
+                                    .orElseThrow(() -> new RuntimeException("Free offer product with ID " + fPid + " not found."));
+                            line.freeProductId = fPid;
+                            line.freeProductName = (freeProd.getBrand() + " " + (freeProd.getFlavorVariant() != null ? freeProd.getFlavorVariant() : "")).trim();
+                            line.freeQuantity = fQty;
+                            totalFreeNeededByProduct.put(fPid, totalFreeNeededByProduct.getOrDefault(fPid, 0) + fQty);
+                        }
+                    } catch (NumberFormatException ignored) {}
+                }
+                preparedLines.add(line);
+            }
+
+            // Validate & deduct total free stock needed from supplier's main depot stash (district_inventory)
+            for (Map.Entry<Long, Integer> entry : totalFreeNeededByProduct.entrySet()) {
+                Long fPid = entry.getKey();
+                int needed = entry.getValue();
                 DistrictInventory supStash = districtInventoryRepository
-                        .findByDistrictIdAndProductId(stashDistrictId, freeProductId)
+                        .findByDistrictIdAndProductId(stashDistrictId, fPid)
                         .orElse(null);
                 int availableStash = (supStash != null && supStash.getCurrentStock() != null) ? supStash.getCurrentStock() : 0;
-                if (availableStash < freeQuantity) {
+                if (availableStash < needed) {
+                    Product fp = productRepository.findById(fPid).orElse(null);
+                    String fpName = fp != null ? (fp.getBrand() + " " + (fp.getFlavorVariant() != null ? fp.getFlavorVariant() : "")).trim() : ("Product #" + fPid);
                     return ResponseEntity.badRequest().body(ApiResponse.fail(
-                            "Insufficient supplier main product stash for free offer: " + freeProductName +
-                            " (Available: " + availableStash + " cases, Requested free: " + freeQuantity + " cases)."
+                            "Insufficient supplier main product stash for free offer: " + fpName +
+                            " (Available: " + availableStash + " cases, Requested free: " + needed + " cases)."
                     ));
                 }
-                supStash.setCurrentStock(availableStash - freeQuantity);
+            }
+            for (Map.Entry<Long, Integer> entry : totalFreeNeededByProduct.entrySet()) {
+                DistrictInventory supStash = districtInventoryRepository
+                        .findByDistrictIdAndProductId(stashDistrictId, entry.getKey())
+                        .orElseThrow();
+                supStash.setCurrentStock(supStash.getCurrentStock() - entry.getValue());
                 districtInventoryRepository.save(supStash);
-
-                jdbcTemplate.update(
-                    "INSERT INTO psr_free_stock_claims (order_code, psr_id, psr_name, sales_officer_id, outlet_id, outlet_name, " +
-                    "supplier_id, supplier_name, district_id, purchased_product_id, purchased_product_name, purchased_quantity, " +
-                    "free_product_id, free_product_name, free_quantity, status, created_at) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_COMPENSATION', CURRENT_TIMESTAMP)",
-                    orderCode, psr.getId(), psr.getName(), psr.getSalesOfficerId(), outlet.getOutletId(), outletName.trim(),
-                    psrSupplierId, psrSupplierName, stashDistrictId, product.getProductId(), productName.trim(), quantity,
-                    freeProductId, freeProductName, freeQuantity
-                );
-
-                String freeTag = "[Free Offer: +" + freeQuantity + " cs " + freeProductName + " from supplier stash]";
-                outletRemarks = (outletRemarks != null && !outletRemarks.trim().isEmpty())
-                        ? (outletRemarks + " | " + freeTag)
-                        : freeTag;
             }
 
-            jdbcTemplate.update(
-                    "INSERT INTO psr_orders (order_code, psr_id, psr_name, sales_officer_id, outlet_id, outlet_name, sub_route, " +
-                    "product_id, product_name, quantity, unit_price, total_amount, urgency, status, outlet_remarks, psr_notes, supplier_id, supplier_name, created_at, updated_at) " +
-                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())",
-                    orderCode, psr.getId(), psr.getName(), psr.getSalesOfficerId(), outlet.getOutletId(),
-                    outletName.trim(), psr.getSubRoute(), product.getProductId(), productName.trim(),
-                    quantity, unitPrice, totalAmount, urgency, status, outletRemarks, psrNotes,
-                    psrSupplierId, psrSupplierName
-            );
+            boolean isMulti = preparedLines.size() > 1;
+            int grandTotalQty = 0;
+            int grandTotalFree = 0;
+            BigDecimal grandTotalAmount = BigDecimal.ZERO;
 
-            // Send order directly to the PSR's assigned Supplier via outlet_requisitions
-            try {
-                Integer existingReqCount = jdbcTemplate.queryForObject(
-                        "SELECT COUNT(*) FROM outlet_requisitions WHERE requisition_code = ?",
-                        Integer.class, orderCode
-                );
-                if (existingReqCount == null || existingReqCount == 0) {
-                    String directNote = "Direct PSR Order from " + outletName.trim() + " via PSR " + psr.getName() +
-                            " (" + (psr.getPsrCode() != null ? psr.getPsrCode() : "PSR-" + psr.getId()) + ")";
+            for (int i = 0; i < preparedLines.size(); i++) {
+                PreparedOrderLine line = preparedLines.get(i);
+                String itemOrderCode = isMulti ? (baseOrderCode + "-" + (i + 1)) : baseOrderCode;
+                String itemRemarks = baseOutletRemarks;
+
+                if (line.freeProductId != null && line.freeQuantity > 0) {
                     jdbcTemplate.update(
-                            "INSERT INTO outlet_requisitions (requisition_code, outlet_id, product_id, product_name, quantity, unit_price, total_amount, urgency, status, sales_officer_id, supplier_id, outlet_remarks, admin_supplier_notes, created_date, updated_date) " +
-                            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, NOW(), NOW())",
-                            orderCode, outlet.getOutletId(), product.getProductId(), productName.trim(),
-                            quantity, unitPrice, totalAmount, urgency, psr.getSalesOfficerId(),
-                            psrSupplierId, outletRemarks != null ? outletRemarks : directNote, directNote
+                        "INSERT INTO psr_free_stock_claims (order_code, psr_id, psr_name, sales_officer_id, outlet_id, outlet_name, " +
+                        "supplier_id, supplier_name, district_id, purchased_product_id, purchased_product_name, purchased_quantity, " +
+                        "free_product_id, free_product_name, free_quantity, status, created_at) " +
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_COMPENSATION', CURRENT_TIMESTAMP)",
+                        itemOrderCode, psr.getId(), psr.getName(), psr.getSalesOfficerId(), outlet.getOutletId(), outletName,
+                        psrSupplierId, psrSupplierName, stashDistrictId, line.product.getProductId(), line.productName, line.quantity,
+                        line.freeProductId, line.freeProductName, line.freeQuantity
                     );
+
+                    String freeTag = "[Free Offer: +" + line.freeQuantity + " cs " + line.freeProductName + " from supplier stash]";
+                    itemRemarks = (itemRemarks != null && !itemRemarks.trim().isEmpty())
+                            ? (itemRemarks + " | " + freeTag)
+                            : freeTag;
+                    grandTotalFree += line.freeQuantity;
                 }
 
+                jdbcTemplate.update(
+                        "INSERT INTO psr_orders (order_code, psr_id, psr_name, sales_officer_id, outlet_id, outlet_name, sub_route, " +
+                        "product_id, product_name, quantity, unit_price, total_amount, urgency, status, outlet_remarks, psr_notes, supplier_id, supplier_name, created_at, updated_at) " +
+                        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())",
+                        itemOrderCode, psr.getId(), psr.getName(), psr.getSalesOfficerId(), outlet.getOutletId(),
+                        outletName, psr.getSubRoute(), line.product.getProductId(), line.productName,
+                        line.quantity, line.unitPrice, line.totalAmount, urgency, status, itemRemarks, psrNotes,
+                        psrSupplierId, psrSupplierName
+                );
+
+                // Send order directly to the PSR's assigned Supplier via outlet_requisitions
+                try {
+                    Integer existingReqCount = jdbcTemplate.queryForObject(
+                            "SELECT COUNT(*) FROM outlet_requisitions WHERE requisition_code = ?",
+                            Integer.class, itemOrderCode
+                    );
+                    if (existingReqCount == null || existingReqCount == 0) {
+                        String directNote = "Direct PSR Order from " + outletName + " via PSR " + psr.getName() +
+                                " (" + (psr.getPsrCode() != null ? psr.getPsrCode() : "PSR-" + psr.getId()) + ")";
+                        jdbcTemplate.update(
+                                "INSERT INTO outlet_requisitions (requisition_code, outlet_id, product_id, product_name, quantity, unit_price, total_amount, urgency, status, sales_officer_id, supplier_id, free_product_id, free_product_name, free_quantity, outlet_remarks, admin_supplier_notes, created_date, updated_date) " +
+                                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?, ?, NOW(), NOW())",
+                                itemOrderCode, outlet.getOutletId(), line.product.getProductId(), line.productName,
+                                line.quantity, line.unitPrice, line.totalAmount, urgency, psr.getSalesOfficerId(),
+                                psrSupplierId, line.freeProductId, line.freeProductName, line.freeQuantity,
+                                itemRemarks != null ? itemRemarks : directNote, directNote
+                        );
+                    }
+                } catch (Exception ignored) {}
+
+                grandTotalQty += line.quantity;
+                grandTotalAmount = grandTotalAmount.add(line.totalAmount);
+            }
+
+            // Send notification to Supplier
+            try {
                 AppNotification supNotif = new AppNotification();
                 supNotif.setRecipientRole("SUPPLIER");
                 supNotif.setRecipientUserId(psrSupplierId);
                 supNotif.setReferenceId(outlet.getOutletId());
                 supNotif.setTitle("New Outlet Order via PSR " + psr.getName());
-                supNotif.setMessage(outletName.trim() + " ordered " + quantity + " cases of " + productName.trim() +
-                        " (৳" + totalAmount + ") directly via PSR " + psr.getName() + ".");
+                supNotif.setMessage(outletName + " ordered " + grandTotalQty + " cases across " + preparedLines.size() +
+                        " product(s)" + (grandTotalFree > 0 ? (" (+" + grandTotalFree + " free cases)") : "") +
+                        " (৳" + grandTotalAmount + ") directly via PSR " + psr.getName() + ".");
                 supNotif.setType("OUTLET_REQUISITION_CREATED");
-                supNotif.setReferenceCode(orderCode);
+                supNotif.setReferenceCode(baseOrderCode);
                 notificationRepository.save(supNotif);
             } catch (Exception ignored) {}
 
@@ -589,33 +666,19 @@ public class PsrController {
                 jdbcTemplate.update(
                         "INSERT INTO psr_visit_logs (psr_id, sales_officer_id, outlet_id, outlet_name, visit_type, notes, created_at) " +
                         "VALUES (?, ?, ?, ?, 'ORDER_COLLECTION', ?, NOW())",
-                        psr.getId(), psr.getSalesOfficerId(), outlet.getOutletId(), outletName.trim(),
-                        "Collected order " + orderCode + " (" + quantity + " units " + productName.trim() + ")"
+                        psr.getId(), psr.getSalesOfficerId(), outlet.getOutletId(), outletName,
+                        "Collected order " + baseOrderCode + " (" + grandTotalQty + " cases across " + preparedLines.size() + " product(s))"
                 );
-            } catch (Exception ignored) {}
-
-            // Send notification to Sales Officer
-            try {
-                SalesOfficer so = salesOfficerRepository.findById(psr.getSalesOfficerId()).orElse(null);
-                Long soUserId = (so != null && so.getUserId() != null) ? so.getUserId() : 100L + psr.getSalesOfficerId();
-
-                AppNotification notif = new AppNotification();
-                notif.setRecipientRole("SALES_OFFICER");
-                notif.setRecipientUserId(soUserId);
-                notif.setReferenceId(psr.getSalesOfficerId());
-                notif.setTitle("Stock Permission Requested by PSR " + psr.getName());
-                notif.setMessage("PSR " + psr.getName() + " requested SO permission & stock approval for " + quantity + " cases of " + productName.trim() +
-                                " (৳" + totalAmount + ") for " + outletName.trim() + " on route " + psr.getSubRoute() + ".");
-                notif.setType("NEW_PSR_ORDER");
-                notif.setReferenceCode(orderCode);
-                notificationRepository.save(notif);
             } catch (Exception ignored) {}
 
             Map<String, Object> resp = new HashMap<>();
             resp.put("success", true);
-            resp.put("order_code", orderCode);
-            resp.put("message", "Order " + orderCode + " collected and submitted to Sales Officer!");
-            resp.put("total_amount", totalAmount);
+            resp.put("order_code", baseOrderCode);
+            resp.put("items_count", preparedLines.size());
+            resp.put("total_quantity", grandTotalQty);
+            resp.put("total_free_cases", grandTotalFree);
+            resp.put("message", "Order " + baseOrderCode + " (" + preparedLines.size() + " product(s)) collected and submitted!");
+            resp.put("total_amount", grandTotalAmount);
 
             return ResponseEntity.ok(resp);
         } catch (Exception e) {
@@ -1928,13 +1991,26 @@ public class PsrController {
             Long districtId = c.get("district_id") != null ? ((Number) c.get("district_id")).longValue() : 1L;
             Long freeProductId = ((Number) c.get("free_product_id")).longValue();
             int freeQty = ((Number) c.get("free_quantity")).intValue();
+            String freeProdLabel = c.get("free_product_name") != null
+                    ? c.get("free_product_name").toString()
+                    : ("Product #" + freeProductId);
 
-            // Credit free cases back to supplier's main stash (district_inventory) at zero cost
+            SupplierProfile sp = supplierProfileRepository.findById(supplierId).orElse(null);
+            Long targetDistrictId = (sp != null && sp.getPrimaryDistrictId() != null) ? sp.getPrimaryDistrictId() : districtId;
+
+            // 1. Deduct Superadmin's central stock for the compensated product
+            jdbcTemplate.update(
+                "UPDATE central_inventory SET available_stock = GREATEST(COALESCE(available_stock, 0) - ?, 0), updated_at = CURRENT_TIMESTAMP WHERE product_id = ?",
+                freeQty, freeProductId
+            );
+            ProductController.invalidateCatalogCache();
+
+            // 2. Credit free cases back to supplier's main stash (district_inventory) at zero cost
             DistrictInventory inv = districtInventoryRepository
-                    .findByDistrictIdAndProductId(districtId, freeProductId)
+                    .findByDistrictIdAndProductId(targetDistrictId, freeProductId)
                     .orElseGet(() -> {
                         DistrictInventory di = new DistrictInventory();
-                        di.setDistrictId(districtId);
+                        di.setDistrictId(targetDistrictId);
                         di.setProductId(freeProductId);
                         di.setCurrentStock(0);
                         di.setReservedStock(0);
@@ -1949,6 +2025,30 @@ public class PsrController {
                 "compensated_by = 'Superadmin', compensated_at = CURRENT_TIMESTAMP WHERE id = ?",
                 compCode, id
             );
+
+            // 3. Notify Supplier that their stock has been updated (clicking leads to Sales Insights)
+            try {
+                AppNotification notif = new AppNotification();
+                notif.setRecipientRole("SUPPLIER");
+                notif.setRecipientUserId(sp != null && sp.getUserId() != null ? sp.getUserId() : 4L);
+                notif.setTitle("Free Stock Compensated & Depot Updated");
+                notif.setMessage("Superadmin compensated +" + freeQty + " cases of " + freeProdLabel + " (" + compCode + "). Your depot stock has been updated in Sales Insights.");
+                notif.setType("FREE_STOCK_COMPENSATED");
+                notif.setReferenceCode(compCode);
+                notif.setReferenceId(id);
+                notificationRepository.save(notif);
+            } catch (Exception ignored) {}
+
+            // 4. Record receipt in Supplier's Commercial Ledger (supplier_transactions)
+            try {
+                String txCode = "TXN-FREE-" + System.currentTimeMillis() + "-" + (100 + new Random().nextInt(900));
+                jdbcTemplate.update(
+                    "INSERT INTO supplier_transactions (transaction_code, supplier_id, reference_code, type, entry_type, amount, payment_method, description, status, created_at) " +
+                    "VALUES (?, ?, ?, 'FREE_STOCK_COMPENSATION', 'CREDIT', 0.00, 'FREE_STOCK_ALLOTMENT', ?, 'COMPLETED', NOW())",
+                    txCode, supplierId, compCode,
+                    "Free stock compensation receipt: +" + freeQty + " cases of " + freeProdLabel + " allotted by Superadmin (" + compCode + ") to depot stock (৳0.00)."
+                );
+            } catch (Exception ignored) {}
 
             return ResponseEntity.ok(Map.of(
                 "success", true,

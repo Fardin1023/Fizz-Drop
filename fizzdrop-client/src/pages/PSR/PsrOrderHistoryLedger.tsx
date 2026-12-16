@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   Calendar,
   Search,
@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronUp,
   ShieldCheck,
+  Gift,
 } from 'lucide-react';
 import { formatOunces, calculateTotalOunces } from '../../utils/formatOunces';
 
@@ -41,6 +42,43 @@ export const PsrOrderHistoryLedger: React.FC<PsrOrderHistoryLedgerProps> = ({
   const [openCalendar, setOpenCalendar] = useState<'start' | 'end' | null>(null);
   const [calendarMonth, setCalendarMonth] = useState<Date>(() => new Date());
   const [expandedOrderKeys, setExpandedOrderKeys] = useState<Record<string, boolean>>({});
+  const [freeClaimsByOrderCode, setFreeClaimsByOrderCode] = useState<Record<string, any>>({});
+
+  useEffect(() => {
+    let active = true;
+    const loadClaims = () => {
+      fetch('http://localhost:8080/api/v1/psr/free-stock-claims')
+        .then((r) => (r.ok ? r.json() : []))
+        .then((claims) => {
+          if (!active) return;
+          const map: Record<string, any> = {};
+          if (Array.isArray(claims)) {
+            claims.forEach((c: any) => {
+              if (c?.order_code && Number(c?.free_quantity || 0) > 0) {
+                map[String(c.order_code).trim()] = c;
+              }
+            });
+          }
+          setFreeClaimsByOrderCode(map);
+        })
+        .catch(() => {});
+    };
+    loadClaims();
+
+    const ch = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('fizzdrop_realtime_events') : null;
+    if (ch) {
+      ch.onmessage = (ev) => {
+        const t = ev?.data?.type;
+        if (t === 'NEW_PSR_ORDER' || t === 'FLEET_DELIVERY_DISPATCHED' || t === 'FLEET_STOP_DELIVERED') {
+          loadClaims();
+        }
+      };
+    }
+    return () => {
+      active = false;
+      ch?.close();
+    };
+  }, [orders]);
 
   const productMetaMap = useMemo(() => {
     const m = new Map<number, { name: string; size_volume: string; sku: string }>();
@@ -160,13 +198,16 @@ export const PsrOrderHistoryLedger: React.FC<PsrOrderHistoryLedgerProps> = ({
         outlet_name: string;
         items: typeof filteredRows;
         total_cases: number;
+        free_cases: number;
         total_oz: number;
         total_amount: number;
         status: string;
+        free_items: Array<{ product_id: number; product_name: string; size_volume: string; sku: string; cases: number }>;
       }
     >();
+    const seenClaimsByGroup = new Map<string, Set<string>>();
     filteredRows.forEach((r) => {
-      const m = r.order_code.match(/^(OUT-REQ-[^-]+)-\d+$/i);
+      const m = r.order_code.match(/^(OUT-REQ-[^-]+|PSR-ORD-[^-]+)-\d+$/i);
       const baseCode = m ? m[1] : r.order_code;
       const gKey = `${baseCode}__${r.outlet_id}`;
       let grp = map.get(gKey);
@@ -179,19 +220,50 @@ export const PsrOrderHistoryLedger: React.FC<PsrOrderHistoryLedgerProps> = ({
           outlet_name: r.outlet_name,
           items: [],
           total_cases: 0,
+          free_cases: 0,
           total_oz: 0,
           total_amount: 0,
           status: r.status,
+          free_items: [],
         };
         map.set(gKey, grp);
+        seenClaimsByGroup.set(gKey, new Set<string>());
       }
       grp.items.push(r);
       grp.total_cases += Number(r.quantity || 0);
       grp.total_oz += calculateTotalOunces(r.quantity, r.size_volume);
       grp.total_amount += Number(r.total_amount || 0);
+
+      const claim = freeClaimsByOrderCode[r.order_code.trim()] || freeClaimsByOrderCode[baseCode.trim()];
+      if (claim && Number(claim.free_quantity || 0) > 0) {
+        const claimKey = String(claim.id ?? claim.order_code ?? r.order_code);
+        const seenClaims = seenClaimsByGroup.get(gKey)!;
+        if (!seenClaims.has(claimKey)) {
+          seenClaims.add(claimKey);
+          const freePid = Number(claim.free_product_id || 0);
+          const freeCases = Number(claim.free_quantity || 0);
+          const freeName = String(claim.free_product_name || `Product #${freePid}`);
+          const pMeta = productMetaMap.get(freePid);
+          const freeSize = pMeta?.size_volume || 'Standard';
+          const existingFreeItem = grp.free_items.find((fi) => fi.product_id === freePid);
+          if (existingFreeItem) {
+            existingFreeItem.cases += freeCases;
+          } else {
+            grp.free_items.push({
+              product_id: freePid,
+              product_name: freeName,
+              size_volume: freeSize,
+              sku: pMeta?.sku || `SKU-${freePid}`,
+              cases: freeCases,
+            });
+          }
+          grp.free_cases += freeCases;
+          grp.total_oz += calculateTotalOunces(freeCases, freeSize);
+        }
+      }
     });
     return Array.from(map.values());
-  }, [filteredRows]);
+  }, [filteredRows, freeClaimsByOrderCode, productMetaMap]);
 
   const totals = useMemo(() => {
     return filteredRows.reduce(
@@ -665,6 +737,7 @@ export const PsrOrderHistoryLedger: React.FC<PsrOrderHistoryLedgerProps> = ({
                             <span>
                               {grp.total_cases.toLocaleString()} cases
                               {isBulk ? ` (${grp.items.length} products)` : ''}
+                              {grp.free_cases > 0 ? ` (+${grp.free_cases} FREE)` : ''}
                             </span>
                             {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                           </button>
@@ -722,6 +795,25 @@ export const PsrOrderHistoryLedger: React.FC<PsrOrderHistoryLedgerProps> = ({
                                       <td className="py-1.5 px-3 text-right font-mono font-bold text-[#0284c7]">
                                         ৳{formatMoney(it.total_amount)}
                                       </td>
+                                    </tr>
+                                  ))}
+                                  {grp.free_items.map((fit, fi) => (
+                                    <tr key={`${grp.group_key}-free-${fit.product_id}-${fi}`} className="bg-amber-50/70">
+                                      <td className="py-1.5 px-3 font-semibold text-amber-950 flex items-center gap-1.5">
+                                        <Gift className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                                        <span>{fit.product_name}</span>
+                                        <span className="px-1.5 py-0.5 rounded bg-amber-200 text-amber-950 text-[9px] font-mono font-black uppercase">
+                                          FREE OFFER
+                                        </span>
+                                      </td>
+                                      <td className="py-1.5 px-3 font-mono text-amber-900">
+                                        {formatOunces(fit.size_volume)} ({fit.size_volume}) • {fit.sku}
+                                      </td>
+                                      <td className="py-1.5 px-3 text-right font-mono font-bold text-amber-900">
+                                        +{fit.cases.toLocaleString()} cs FREE
+                                      </td>
+                                      <td className="py-1.5 px-3 text-right font-mono text-amber-800">৳0.00</td>
+                                      <td className="py-1.5 px-3 text-right font-mono font-bold text-amber-900">৳0.00</td>
                                     </tr>
                                   ))}
                                 </tbody>

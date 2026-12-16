@@ -178,6 +178,7 @@ export const SalesOfficerDashboard: React.FC = () => {
   );
   const [requestsFilter, setRequestsFilter] = useState<'pending' | 'all'>('pending');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState<boolean>(false);
+  const [asmReqTrigger, setAsmReqTrigger] = useState<number>(0);
 
   // Trade Offers State
   const [tradeOffers, setTradeOffers] = useState<any[]>([]);
@@ -1135,6 +1136,17 @@ export const SalesOfficerDashboard: React.FC = () => {
 
             {/* Right Officer Info & Switcher */}
             <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('psr-team');
+                  setAsmReqTrigger((n) => n + 1);
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#1E293B] hover:bg-[#0F172A] text-white font-bold text-[11px] sm:text-xs shadow-xs transition cursor-pointer active:scale-95 border border-[#0F172A] shrink-0"
+              >
+                <Send className="w-3.5 h-3.5 text-white shrink-0" />
+                <span>Request to ASM</span>
+              </button>
               {/* Mobile Compact Officer Info */}
               {officer && (
                 <div className="flex md:hidden items-center gap-1.5 text-right min-w-0 max-w-[140px]">
@@ -1377,8 +1389,9 @@ export const SalesOfficerDashboard: React.FC = () => {
         </div>
 
         {/* 3. MONTHLY TARGET & RESTOCK COMMAND CENTER */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
           {/* Card 1: Monthly Purchase Target & Live Deductions */}
+          {false && (
           <div className="p-5 rounded-3xl bg-gradient-to-br from-indigo-900 via-slate-900 to-blue-950 text-white border border-indigo-500/30 shadow-xl relative overflow-hidden flex flex-col justify-between">
             <div className="absolute top-0 right-0 w-48 h-48 bg-indigo-500/10 rounded-full blur-2xl pointer-events-none" />
             <div className="relative z-10">
@@ -1449,6 +1462,7 @@ export const SalesOfficerDashboard: React.FC = () => {
             </div>
           </div>
 
+          )}
           {/* Card 2: Territory Outlet Restocks & Quota Achievement */}
           <div className="p-5 rounded-3xl bg-gradient-to-br from-teal-950 via-slate-900 to-cyan-950 text-white border border-teal-500/30 shadow-xl relative overflow-hidden flex flex-col justify-between">
             <div className="absolute top-0 right-0 w-48 h-48 bg-teal-500/10 rounded-full blur-2xl pointer-events-none" />
@@ -1756,6 +1770,7 @@ export const SalesOfficerDashboard: React.FC = () => {
               }
             }}
             onOpenAllotModal={openAllotModal}
+            externalReqTrigger={asmReqTrigger}
           />
         )}
 
@@ -2536,23 +2551,23 @@ export const SalesOfficerDashboard: React.FC = () => {
                   </div>
                   <div>
                     <h3 className="font-oswald text-lg font-bold uppercase tracking-wide text-slate-900">
-                      Monthly Stock Purchasing Target & Budget Ledger
+                      Monthly Ledger
                     </h3>
                     <p className="text-xs text-slate-500">
-                      Every stock requisition placed to the supplier deducts from your ৳{Number(financialTarget?.monthly_target ?? 2000000).toLocaleString()} monthly quota. Must fulfill by {financialTarget?.end_of_month}.
+                      Monthly stock movement and supplier distribution ledger.
                     </p>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2">
-                  <span className="font-mono text-xs px-3 py-1 rounded-xl bg-slate-100 text-slate-700 font-bold border border-slate-200">
+                  <span className="hidden">
                     Remaining: ৳{Number(financialTarget?.remaining_target ?? 2000000).toLocaleString(undefined, { minimumFractionDigits: 2 })}
                   </span>
                 </div>
               </div>
 
               {/* Progress Summary Strip */}
-              <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2">
+              <div className="hidden">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-medium text-slate-600">
                     Monthly Quota Progress ({financialTarget?.month_name}):
@@ -2580,7 +2595,7 @@ export const SalesOfficerDashboard: React.FC = () => {
               <div className="space-y-2 pt-2">
                 <h4 className="font-bold text-xs uppercase tracking-wider text-slate-600 flex items-center gap-1.5">
                   <Truck className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Supplier Stock Purchases this Month (Target Deductions)</span>
+                  <span>Supplier Stock Ledger this Month</span>
                 </h4>
 
                 {requisitions.length === 0 ? (

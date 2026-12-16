@@ -1820,6 +1820,23 @@ public class InventoryController {
                 }
             }
 
+            // Calculate PSR-issued free cases deducted from this supplier's depot stash
+            Map<Long, Integer> supplierFreePerProduct = new HashMap<>();
+            if (supplier != null) {
+                try {
+                    List<Map<String, Object>> freeRows = jdbcTemplate.queryForList(
+                        "SELECT free_product_id, COALESCE(SUM(free_quantity), 0) AS total_free " +
+                        "FROM psr_free_stock_claims WHERE supplier_id = ? AND free_product_id IS NOT NULL AND UPPER(COALESCE(status, 'PENDING_COMPENSATION')) != 'COMPENSATED' GROUP BY free_product_id",
+                        supplier.getId()
+                    );
+                    for (Map<String, Object> fr : freeRows) {
+                        Long fpid = ((Number) fr.get("free_product_id")).longValue();
+                        int fqty = ((Number) fr.get("total_free")).intValue();
+                        supplierFreePerProduct.put(fpid, fqty);
+                    }
+                } catch (Exception ignored) {}
+            }
+
             // Build Superadmin Purchased Inventory breakdown
             List<Map<String, Object>> superadminPurchasedInventory = new ArrayList<>();
             int totalPurchasedFromSuperadminCases = 0;
@@ -1831,13 +1848,14 @@ public class InventoryController {
             for (Product p : products) {
                 int purchased = superadminPurchasedMap.getOrDefault(p.getProductId(), 0);
                 int soldQty = supplierSoldPerProduct.getOrDefault(p.getProductId(), 0);
+                int freeQty = supplierFreePerProduct.getOrDefault(p.getProductId(), 0);
                 int depotStock;
                 if (supplier != null && supplier.getId().equals(1L)) {
                     // Legacy initial depot inventory seeded for Dhaka Metropolitan Hub
                     depotStock = districtStockMap.getOrDefault(p.getProductId(), 0);
                 } else {
-                    // For individual suppliers, depot stock is what they have purchased from Superadmin minus what they sold
-                    depotStock = Math.max(0, purchased - soldQty);
+                    // For individual suppliers, depot stock is what they have purchased from Superadmin minus what they sold and free stock given
+                    depotStock = Math.max(0, purchased - soldQty - freeQty);
                 }
 
                 String cat = p.getCategory() != null && !p.getCategory().trim().isEmpty() ? p.getCategory().trim() : "Beverages";

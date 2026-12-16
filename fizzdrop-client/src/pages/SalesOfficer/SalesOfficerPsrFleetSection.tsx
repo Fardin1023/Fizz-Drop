@@ -1,5 +1,5 @@
 import { LoadingIndicator } from '../../components/common/LoadingIndicator';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   UserCheck,
   UserX,
@@ -84,6 +84,7 @@ interface SalesOfficerPsrFleetSectionProps {
   psrRequests: PsrAllocationRequestItem[];
   onRefresh: () => void;
   onOpenAllotModal?: (psr: any) => void;
+  externalReqTrigger?: number;
 }
 
 export const SalesOfficerPsrFleetSection: React.FC<SalesOfficerPsrFleetSectionProps> = ({
@@ -93,6 +94,7 @@ export const SalesOfficerPsrFleetSection: React.FC<SalesOfficerPsrFleetSectionPr
   psrRequests,
   onRefresh,
   onOpenAllotModal,
+  externalReqTrigger = 0,
 }) => {
   const [subTab, setSubTab] = useState<'all' | 'active' | 'vacant' | 'requests'>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -193,6 +195,12 @@ export const SalesOfficerPsrFleetSection: React.FC<SalesOfficerPsrFleetSectionPr
     setIsRequisitionModalOpen(true);
   };
 
+  useEffect(() => {
+    if (externalReqTrigger > 0) {
+      openRequisitionModal(vacantRoutes.length > 0 ? vacantRoutes[0].sub_route : 'Open Field Sub-Route');
+    }
+  }, [externalReqTrigger]);
+
   const confirmRequisitionToAsm = async () => {
     if (!officer?.id || !selectedRouteForReq.trim()) {
       setActionErrorMsg('Please specify the vacant sub-route.');
@@ -249,49 +257,6 @@ export const SalesOfficerPsrFleetSection: React.FC<SalesOfficerPsrFleetSectionPr
           <button onClick={() => setActionErrorMsg(null)} className="font-bold text-rose-700 hover:text-rose-900 cursor-pointer">✕</button>
         </div>
       )}
-
-      {/* Operational Header Banner */}
-      <div className="rounded-2xl bg-gradient-to-r from-white via-[#F4F6F8] to-[#E6EBF1] text-slate-900 p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4 border border-[#C7D0DB]">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span
-              className="text-[10px] uppercase font-bold tracking-wider px-2.5 py-0.5 rounded-full border shadow-2xs"
-              style={{ backgroundColor: '#E2E8F0', color: '#0F172A', borderColor: '#CBD5E1' }}
-            >
-              Sales Officer Jurisdiction
-            </span>
-            <span
-              className="text-xs font-bold px-2.5 py-0.5 rounded-full border shadow-2xs"
-              style={{ backgroundColor: '#EEF2FF', color: '#312E81', borderColor: '#C7D2FE' }}
-            >
-              Territory: {officer?.assigned_area || 'Territory Zone'}
-            </span>
-            <span
-              className="text-[11px] font-bold font-mono px-2.5 py-0.5 rounded-full border shadow-2xs"
-              style={{ backgroundColor: '#ECFDF5', color: '#065F46', borderColor: '#A7F3D0' }}
-            >
-              ASM Link Active
-            </span>
-          </div>
-          <h3 className="text-xl sm:text-2xl font-black tracking-tight font-oswald uppercase text-[#0F172A]">
-            PSR Fleet & Field Route Allocation Hub
-          </h3>
-          <p className="text-xs text-slate-600 max-w-3xl leading-relaxed font-medium">
-            Supervise dedicated Pre-Sales Representatives under your command. You can inactivate underperforming or departed PSRs to vacate their assigned routes, and requisition replacement PSRs directly from your Area Sales Manager (ASM) to maintain retail store replenishment.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => openRequisitionModal(vacantRoutes.length > 0 ? vacantRoutes[0].sub_route : 'Open Field Sub-Route')}
-            className="px-4 py-2.5 rounded-xl bg-[#1E293B] hover:bg-[#0F172A] text-white font-bold text-xs shadow-xs transition flex items-center gap-1.5 cursor-pointer active:scale-95 border border-[#0F172A]"
-          >
-            <Send className="w-4 h-4 text-white" />
-            <span className="text-white font-bold">Requisition PSR from ASM</span>
-          </button>
-        </div>
-      </div>
 
       {/* KPI Metric Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">

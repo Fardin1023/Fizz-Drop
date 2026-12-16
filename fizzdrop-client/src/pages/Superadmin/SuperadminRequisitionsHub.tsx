@@ -1529,158 +1529,57 @@ export const SuperadminRequisitionsHub: React.FC = () => {
               </div>
             </div>
 
-            {/* Trade Offer Free Stock Grant Allotment */}
-            <div className="p-4 rounded-2xl bg-gradient-to-r from-emerald-50/70 via-[#FAF8F5] to-emerald-50/40 border border-emerald-200/80 shadow-2xs space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <div className="p-2 rounded-xl bg-emerald-700 text-white shadow-2xs">
-                    <Gift className="w-4 h-4 text-[#EBFFD8]" />
-                  </div>
-                  <div>
-                    <h4 className="text-xs font-black text-emerald-950 uppercase tracking-wide">
-                      Trade Offer Free Stock Grant
-                    </h4>
-                    <p className="text-[11px] text-emerald-800">
-                      Allot free promotional product cases to supplier exclusively for trade bonus schemes.
-                    </p>
-                  </div>
-                </div>
-
-                <label className="flex items-center gap-2 cursor-pointer self-start sm:self-auto bg-white px-3 py-1.5 rounded-xl border border-emerald-200 shadow-2xs">
-                  <input
-                    type="checkbox"
-                    disabled={activeReconciliation.status !== 'PENDING' && !isEditingProcessed}
-                    checked={grantFreeStock}
-                    onChange={(e) => {
-                      setGrantFreeStock(e.target.checked);
-                      if (e.target.checked && !selectedFreeProductId && freeProductsList.length > 0) {
-                        setSelectedFreeProductId(freeProductsList[0].product_id);
-                        setFreeCasesToGrant(5);
-                      }
-                    }}
-                    className="w-4 h-4 text-emerald-700 rounded border-gray-300 focus:ring-emerald-500 cursor-pointer"
-                  />
-                  <span className="text-xs font-bold text-emerald-900">
-                    Grant Free Promotional Stock
+            {/* Pending PSR Free Stock Compensation Claims for This Supplier */}
+            {pendingFreeClaims.length > 0 && (
+              <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 space-y-2 shadow-2xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-black text-amber-950 flex items-center gap-1.5">
+                    <Gift className="w-4 h-4 text-amber-600" />
+                    Pending Free Stock Compensation ({pendingFreeClaims.length} outlet claims)
                   </span>
-                </label>
-              </div>
-
-              {/* Pending PSR Free Stock Compensation Claims for This Supplier */}
-              {pendingFreeClaims.length > 0 && (
-                <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 space-y-2">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-black text-amber-950 flex items-center gap-1.5">
-                      <Gift className="w-4 h-4 text-amber-600" />
-                      Pending Free Stock Compensation ({pendingFreeClaims.length} outlet claims)
-                    </span>
-                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-amber-200 text-amber-900">
-                      Compensate Free on This Order
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-amber-900">
-                    This supplier&apos;s main stash was deducted for free cases given by PSRs to the outlets below. Checked items will be credited back to this supplier for free (৳0.00) when you approve this order:
-                  </p>
-                  <div className="space-y-1.5 max-h-40 overflow-y-auto">
-                    {pendingFreeClaims.map((c: any) => {
-                      const cid = Number(c.id);
-                      const checked = selectedClaimIds.includes(cid);
-                      return (
-                        <label
-                          key={cid}
-                          className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white border border-amber-200 text-[11px] cursor-pointer hover:bg-amber-50/50"
-                        >
-                          <div className="flex items-center gap-2 min-w-0">
-                            <input
-                              type="checkbox"
-                              checked={checked}
-                              disabled={activeReconciliation.status !== 'PENDING' && !isEditingProcessed}
-                              onChange={(e) => {
-                                if (e.target.checked) {
-                                  setSelectedClaimIds((prev) => [...prev, cid]);
-                                } else {
-                                  setSelectedClaimIds((prev) => prev.filter((x) => x !== cid));
-                                }
-                              }}
-                              className="w-3.5 h-3.5 text-emerald-700 rounded border-gray-300 cursor-pointer"
-                            />
-                            <span className="truncate font-semibold text-slate-900">
-                              {c.outlet_name} ({c.order_code}) — <strong className="text-emerald-800">{c.free_product_name}</strong>
-                            </span>
-                          </div>
-                          <span className="font-mono font-black text-emerald-700 shrink-0">
-                            +{c.free_quantity} cs FREE
+                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-amber-200 text-amber-900">
+                    Compensate Free on This Order
+                  </span>
+                </div>
+                <p className="text-[11px] text-amber-900">
+                  This supplier&apos;s main stash was deducted for free cases given by PSRs to the outlets below. Checked items will be credited back to this supplier for free (৳0.00) when you approve this order:
+                </p>
+                <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                  {pendingFreeClaims.map((c: any) => {
+                    const cid = Number(c.id);
+                    const checked = selectedClaimIds.includes(cid);
+                    return (
+                      <label
+                        key={cid}
+                        className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white border border-amber-200 text-[11px] cursor-pointer hover:bg-amber-50/50"
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            disabled={activeReconciliation.status !== 'PENDING' && !isEditingProcessed}
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                setSelectedClaimIds((prev) => [...prev, cid]);
+                              } else {
+                                setSelectedClaimIds((prev) => prev.filter((x) => x !== cid));
+                              }
+                            }}
+                            className="w-3.5 h-3.5 text-emerald-700 rounded border-gray-300 cursor-pointer"
+                          />
+                          <span className="truncate font-semibold text-slate-900">
+                            {c.outlet_name} ({c.order_code}) — <strong className="text-emerald-800">{c.free_product_name}</strong>
                           </span>
-                        </label>
-                      );
-                    })}
-                  </div>
+                        </div>
+                        <span className="font-mono font-black text-emerald-700 shrink-0">
+                          +{c.free_quantity} cs FREE
+                        </span>
+                      </label>
+                    );
+                  })}
                 </div>
-              )}
-
-              {/* Strict Isolation Notice */}
-              <div className="flex items-center gap-2 text-[10px] text-emerald-800 bg-emerald-100/60 p-2 rounded-xl border border-emerald-200">
-                <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-                <span>
-                  <strong>Strict Stock Isolation:</strong> Free products granted are cut <u>strictly from the Free Products Stock pool</u> (FREE_STOCKS table). Commercial warehouse stocks are NOT deducted.
-                </span>
               </div>
-
-              {grantFreeStock && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2 border-t border-emerald-200/60 animate-fade-in">
-                  <div>
-                    <label className="block text-[11px] font-bold text-zinc-800 mb-1">
-                      Select Free Product (From Active Trade Offer Pool)
-                    </label>
-                    <select
-                      disabled={activeReconciliation.status !== 'PENDING' && !isEditingProcessed}
-                      value={selectedFreeProductId || ''}
-                      onChange={(e) => setSelectedFreeProductId(Number(e.target.value))}
-                      className="w-full px-3 py-2 rounded-xl bg-white border border-emerald-300 text-xs text-zinc-900 font-semibold focus:outline-none focus:ring-1 focus:ring-emerald-600"
-                    >
-                      {freeProductsList.map((fp) => (
-                        <option key={fp.product_id} value={fp.product_id}>
-                          {fp.product_name} ({fp.remaining_cases} cases available in free pool)
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] font-bold text-zinc-800 mb-1">
-                      Free Bonus Cases to Allot
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="number"
-                        min="1"
-                        max="500"
-                        disabled={activeReconciliation.status !== 'PENDING' && !isEditingProcessed}
-                        value={freeCasesToGrant}
-                        onChange={(e) => setFreeCasesToGrant(Math.max(1, parseInt(e.target.value) || 0))}
-                        className="w-28 px-3 py-2 rounded-xl bg-white border border-emerald-300 text-xs font-mono font-bold text-zinc-900 focus:outline-none focus:ring-1 focus:ring-emerald-600"
-                      />
-                      <span className="text-xs text-emerald-900 font-semibold">
-                        Cases (Free of Charge)
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Already granted display for processed requisitions */}
-              {activeReconciliation.free_quantity && activeReconciliation.free_quantity > 0 && !grantFreeStock && (
-                <div className="p-2.5 rounded-xl bg-white border border-emerald-200 text-xs text-emerald-950 font-medium flex items-center justify-between">
-                  <span className="flex items-center gap-1.5 font-bold">
-                    <Gift className="w-4 h-4 text-emerald-700" />
-                    Granted Free Stock: +{activeReconciliation.free_quantity} cases of {activeReconciliation.free_product_name || 'Bonus Product'}
-                  </span>
-                  <span className="text-[10px] bg-emerald-100 text-emerald-900 px-2 py-0.5 rounded-md font-mono font-bold">
-                    Trade Offer Allotted
-                  </span>
-                </div>
-              )}
-            </div>
+            )}
 
             {/* Admin Remarks Input */}
             <div className="space-y-1">

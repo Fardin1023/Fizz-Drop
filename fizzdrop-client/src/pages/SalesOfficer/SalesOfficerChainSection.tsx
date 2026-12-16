@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { MapPin, CheckCircle2, AlertCircle, Save, Edit2, GitBranch, Search } from 'lucide-react';
+import { MapPin, CheckCircle2, AlertCircle, Save, GitBranch, Search, Edit2, ChevronDown, ChevronUp } from 'lucide-react';
 
 interface SalesOfficerChainSectionProps {
   officer: any;
@@ -30,9 +30,9 @@ export const SalesOfficerChainSection: React.FC<SalesOfficerChainSectionProps> =
 }) => {
   const [availableSubRoutes, setAvailableSubRoutes] = useState<string[]>([]);
   const [territoryShops, setTerritoryShops] = useState<any[]>([]);
-  const [selectedPsrId, setSelectedPsrId] = useState<string>('');
-  const [selectedRoutes, setSelectedRoutes] = useState<string[]>([]);
-  const [saving, setSaving] = useState<boolean>(false);
+  const [draftRoutesByPsr, setDraftRoutesByPsr] = useState<Record<string, string[]>>({});
+  const [openEditPsrId, setOpenEditPsrId] = useState<string | null>(null);
+  const [savingPsrId, setSavingPsrId] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -85,62 +85,53 @@ export const SalesOfficerChainSection: React.FC<SalesOfficerChainSectionProps> =
       });
   };
 
-  // Load all sub-routes and shops available in this SO's territory
   useEffect(() => {
     loadSubrouteMetadata();
   }, [officer?.id, officer?.assigned_area, outlets, psrs]);
 
-  // Default selected PSR when psrs load
   useEffect(() => {
-    if (!selectedPsrId && psrs.length > 0) {
-      const first = psrs[0];
-      setSelectedPsrId(String(first.id));
-      setSelectedRoutes(parseSubRoutes(first.sub_route));
-    }
-  }, [psrs, selectedPsrId]);
+    const next: Record<string, string[]> = {};
+    psrs.forEach((p: any) => {
+      next[String(p.id)] = parseSubRoutes(p.sub_route);
+    });
+    setDraftRoutesByPsr(next);
+  }, [psrs]);
 
-  const handleSelectPsr = (psrIdStr: string) => {
-    setSelectedPsrId(psrIdStr);
+  const toggleRouteForPsr = (psrIdStr: string, routeName: string) => {
     setSuccessMsg(null);
     setErrorMsg(null);
-    const found = psrs.find((p: any) => String(p.id) === psrIdStr);
-    setSelectedRoutes(found ? parseSubRoutes(found.sub_route) : []);
+    setDraftRoutesByPsr((prev) => {
+      const current = prev[psrIdStr] || [];
+      const updated = current.includes(routeName)
+        ? current.filter((r) => r !== routeName)
+        : [...current, routeName];
+      return { ...prev, [psrIdStr]: updated };
+    });
   };
 
-  const toggleRoute = (routeName: string) => {
-    setSelectedRoutes((prev) =>
-      prev.includes(routeName) ? prev.filter((r) => r !== routeName) : [...prev, routeName]
-    );
-  };
-
-  const handleSaveSubRoutes = async () => {
-    if (!selectedPsrId) {
-      setErrorMsg('Please select a PSR first.');
-      return;
-    }
-    setSaving(true);
+  const handleSavePsrSubRoutes = async (psrIdStr: string, psrName: string) => {
+    const routesToSave = draftRoutesByPsr[psrIdStr] || [];
+    setSavingPsrId(psrIdStr);
     setSuccessMsg(null);
     setErrorMsg(null);
     try {
-      const res = await fetch(`http://localhost:8080/api/v1/psr/${selectedPsrId}/assign-subroutes`, {
+      const res = await fetch(`http://localhost:8080/api/v1/psr/${psrIdStr}/assign-subroutes`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ sub_routes: selectedRoutes }),
+        body: JSON.stringify({ sub_routes: routesToSave }),
       });
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data.message || data.error || 'Failed to assign sub-routes.');
       }
-      const psrObj = psrs.find((p: any) => String(p.id) === selectedPsrId);
-      setSuccessMsg(
-        `Assigned ${selectedRoutes.length} sub-route(s) to ${psrObj?.name || `PSR #${selectedPsrId}`}.`
-      );
+      setSuccessMsg(`Assigned ${routesToSave.length} sub-route(s) to ${psrName || `PSR #${psrIdStr}`}.`);
+      setOpenEditPsrId(null);
       loadSubrouteMetadata();
       if (onRefreshData) onRefreshData();
     } catch (err: any) {
       setErrorMsg(err.message || 'Unable to save sub-routes.');
     } finally {
-      setSaving(false);
+      setSavingPsrId(null);
     }
   };
 
@@ -167,8 +158,8 @@ export const SalesOfficerChainSection: React.FC<SalesOfficerChainSectionProps> =
   };
 
   return (
-    <div className="space-y-5 animate-fade-in">
-      {/* Assign Multiple Sub-Routes to PSR Card */}
+    <div className="animate-fade-in">
+      {/* Unified Single Card & Table: Assign Multiple Sub-Routes + PSR Assigned Sub-Routes Record */}
       <div className="rounded-2xl bg-white border border-slate-300 shadow-xs overflow-hidden">
         <div className="p-4 sm:p-5 border-b border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -184,115 +175,13 @@ export const SalesOfficerChainSection: React.FC<SalesOfficerChainSectionProps> =
               )}
             </div>
             <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
-              Subroutes — Assign Multiple Sub-Routes to PSR
+              Subroutes — PSR Sub-Route Assignment &amp; Record ({filteredPsrs.length})
             </h2>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              Select a PSR under your territory and check one or more sub-routes to assign to them.
+              Select one or more sub-routes directly for each PSR under you and click Save.
             </p>
           </div>
-        </div>
-
-        <div className="p-4 sm:p-5 space-y-4">
-          {successMsg && (
-            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2 font-semibold">
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span>{successMsg}</span>
-            </div>
-          )}
-          {errorMsg && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2 font-semibold">
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-              <span>{errorMsg}</span>
-            </div>
-          )}
-
-          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
-            {/* Step 1: Select PSR */}
-            <div>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
-                Select PSR Under You
-              </label>
-              <select
-                value={selectedPsrId}
-                onChange={(e) => handleSelectPsr(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/30 cursor-pointer"
-              >
-                {psrs.length === 0 ? (
-                  <option value="">No PSRs assigned</option>
-                ) : (
-                  psrs.map((p: any) => (
-                    <option key={p.id} value={String(p.id)}>
-                      {p.name} ({p.psr_code || `PSR #${p.id}`})
-                    </option>
-                  ))
-                )}
-              </select>
-            </div>
-
-            {/* Step 2: Check Multiple Sub-Routes */}
-            <div className="lg:col-span-2">
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
-                Select Sub-Routes ({selectedRoutes.length} selected)
-              </label>
-              {availableSubRoutes.length === 0 ? (
-                <div className="p-3 rounded-xl border border-dashed border-slate-300 text-xs text-slate-500">
-                  No sub-routes found in your territory.
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  {availableSubRoutes.map((route) => {
-                    const checked = selectedRoutes.includes(route);
-                    return (
-                      <label
-                        key={route}
-                        className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-xs cursor-pointer transition ${
-                          checked
-                            ? 'bg-emerald-50 border-[#1B4332] text-[#1B4332] font-bold'
-                            : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={checked}
-                          onChange={() => toggleRoute(route)}
-                          className="w-4 h-4 text-[#1B4332] rounded border-gray-300 cursor-pointer"
-                        />
-                        <MapPin className="w-3.5 h-3.5 shrink-0" />
-                        <span className="truncate">{route}</span>
-                      </label>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="flex justify-end pt-2 border-t border-slate-100">
-            <button
-              type="button"
-              onClick={handleSaveSubRoutes}
-              disabled={saving || !selectedPsrId}
-              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1B4332] hover:bg-emerald-900 text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
-            >
-              <Save className="w-3.5 h-3.5" />
-              <span>{saving ? 'Saving Sub-Routes...' : 'Save Sub-Routes for PSR'}</span>
-            </button>
-          </div>
-        </div>
-      </div>
-
-      {/* PSR Sub-Routes Record Table */}
-      <div className="rounded-2xl bg-white border border-slate-300 shadow-xs overflow-hidden">
-        <div className="p-4 border-b border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <h3 className="text-sm font-extrabold text-slate-900">
-              PSR Assigned Sub-Routes Record ({filteredPsrs.length})
-            </h3>
-            <p className="text-[11px] text-slate-500">
-              Overview of all PSRs under you and their assigned sub-routes.
-            </p>
-          </div>
-          <div className="relative w-full sm:w-64">
+          <div className="relative w-full sm:w-64 shrink-0">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
@@ -304,16 +193,33 @@ export const SalesOfficerChainSection: React.FC<SalesOfficerChainSectionProps> =
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        {(successMsg || errorMsg) && (
+          <div className="px-4 pt-3 space-y-2">
+            {successMsg && (
+              <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2 font-semibold">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>{successMsg}</span>
+              </div>
+            )}
+            {errorMsg && (
+              <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2 font-semibold">
+                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="overflow-x-auto mt-2">
           <table className="w-full text-left text-xs border-collapse">
             <thead>
               <tr style={{ backgroundColor: '#1B4332', color: '#FFFFFF' }}>
                 <th className="px-3.5 py-2.5 font-bold border border-[#2D5A45] whitespace-nowrap">PSR ID &amp; Code</th>
-                <th className="px-3.5 py-2.5 font-bold border border-[#2D5A45]">PSR Name</th>
+                <th className="px-3.5 py-2.5 font-bold border border-[#2D5A45] whitespace-nowrap">PSR Name</th>
                 <th className="px-3.5 py-2.5 font-bold border border-[#2D5A45]">Assigned Sub-Routes</th>
                 <th className="px-3.5 py-2.5 font-bold border border-[#2D5A45] text-center whitespace-nowrap">Sub-Routes</th>
                 <th className="px-3.5 py-2.5 font-bold border border-[#2D5A45] text-center whitespace-nowrap">Outlets</th>
-                <th className="px-3.5 py-2.5 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Action</th>
+                <th className="px-3.5 py-2.5 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Save</th>
               </tr>
             </thead>
             <tbody>
@@ -325,48 +231,108 @@ export const SalesOfficerChainSection: React.FC<SalesOfficerChainSectionProps> =
                 </tr>
               ) : (
                 filteredPsrs.map((p: any) => {
-                  const routes = parseSubRoutes(p.sub_route);
-                  const outletCount = getOutletCountForRoutes(routes, Number(p.id));
+                  const psrIdStr = String(p.id);
+                  const savedRoutes = parseSubRoutes(p.sub_route);
+                  const draftRoutes = draftRoutesByPsr[psrIdStr] ?? savedRoutes;
+                  const outletCount = getOutletCountForRoutes(draftRoutes, Number(p.id));
+                  const isDirty =
+                    draftRoutes.length !== savedRoutes.length ||
+                    draftRoutes.some((r) => !savedRoutes.includes(r));
+                  const isSaving = savingPsrId === psrIdStr;
+                  const isEditOpen = openEditPsrId === psrIdStr;
+
+                  const assignedToOtherPsrs = new Set<string>();
+                  psrs.forEach((other: any) => {
+                    const otherId = String(other.id);
+                    if (otherId === psrIdStr) return;
+                    const otherRoutes = draftRoutesByPsr[otherId] ?? parseSubRoutes(other.sub_route);
+                    otherRoutes.forEach((r) => assignedToOtherPsrs.add(r));
+                  });
+                  const selectableRoutes = availableSubRoutes.filter(
+                    (r) => draftRoutes.includes(r) || !assignedToOtherPsrs.has(r)
+                  );
+
                   return (
-                    <tr key={p.id} className="hover:bg-emerald-50/40 transition-colors">
-                      <td className="px-3.5 py-2.5 border border-slate-300 font-mono font-bold text-[#1B4332] whitespace-nowrap">
+                    <tr key={p.id} className="hover:bg-emerald-50/30 transition-colors">
+                      <td className="px-3.5 py-2.5 border border-slate-300 font-mono font-bold text-[#1B4332] whitespace-nowrap align-top">
                         #{p.id} • {p.psr_code || `PSR-${p.id}`}
                       </td>
-                      <td className="px-3.5 py-2.5 border border-slate-300">
+                      <td className="px-3.5 py-2.5 border border-slate-300 whitespace-nowrap align-top">
                         <div className="font-semibold text-slate-900">{p.name}</div>
                         {p.phone && <div className="text-[10px] font-mono text-slate-500">{p.phone}</div>}
                       </td>
-                      <td className="px-3.5 py-2.5 border border-slate-300">
-                        {routes.length === 0 ? (
-                          <span className="text-[11px] text-slate-400 italic">Unassigned</span>
-                        ) : (
-                          <div className="flex flex-wrap gap-1.5">
-                            {routes.map((r) => (
-                              <span
-                                key={r}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-[#1B4332]"
-                              >
-                                <MapPin className="w-3 h-3 shrink-0" />
-                                {r}
-                              </span>
-                            ))}
+                      <td className="px-3.5 py-2.5 border border-slate-300 align-top">
+                        <button
+                          type="button"
+                          onClick={() => setOpenEditPsrId((prev) => (prev === psrIdStr ? null : psrIdStr))}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-lg border text-[11px] font-bold cursor-pointer transition ${
+                            isEditOpen
+                              ? 'bg-[#1B4332] text-white border-[#1B4332]'
+                              : 'bg-slate-100 hover:bg-emerald-100 text-slate-800 border-slate-300'
+                          }`}
+                        >
+                          <Edit2 className="w-3 h-3" />
+                          <span>Edit ({draftRoutes.length})</span>
+                          {isEditOpen ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                        </button>
+
+                        {isEditOpen && (
+                          <div className="mt-2 p-2.5 rounded-xl bg-slate-50 border border-slate-300 space-y-2">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-500">
+                              Available Sub-Routes in Area
+                            </div>
+                            {selectableRoutes.length === 0 ? (
+                              <div className="text-[11px] text-slate-500 italic">
+                                No unassigned sub-routes available in this area.
+                              </div>
+                            ) : (
+                              <div className="flex flex-wrap gap-1.5">
+                                {selectableRoutes.map((route) => {
+                                  const checked = draftRoutes.includes(route);
+                                  return (
+                                    <label
+                                      key={route}
+                                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] cursor-pointer transition select-none ${
+                                        checked
+                                          ? 'bg-emerald-50 border-[#1B4332] text-[#1B4332] font-bold'
+                                          : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-100'
+                                      }`}
+                                    >
+                                      <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={() => toggleRouteForPsr(psrIdStr, route)}
+                                        className="w-3.5 h-3.5 text-[#1B4332] rounded border-gray-300 cursor-pointer"
+                                      />
+                                      <MapPin className="w-3 h-3 shrink-0" />
+                                      <span>{route}</span>
+                                    </label>
+                                  );
+                                })}
+                              </div>
+                            )}
                           </div>
                         )}
                       </td>
-                      <td className="px-3.5 py-2.5 border border-slate-300 text-center font-mono font-bold text-slate-900">
-                        {routes.length}
+                      <td className="px-3.5 py-2.5 border border-slate-300 text-center font-mono font-bold text-slate-900 align-top">
+                        {draftRoutes.length}
                       </td>
-                      <td className="px-3.5 py-2.5 border border-slate-300 text-center font-mono font-bold text-[#1B4332]">
+                      <td className="px-3.5 py-2.5 border border-slate-300 text-center font-mono font-bold text-[#1B4332] align-top">
                         {outletCount}
                       </td>
-                      <td className="px-3.5 py-2.5 border border-slate-300 text-right whitespace-nowrap">
+                      <td className="px-3.5 py-2.5 border border-slate-300 text-right whitespace-nowrap align-top">
                         <button
                           type="button"
-                          onClick={() => handleSelectPsr(String(p.id))}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-100 border border-slate-300 text-[11px] font-bold text-slate-800 cursor-pointer transition"
+                          onClick={() => handleSavePsrSubRoutes(psrIdStr, p.name)}
+                          disabled={isSaving}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[11px] font-bold transition cursor-pointer disabled:opacity-50 ${
+                            isDirty
+                              ? 'bg-[#1B4332] hover:bg-emerald-900 text-white shadow-xs'
+                              : 'bg-slate-100 hover:bg-emerald-100 text-slate-800 border border-slate-300'
+                          }`}
                         >
-                          <Edit2 className="w-3 h-3" />
-                          <span>Edit Sub-Routes</span>
+                          <Save className="w-3 h-3" />
+                          <span>{isSaving ? 'Saving...' : 'Save'}</span>
                         </button>
                       </td>
                     </tr>

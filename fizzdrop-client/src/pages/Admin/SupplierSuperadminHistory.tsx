@@ -7,6 +7,8 @@ import {
   RefreshCw,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -91,6 +93,7 @@ export const SupplierSuperadminHistory: React.FC = () => {
   // Calendar popover state
   const [openCalendar, setOpenCalendar] = useState<'start' | 'end' | null>(null);
   const [calendarMonth, setCalendarMonth] = useState<Date>(() => new Date());
+  const [expandedOrderKeys, setExpandedOrderKeys] = useState<Record<string, boolean>>({});
 
   const fetchSupplierHistory = async () => {
     setLoading(true);
@@ -170,6 +173,63 @@ export const SupplierSuperadminHistory: React.FC = () => {
       setSalesOfficers(soList);
 
       const rowKeyMap = new Map<string, SupplierHistoryRow>();
+
+      // Populate from Supplier's Superadmin Purchase Requisitions (/api/v1/supplier/requisitions)
+      if (Array.isArray(reqData)) {
+        reqData.forEach((req: any) => {
+          const reqId = Number(req.id ?? 0);
+          const reqCode = String(req.requisition_code ?? `REQ-${reqId}`);
+          const status = String(req.status ?? 'PENDING').toUpperCase();
+          if (status === 'CANCELLED' || status === 'REJECTED') return;
+
+          const sid = Number(req.supplier_id ?? mySupplierId ?? 1);
+          const sname = String(req.supplier_name ?? supplierMap.get(sid) ?? mySupplierName ?? `Supplier #${sid}`);
+          if (sid && sname) supplierMap.set(sid, sname);
+
+          const purchaseDate = String(req.created_at ?? req.updated_at ?? '');
+          const items: any[] = Array.isArray(req.items) ? req.items : [];
+
+          items.forEach((it: any, idx: number) => {
+            const pid = Number(it.product_id ?? 0);
+            const reqQty = Number(it.requested_quantity ?? 0);
+            const appQty = Number(it.approved_quantity ?? 0);
+            const qty =
+              status === 'PENDING'
+                ? reqQty
+                : status === 'PARTIALLY_APPROVED'
+                ? appQty
+                : appQty > 0
+                ? appQty
+                : reqQty;
+            const unitPrice = Number(it.supplier_price ?? priceMap.get(pid) ?? it.base_price ?? 0);
+            const totalAmount = qty * unitPrice;
+            const prodName =
+              [it.brand, it.flavor_variant].filter(Boolean).join(' ').trim() ||
+              prodNameMap.get(pid) ||
+              `Product #${pid}`;
+            const sizeVol = String(it.size_volume ?? sizeMap.get(pid) ?? 'Standard');
+            const sku = String(it.sku ?? skuMap.get(pid) ?? `SKU-${pid}`);
+
+            rowKeyMap.set(`sup-${reqId}-${pid}-${idx}`, {
+              requisition_id: reqId,
+              requisition_code: reqCode,
+              supplier_id: sid,
+              supplier_name: sname,
+              sales_officers: soList,
+              purchase_date: purchaseDate,
+              status,
+              product_id: pid,
+              product_name: prodName,
+              brand: String(it.brand ?? ''),
+              size_volume: sizeVol,
+              sku,
+              quantity: qty,
+              unit_price: unitPrice,
+              total_price: totalAmount,
+            });
+          });
+        });
+      }
 
       if (Array.isArray(soOrderData)) {
         soOrderData.forEach((r: any) => {
@@ -377,6 +437,48 @@ export const SupplierSuperadminHistory: React.FC = () => {
     );
   }, [filteredRows]);
 
+  const groupedOrders = useMemo(() => {
+    type OrderGroup = {
+      group_key: string;
+      requisition_id: number;
+      requisition_code: string;
+      purchase_date: string;
+      status: string;
+      sales_officers: LinkedSalesOfficer[];
+      items: typeof filteredRows;
+      totalCases: number;
+      totalOz: number;
+      totalPrice: number;
+    };
+    const map = new Map<string, OrderGroup>();
+    filteredRows.forEach((row) => {
+      const key = row.requisition_id
+        ? `req-${row.requisition_id}`
+        : `req-${row.requisition_code || 'none'}`;
+      let grp = map.get(key);
+      if (!grp) {
+        grp = {
+          group_key: key,
+          requisition_id: row.requisition_id,
+          requisition_code: row.requisition_code,
+          purchase_date: row.purchase_date,
+          status: row.status,
+          sales_officers: row.sales_officers || [],
+          items: [],
+          totalCases: 0,
+          totalOz: 0,
+          totalPrice: 0,
+        };
+        map.set(key, grp);
+      }
+      grp.items.push(row);
+      grp.totalCases += Number(row.quantity || 0);
+      grp.totalOz += calculateTotalOunces(row.quantity, row.size_volume);
+      grp.totalPrice += Number(row.total_price || 0);
+    });
+    return Array.from(map.values());
+  }, [filteredRows]);
+
   const hasActiveFilters =
     selectedSupplierId !== 'ALL' ||
     selectedSoId !== 'ALL' ||
@@ -506,12 +608,12 @@ export const SupplierSuperadminHistory: React.FC = () => {
                 key={item.key}
                 type="button"
                 onClick={() => handleDatePreset(item.key)}
+                style={{
+                  backgroundColor: datePreset === item.key ? '#1B4332' : '#FFFFFF',
+                  color: datePreset === item.key ? '#FFFFFF' : '#1E293B',
+                }}
                 className={`px-3.5 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
                   idx > 0 ? 'border-l border-slate-200' : ''
-                } ${
-                  datePreset === item.key
-                    ? 'bg-[#1B4332] text-white'
-                    : 'bg-white text-zinc-800 hover:bg-emerald-50'
                 }`}
               >
                 {item.label}
@@ -545,53 +647,8 @@ export const SupplierSuperadminHistory: React.FC = () => {
           </div>
         </div>
 
-        {/* Row 1 Filters: Sales Officer, Supplier, Month, Year */}
+        {/* Row 1 Filters: Month, Year, Product Name, Product Size */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
-          <div>
-            <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
-              Sales Officer
-            </label>
-            <select
-              value={selectedSoId}
-              onChange={(e) => {
-                const nextSo = e.target.value;
-                setSelectedSoId(nextSo);
-                if (nextSo !== 'ALL' && selectedSupplierId !== 'ALL') {
-                  const so = salesOfficers.find((s) => String(s.id) === nextSo);
-                  if (so && !so.supplier_ids.includes(Number(selectedSupplierId))) {
-                    setSelectedSupplierId('ALL');
-                  }
-                }
-              }}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-medium text-zinc-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer"
-            >
-              <option value="ALL">All Sales Officers ({availableSalesOfficers.length})</option>
-              {availableSalesOfficers.map((so) => (
-                <option key={so.id} value={String(so.id)}>
-                  {so.name} ({so.officer_code})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
-              Supplier
-            </label>
-            <select
-              value={selectedSupplierId}
-              onChange={(e) => setSelectedSupplierId(e.target.value)}
-              className="w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-medium text-zinc-900 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 cursor-pointer"
-            >
-              <option value="ALL">All Suppliers ({availableSuppliers.length})</option>
-              {availableSuppliers.map((sup) => (
-                <option key={sup.id} value={String(sup.id)}>
-                  {sup.name}
-                </option>
-              ))}
-            </select>
-          </div>
-
           <div>
             <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
               Month
@@ -645,10 +702,7 @@ export const SupplierSuperadminHistory: React.FC = () => {
               ))}
             </select>
           </div>
-        </div>
 
-        {/* Row 2 Filters: Product Name, Product Size, Search */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
           <div>
             <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
               Product Name
@@ -684,8 +738,11 @@ export const SupplierSuperadminHistory: React.FC = () => {
               ))}
             </select>
           </div>
+        </div>
 
-          <div className="lg:col-span-2">
+        {/* Row 2 Filters: Search */}
+        <div>
+          <div>
             <label className="block text-[10px] font-bold text-slate-600 uppercase tracking-wider mb-1">
               Search Keyword
             </label>
@@ -695,7 +752,7 @@ export const SupplierSuperadminHistory: React.FC = () => {
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search supplier, sales officer, requisition code, product, or SKU..."
+                placeholder="Search order code, product, SKU, or status..."
                 className="w-full pl-8 pr-7 py-1.5 bg-slate-50 border border-slate-200 rounded-xl text-xs text-zinc-900 placeholder-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
               />
               {searchQuery && (
@@ -928,11 +985,11 @@ export const SupplierSuperadminHistory: React.FC = () => {
           <div>
             <h2 className="text-sm font-black text-zinc-900">Supplier History</h2>
             <p className="text-[11px] text-slate-500">
-              Stocks purchased from Superadmin by supplier for each Sales Officer, including monthly/yearly total spend.
+              Stocks purchased from Superadmin by your depot, including monthly/yearly total spend.
             </p>
           </div>
           <span className="text-xs font-mono font-bold text-emerald-900 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
-            {filteredRows.length} records • {totals.cases.toLocaleString()} cases • ৳{formatMoney(totals.worth)}
+            {groupedOrders.length} orders ({filteredRows.length} products) • {totals.cases.toLocaleString()} cases • {totals.oz.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} oz • ৳{formatMoney(totals.worth)}
           </span>
         </div>
 
@@ -947,91 +1004,141 @@ export const SupplierSuperadminHistory: React.FC = () => {
                 <tr className="bg-[#1B4332] text-white">
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">Purchase Date</th>
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">Order Code</th>
-                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">SO (ID &amp; Name)</th>
-                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Product (ID, Name &amp; Size)</th>
-                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Quantity</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">Total Quantity</th>
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Quantity Oz</th>
-                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Rate (Unit)</th>
-                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Total Worth</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Total Price</th>
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-center whitespace-nowrap">Status</th>
                 </tr>
               </thead>
               <tbody>
-                {filteredRows.length === 0 ? (
+                {groupedOrders.length === 0 ? (
                   <tr>
-                    <td colSpan={9} className="py-8 px-4 text-center text-xs text-slate-500 border border-slate-300">
-                      No SO purchase records match the selected filters.
+                    <td colSpan={6} className="py-8 px-4 text-center text-xs text-slate-500 border border-slate-300">
+                      No purchase records match the selected filters.
                     </td>
                   </tr>
                 ) : (
-                  filteredRows.map((row, idx) => {
-                    const so = row.sales_officers[0];
+                  groupedOrders.map((grp) => {
+                    const isExpanded = !!expandedOrderKeys[grp.group_key];
                     return (
-                      <tr
-                        key={`${row.requisition_id}-${row.product_id}-${idx}`}
-                        className="hover:bg-emerald-50/40 transition-colors"
-                      >
-                        <td className="py-2 px-3 font-mono text-zinc-900 border border-slate-300 whitespace-nowrap">
-                          {row.purchase_date ? new Date(row.purchase_date).toLocaleDateString('en-GB') : '—'}
-                        </td>
-                        <td className="py-2 px-3 font-mono font-bold text-[#1B4332] border border-slate-300 whitespace-nowrap">
-                          {row.requisition_code}
-                        </td>
-                        <td className="py-2 px-3 border border-slate-300">
-                          {so ? (
-                            <>
-                              <div className="font-semibold text-zinc-900">
-                                SO #{so.id} — {so.name}
+                      <React.Fragment key={grp.group_key}>
+                        <tr
+                          onClick={() =>
+                            setExpandedOrderKeys((prev) => ({
+                              ...prev,
+                              [grp.group_key]: !prev[grp.group_key],
+                            }))
+                          }
+                          className="hover:bg-emerald-50/40 transition-colors cursor-pointer"
+                        >
+                          <td className="py-2 px-3 font-mono text-zinc-900 border border-slate-300 whitespace-nowrap">
+                            {grp.purchase_date ? new Date(grp.purchase_date).toLocaleDateString('en-GB') : '—'}
+                          </td>
+                          <td className="py-2 px-3 font-mono font-bold text-[#1B4332] border border-slate-300 whitespace-nowrap">
+                            {grp.requisition_code}
+                          </td>
+                          <td className="py-2 px-3 border border-slate-300 whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setExpandedOrderKeys((prev) => ({
+                                  ...prev,
+                                  [grp.group_key]: !prev[grp.group_key],
+                                }));
+                              }}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-xs font-mono font-bold text-[#1B4332] cursor-pointer transition"
+                              title="Click to view product quantity and price breakdown"
+                            >
+                              <span>
+                                {grp.totalCases.toLocaleString()} cases
+                                {grp.items.length > 1 ? ` (${grp.items.length} products)` : ''}
+                              </span>
+                              {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                            </button>
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono font-bold text-[#1B4332] border border-slate-300 whitespace-nowrap">
+                            {grp.totalOz.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} oz
+                          </td>
+                          <td className="py-2 px-3 text-right font-mono font-bold text-[#1B4332] border border-slate-300 whitespace-nowrap">
+                            ৳{formatMoney(grp.totalPrice)}
+                          </td>
+                          <td className="py-2 px-3 text-center border border-slate-300 whitespace-nowrap">
+                            <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-900 border border-emerald-200">
+                              {grp.status}
+                            </span>
+                          </td>
+                        </tr>
+                        {isExpanded && (
+                          <tr className="bg-emerald-50/30">
+                            <td colSpan={6} className="p-3 border border-slate-300">
+                              <div className="rounded-xl bg-white border border-emerald-200 overflow-hidden">
+                                <div className="px-3 py-2 bg-emerald-50 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-[#1B4332]">
+                                  <span>Purchase Breakdown — {grp.requisition_code}</span>
+                                  <span className="font-mono">
+                                    {grp.totalCases.toLocaleString()} cases • {grp.totalOz.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} oz • Total: ৳{formatMoney(grp.totalPrice)}
+                                  </span>
+                                </div>
+                                <table className="w-full text-left text-[11px] border-collapse">
+                                  <thead className="bg-slate-50 text-[10px] uppercase text-slate-600 border-b border-slate-200">
+                                    <tr>
+                                      <th className="py-1.5 px-3">Product (ID, Name &amp; SKU)</th>
+                                      <th className="py-1.5 px-3">Size</th>
+                                      <th className="py-1.5 px-3 text-right">Quantity</th>
+                                      <th className="py-1.5 px-3 text-right">Quantity Oz</th>
+                                      <th className="py-1.5 px-3 text-right">Rate (Unit)</th>
+                                      <th className="py-1.5 px-3 text-right">Total Price</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-slate-100">
+                                    {grp.items.map((it, i) => (
+                                      <tr key={`${grp.group_key}-it-${it.product_id}-${i}`} className="hover:bg-slate-50">
+                                        <td className="py-1.5 px-3">
+                                          <div className="font-semibold text-zinc-900">
+                                            #{it.product_id} — {it.product_name}
+                                          </div>
+                                          <div className="text-[10px] font-mono text-slate-500">{it.sku}</div>
+                                        </td>
+                                        <td className="py-1.5 px-3 font-mono text-slate-600">
+                                          {formatOunces(it.size_volume)} ({it.size_volume})
+                                        </td>
+                                        <td className="py-1.5 px-3 text-right font-mono font-bold text-zinc-900">
+                                          {it.quantity.toLocaleString()} cases
+                                        </td>
+                                        <td className="py-1.5 px-3 text-right font-mono text-[#1B4332]">
+                                          {formatTotalOunces(it.quantity, it.size_volume)}
+                                        </td>
+                                        <td className="py-1.5 px-3 text-right font-mono text-slate-600">
+                                          ৳{formatMoney(it.unit_price)}
+                                        </td>
+                                        <td className="py-1.5 px-3 text-right font-mono font-bold text-[#1B4332]">
+                                          ৳{formatMoney(it.total_price)}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
                               </div>
-                              <div className="text-[10px] font-mono text-slate-500">{so.officer_code}</div>
-                            </>
-                          ) : (
-                            <span className="text-slate-400 text-[11px]">—</span>
-                          )}
-                        </td>
-                        <td className="py-2 px-3 border border-slate-300">
-                          <div className="font-semibold text-zinc-900">
-                            #{row.product_id} — {row.product_name}
-                          </div>
-                          <div className="text-[10px] font-mono text-slate-500">
-                            {formatOunces(row.size_volume)} ({row.size_volume}) • {row.sku}
-                          </div>
-                        </td>
-                        <td className="py-2 px-3 text-right font-mono font-bold text-zinc-900 border border-slate-300 whitespace-nowrap">
-                          {row.quantity.toLocaleString()} cases
-                        </td>
-                        <td className="py-2 px-3 text-right font-mono font-bold text-[#1B4332] border border-slate-300 whitespace-nowrap">
-                          {formatTotalOunces(row.quantity, row.size_volume)}
-                        </td>
-                        <td className="py-2 px-3 text-right font-mono text-slate-600 border border-slate-300 whitespace-nowrap">
-                          ৳{formatMoney(row.unit_price)}
-                        </td>
-                        <td className="py-2 px-3 text-right font-mono font-bold text-[#1B4332] border border-slate-300 whitespace-nowrap">
-                          ৳{formatMoney(row.total_price)}
-                        </td>
-                        <td className="py-2 px-3 text-center border border-slate-300 whitespace-nowrap">
-                          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-900 border border-emerald-200">
-                            {row.status}
-                          </span>
-                        </td>
-                      </tr>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
                     );
                   })
                 )}
               </tbody>
-              {filteredRows.length > 0 && (
+              {groupedOrders.length > 0 && (
                 <tfoot>
                   <tr className="bg-emerald-50 font-mono text-xs font-black text-zinc-900">
-                    <td colSpan={4} className="py-2 px-3 border border-slate-300 uppercase text-[10px]">
-                      Total ({filteredRows.length} SO orders)
+                    <td colSpan={2} className="py-2 px-3 border border-slate-300 uppercase text-[10px]">
+                      Total ({groupedOrders.length} orders • {filteredRows.length} products)
                     </td>
-                    <td className="py-2.5 px-3 text-right border border-slate-300 whitespace-nowrap text-zinc-900">
+                    <td className="py-2.5 px-3 border border-slate-300 whitespace-nowrap text-zinc-900">
                       {totals.cases.toLocaleString()} cases
                     </td>
                     <td className="py-2.5 px-3 text-right border border-slate-300 whitespace-nowrap text-[#1B4332]">
                       {totals.oz.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} oz
                     </td>
-                    <td className="py-2.5 px-3 border border-slate-300" />
                     <td className="py-2.5 px-3 text-right border border-slate-300 whitespace-nowrap text-[#1B4332] text-sm">
                       ৳{formatMoney(totals.worth)}
                     </td>

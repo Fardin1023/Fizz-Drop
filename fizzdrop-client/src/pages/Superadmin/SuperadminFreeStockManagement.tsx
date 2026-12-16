@@ -246,6 +246,8 @@ export const SuperadminFreeStockManagement: React.FC = () => {
         try {
           const ch = new BroadcastChannel('fizzdrop_realtime_events');
           ch.postMessage({ type: 'REQUISITION_ACTION' });
+          ch.postMessage({ type: 'STOCK_DISPATCHED', recipientRole: 'SUPPLIER' });
+          ch.postMessage({ type: 'SUPPLIER_WALLET_UPDATED' });
           ch.close();
         } catch {}
       }
@@ -482,93 +484,6 @@ export const SuperadminFreeStockManagement: React.FC = () => {
 
   return (
     <div className="space-y-6 animate-fade-in text-[#2C251F]">
-      {/* KPI METRIC CARDS (6 Key Indicators - hidden on mobile so only the table is shown) */}
-      <div className="hidden md:grid md:grid-cols-3 xl:grid-cols-6 gap-3.5">
-        {/* 1. Offered Cases */}
-        <div className="p-4 rounded-xl bg-white border border-[#E5DECF] shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-extrabold uppercase text-[#7A6E5D] tracking-wider">Offered Stock</span>
-            <div className="p-1.5 rounded-lg bg-blue-50 text-blue-700">
-              <Gift className="w-4 h-4" />
-            </div>
-          </div>
-          <p className="text-xl font-black text-[#101B14] mt-2">
-            {metrics?.total_offered_cases || 0} <span className="text-xs font-bold text-gray-500">Cases</span>
-          </p>
-          <p className="text-[10px] text-gray-500 mt-0.5">Total cases budgeted</p>
-        </div>
-
-        {/* 2. Supplied Cases */}
-        <div className="p-4 rounded-xl bg-white border border-[#E5DECF] shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-extrabold uppercase text-[#7A6E5D] tracking-wider">Supplied Stock</span>
-            <div className="p-1.5 rounded-lg bg-emerald-50 text-emerald-700">
-              <CheckCircle2 className="w-4 h-4" />
-            </div>
-          </div>
-          <p className="text-xl font-black text-emerald-700 mt-2">
-            {metrics?.total_supplied_cases || 0} <span className="text-xs font-bold text-gray-500">Cases</span>
-          </p>
-          <p className="text-[10px] text-gray-500 mt-0.5">Dispatched to outlets</p>
-        </div>
-
-        {/* 3. Remaining Cases */}
-        <div className="p-4 rounded-xl bg-white border border-[#E5DECF] shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-extrabold uppercase text-[#7A6E5D] tracking-wider">Remaining Stock</span>
-            <div className="p-1.5 rounded-lg bg-amber-50 text-amber-700">
-              <Boxes className="w-4 h-4" />
-            </div>
-          </div>
-          <p className="text-xl font-black text-amber-900 mt-2">
-            {metrics?.total_remaining_cases || 0} <span className="text-xs font-bold text-gray-500">Cases</span>
-          </p>
-          <p className="text-[10px] text-gray-500 mt-0.5">Available in offer pool</p>
-        </div>
-
-        {/* 4. Total Offered Value */}
-        <div className="p-4 rounded-xl bg-white border border-[#E5DECF] shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-extrabold uppercase text-[#7A6E5D] tracking-wider">Total Value Offered</span>
-            <div className="p-1.5 rounded-lg bg-purple-50 text-purple-700">
-              <DollarSign className="w-4 h-4" />
-            </div>
-          </div>
-          <p className="text-xl font-black text-[#101B14] mt-2 font-mono">
-            ৳{Number(metrics?.total_offered_value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-          </p>
-          <p className="text-[10px] text-gray-500 mt-0.5">Total subsidy commitment</p>
-        </div>
-
-        {/* 5. Total Supplied Value */}
-        <div className="p-4 rounded-xl bg-white border border-[#E5DECF] shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-extrabold uppercase text-[#7A6E5D] tracking-wider">Value Supplied</span>
-            <div className="p-1.5 rounded-lg bg-teal-50 text-teal-700">
-              <TrendingUp className="w-4 h-4" />
-            </div>
-          </div>
-          <p className="text-xl font-black text-emerald-800 mt-2 font-mono">
-            ৳{Number(metrics?.total_supplied_value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-          </p>
-          <p className="text-[10px] text-gray-500 mt-0.5">Actual free stock funded</p>
-        </div>
-
-        {/* 6. Remaining Value */}
-        <div className="p-4 rounded-xl bg-white border border-[#E5DECF] shadow-xs">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-extrabold uppercase text-[#7A6E5D] tracking-wider">Remaining Value</span>
-            <div className="p-1.5 rounded-lg bg-rose-50 text-rose-700">
-              <Sparkles className="w-4 h-4" />
-            </div>
-          </div>
-          <p className="text-xl font-black text-rose-900 mt-2 font-mono">
-            ৳{Number(metrics?.total_remaining_value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-          </p>
-          <p className="text-[10px] text-gray-500 mt-0.5">Unclaimed subsidy pool</p>
-        </div>
-      </div>
-
       {/* PSR Free Stock Claims & Supplier Compensation Log */}
       <div className="bg-white rounded-2xl border border-[#D9CBB8] shadow-xs overflow-hidden">
         <div className="p-4 border-b border-[#E5DECF] bg-[#FFFDF7] flex flex-col md:flex-row md:items-center justify-between gap-3">

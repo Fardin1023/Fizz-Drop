@@ -27,10 +27,14 @@ import {
   Check,
   ExternalLink,
   Plus,
+  Gift,
+  ChevronDown,
+  ChevronUp,
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { SupplyStockModal, type ProductOption, type OutletOption } from './SupplyStockModal';
 import { ZeroStockAlertModal, type ZeroStockAlertData } from '../../components/Alerts/ZeroStockAlertModal';
+import { formatOunces, formatTotalOunces } from '../../utils/formatOunces';
 
 export interface DeliveryTeam {
   id: number;
@@ -94,6 +98,11 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
   onNavigateToTracking,
 }) => {
   const [requisitions, setRequisitions] = useState<OutletRequisitionItem[]>([]);
+  const [freeClaimsByOrderCode, setFreeClaimsByOrderCode] = useState<Record<string, any>>({});
+  const [freeClaimsByBaseCode, setFreeClaimsByBaseCode] = useState<Record<string, any[]>>({});
+  const [productSizeById, setProductSizeById] = useState<Record<number, string>>({});
+  const [psrByOrderCode, setPsrByOrderCode] = useState<Record<string, string>>({});
+  const [psrByOutletId, setPsrByOutletId] = useState<Record<number, string>>({});
   const [loading, setLoading] = useState<boolean>(true);
   const [filterStatus, setFilterStatus] = useState<'ALL' | 'PENDING' | 'DISPATCHED'>('ALL');
   const [filterUrgency, setFilterUrgency] = useState<string>('ALL');
@@ -102,6 +111,7 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
   const [filterSoId, setFilterSoId] = useState<string>('ALL');
   const [filterOutlet, setFilterOutlet] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [expandedReqKeys, setExpandedReqKeys] = useState<Record<string, boolean>>({});
 
   // Dispatch Action Modal State
   const [selectedReqForSupply, setSelectedReqForSupply] = useState<OutletRequisitionItem | null>(null);
@@ -190,10 +200,94 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
   const fetchRequisitions = async () => {
     setLoading(true);
     try {
-      const res = await fetch(`http://localhost:8080/api/inventory/supplier/outlet-requisitions?userId=${userId}`);
+      const [res, claimsRes, prodRes, logsRes] = await Promise.all([
+        fetch(`http://localhost:8080/api/inventory/supplier/outlet-requisitions?userId=${userId}`),
+        fetch('http://localhost:8080/api/v1/psr/free-stock-claims').catch(() => null),
+        fetch(`http://localhost:8080/api/products?userId=${userId}`).catch(() => null),
+        fetch('http://localhost:8080/api/admin/commercial-logs').catch(() => null),
+      ]);
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) setRequisitions(data);
+      }
+      if (claimsRes && claimsRes.ok) {
+        const claimsData = await claimsRes.json();
+        const claimMap: Record<string, any> = {};
+        const baseMap: Record<string, any[]> = {};
+        if (Array.isArray(claimsData)) {
+          claimsData.forEach((c: any) => {
+            if (c?.order_code && Number(c?.free_quantity || 0) > 0) {
+              const code = String(c.order_code).trim();
+              claimMap[code] = c;
+              const baseMatch = code.match(/^(OUT-REQ-[^-]+|PSR-ORD-[^-]+)-\d+$/i);
+              const baseKey = baseMatch ? baseMatch[1] : code;
+              if (!baseMap[baseKey]) baseMap[baseKey] = [];
+              baseMap[baseKey].push(c);
+            }
+          });
+        }
+        setFreeClaimsByOrderCode(claimMap);
+        setFreeClaimsByBaseCode(baseMap);
+      }
+      if (prodRes && prodRes.ok) {
+        const prodList = await prodRes.json();
+        const sizeMap: Record<number, string> = {};
+        if (Array.isArray(prodList)) {
+          prodList.forEach((p: any) => {
+            if (p?.product_id && p?.size_volume) {
+              sizeMap[Number(p.product_id)] = String(p.size_volume);
+            }
+          });
+        }
+        setProductSizeById(sizeMap);
+      }
+      if (logsRes && logsRes.ok) {
+        const logsData = await logsRes.json();
+        const psrCodeById: Record<number, string> = {};
+        const psrByRoute: Record<string, string> = {};
+        const formatPsrNum = (code?: string, id?: any) => {
+          const raw = code ? String(code).trim() : id != null ? String(id) : '';
+          return raw.replace(/^PSR-/i, '');
+        };
+        if (Array.isArray(logsData?.psrs)) {
+          logsData.psrs.forEach((p: any) => {
+            const num = formatPsrNum(p.psr_code, p.id);
+            if (p.id && num) psrCodeById[Number(p.id)] = num;
+            if (p.sub_route && num) {
+              String(p.sub_route)
+                .split(',')
+                .forEach((sr) => {
+                  const clean = sr.trim().toLowerCase();
+                  if (clean) psrByRoute[clean] = num;
+                });
+            }
+          });
+        }
+        const outletMap: Record<number, string> = {};
+        if (Array.isArray(logsData?.outlets)) {
+          logsData.outlets.forEach((o: any) => {
+            const oid = Number(o.outlet_id ?? o.id ?? 0);
+            if (!oid) return;
+            const num =
+              formatPsrNum(o.psr_code, o.psr_id) ||
+              (o.psr_id ? psrCodeById[Number(o.psr_id)] : '') ||
+              (o.sub_route ? psrByRoute[String(o.sub_route).trim().toLowerCase()] : '');
+            if (num) outletMap[oid] = num;
+          });
+        }
+        const orderMap: Record<string, string> = {};
+        if (Array.isArray(logsData?.psr_orders)) {
+          logsData.psr_orders.forEach((ord: any) => {
+            const code = ord.order_code ? String(ord.order_code).trim() : '';
+            const num =
+              (ord.psr_id ? psrCodeById[Number(ord.psr_id)] : '') ||
+              (ord.outlet_id ? outletMap[Number(ord.outlet_id)] : '') ||
+              (ord.psr_id ? String(ord.psr_id) : '');
+            if (code && num) orderMap[code] = num;
+          });
+        }
+        setPsrByOutletId(outletMap);
+        setPsrByOrderCode(orderMap);
       }
     } catch (err) {
       // non-blocking
@@ -383,7 +477,12 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
             title: `Stock Dispatched via Delivery Fleet to ${fulfillModalReq.outlet_name}`,
             message: `Supplier assigned vehicle ${vehicleReg} to deliver ${fulfillModalReq.quantity} cases of ${fulfillModalReq.product_name} to ${fulfillModalReq.outlet_name} on route ${subRouteToUse}.`,
           });
+          ch.postMessage({
+            type: 'SUPPLIER_WALLET_UPDATED',
+            dispatch_code: data.dispatch_code,
+          });
           setTimeout(() => ch.close(), 100);
+          window.dispatchEvent(new Event('fizzdrop_wallet_updated'));
         } catch (e) {}
 
         setActionSuccessMsg(
@@ -949,10 +1048,9 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
               <thead>
                 <tr className="bg-[#1B4332] text-white">
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">Order Code &amp; Date</th>
-                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Sales Officer &amp; Channel</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">PSR ID</th>
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Outlet / Destination</th>
-                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Product, Qty &amp; Pricing</th>
-                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Depot Stock</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Product Quantity</th>
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-center whitespace-nowrap">Status</th>
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Action</th>
                 </tr>
@@ -971,9 +1069,48 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
                       })
                     : '—';
 
+                  const reqCode = String(req.requisition_code || '').trim();
+                  const matchedClaims: Array<{ freeQty: number; freeProdId: number; freeName: string; freeSize: string }> = [];
+                  const baseClaims = freeClaimsByBaseCode[reqCode] || [];
+                  if (baseClaims.length > 0) {
+                    baseClaims.forEach((cl: any) => {
+                      const fq = Number(cl.free_quantity || 0);
+                      const fpid = Number(cl.free_product_id || 0);
+                      const fn = String(cl.free_product_name || '');
+                      const fs = String(cl.free_size_volume || (fpid ? productSizeById[fpid] : '') || '');
+                      if (fq > 0) matchedClaims.push({ freeQty: fq, freeProdId: fpid, freeName: fn, freeSize: fs });
+                    });
+                  } else {
+                    const claim = freeClaimsByOrderCode[reqCode];
+                    const freeQty = Number((req as any).free_quantity || claim?.free_quantity || 0);
+                    const freeProdId = Number((req as any).free_product_id || claim?.free_product_id || 0);
+                    const freeName = (req as any).free_product_name || claim?.free_product_name || '';
+                    const freeSize = (req as any).free_size_volume || claim?.free_size_volume || (freeProdId ? productSizeById[freeProdId] : '') || '';
+                    if (freeQty > 0) matchedClaims.push({ freeQty, freeProdId, freeName, freeSize });
+                  }
+
+                  const mergedFreeClaims = Array.from(
+                    matchedClaims.reduce((acc, fc) => {
+                      const key = `${fc.freeProdId}_${fc.freeName}`;
+                      const existing = acc.get(key);
+                      if (existing) {
+                        existing.freeQty += fc.freeQty;
+                      } else {
+                        acc.set(key, { ...fc });
+                      }
+                      return acc;
+                    }, new Map<string, { freeQty: number; freeProdId: number; freeName: string; freeSize: string }>()).values()
+                  );
+                  const totalFreeCases = mergedFreeClaims.reduce((sum, fc) => sum + fc.freeQty, 0);
+                  const paidCases = Number(req.quantity || 0);
+                  const totalProductCount = paidCases + totalFreeCases;
+                  const rowKey = `${req.id}_${reqCode}`;
+                  const isExpanded = !!expandedReqKeys[rowKey];
+                  const lineItems = req.batch_items && req.batch_items.length > 0 ? req.batch_items : [req];
+
                   return (
+                    <React.Fragment key={req.id}>
                     <tr
-                      key={req.id}
                       className={`hover:bg-emerald-50/40 transition-colors ${
                         isCritical && isPending ? 'bg-rose-50/30' : ''
                       }`}
@@ -1001,23 +1138,10 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
                         </div>
                       </td>
 
-                      <td className="py-2.5 px-3 border border-slate-300 align-top">
-                        <div className="font-semibold text-zinc-900">
-                          {req.sales_officer_name || 'Assigned Officer'}
-                        </div>
-                        <div className="text-[10px] font-mono text-slate-500">
-                          {req.sales_officer_code || (req.sales_officer_id ? `SO-${req.sales_officer_id}` : 'SO')}
-                          {req.sales_officer_area ? ` • ${req.sales_officer_area}` : ''}
-                        </div>
-                        <span
-                          className={`inline-block mt-1 px-2 py-0.5 rounded text-[9px] font-bold uppercase ${
-                            req.is_so_purchase
-                              ? 'bg-blue-50 text-blue-700 border border-blue-200'
-                              : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          }`}
-                        >
-                          {req.is_so_purchase ? 'SO Stock Purchase' : 'Channeled Outlet Order'}
-                        </span>
+                      <td className="py-2.5 px-3 border border-slate-300 font-mono font-bold text-[#1B4332] whitespace-nowrap align-top">
+                        {psrByOrderCode[String(req.requisition_code || '').trim()] ||
+                          psrByOutletId[Number(req.outlet_id)] ||
+                          '—'}
                       </td>
 
                       <td className="py-2.5 px-3 border border-slate-300 align-top">
@@ -1038,37 +1162,24 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
                         )}
                       </td>
 
-                      <td className="py-2.5 px-3 border border-slate-300 align-top max-w-xs">
-                        {req.batch_items && req.batch_items.length > 1 ? (
-                          <div className="space-y-1">
-                            {req.batch_items.map((it) => (
-                              <div key={it.id} className="text-[11px] flex items-center justify-between gap-2">
-                                <span className="font-semibold text-zinc-900 truncate">{it.product_name}</span>
-                                <span className="font-mono font-bold text-[#1B4332] shrink-0">{it.quantity} cs</span>
-                              </div>
-                            ))}
-                          </div>
-                        ) : (
-                          <div>
-                            <div className="font-semibold text-zinc-900">
-                              {req.product_name}{' '}
-                              <span className="font-mono font-bold text-[#1B4332]">({req.quantity} cases)</span>
-                            </div>
-                            <div className="text-[10px] font-mono text-slate-500">
-                              Wholesale: ৳{Number(req.unit_price || 0).toFixed(2)} • Total: ৳
-                              {Number(req.total_amount || Number(req.unit_price || 0) * req.quantity).toFixed(2)}
-                            </div>
-                          </div>
-                        )}
-                        {req.outlet_remarks && (
-                          <p className="text-[10px] text-slate-500 mt-1 line-clamp-2" title={req.outlet_remarks}>
-                            {req.outlet_remarks}
-                          </p>
-                        )}
-                      </td>
-
-                      <td className="py-2.5 px-3 text-right font-mono font-bold text-zinc-900 border border-slate-300 whitespace-nowrap align-top">
-                        {req.supplier_available_stock} cases
+                      <td className="py-2.5 px-3 border border-slate-300 align-top">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedReqKeys((prev) => ({
+                              ...prev,
+                              [rowKey]: !prev[rowKey],
+                            }))
+                          }
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-xs font-mono font-bold text-[#1B4332] cursor-pointer transition-colors"
+                          title="Click to view product, quantity & pricing breakdown"
+                        >
+                          <span>
+                            {totalProductCount.toLocaleString()} cases
+                            {totalFreeCases > 0 ? ` (incl. ${totalFreeCases} free)` : ''}
+                          </span>
+                          {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                        </button>
                       </td>
 
                       <td className="py-2.5 px-3 text-center border border-slate-300 whitespace-nowrap align-top">
@@ -1114,9 +1225,7 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
                             >
                               <Truck className="w-3.5 h-3.5" />
                               <span>
-                                {req.is_so_purchase
-                                  ? `Dispatch to SO (${req.quantity})`
-                                  : `Dispatch (${req.quantity})`}
+                                {req.is_so_purchase ? 'Dispatch to SO' : 'Dispatch'}
                               </span>
                             </button>
                           )
@@ -1128,6 +1237,89 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
                         )}
                       </td>
                     </tr>
+                    {isExpanded && (
+                      <tr className="bg-emerald-50/30">
+                        <td colSpan={6} className="p-3 border border-slate-300">
+                          <div className="rounded-xl bg-white border border-emerald-200 overflow-hidden">
+                            <div className="px-3 py-2 bg-emerald-50/80 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-[#1B4332]">
+                              <span>
+                                Product Quantity Breakdown — {req.requisition_code}
+                              </span>
+                              <span className="font-mono">
+                                Ordered: {paidCases} cases{totalFreeCases > 0 ? ` + Free: ${totalFreeCases} cases = Total: ${totalProductCount} cases` : ''} • ৳
+                                {Number(req.total_amount || Number(req.unit_price || 0) * paidCases).toFixed(2)}
+                              </span>
+                            </div>
+                            <table className="w-full text-left text-[11px] border-collapse">
+                              <thead className="bg-slate-50 text-[10px] uppercase text-slate-600 border-b border-slate-200">
+                                <tr>
+                                  <th className="py-1.5 px-3">Product</th>
+                                  <th className="py-1.5 px-3">Type</th>
+                                  <th className="py-1.5 px-3 text-right">Cases</th>
+                                  <th className="py-1.5 px-3 text-right">Unit Price</th>
+                                  <th className="py-1.5 px-3 text-right">Amount</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-slate-100">
+                                {lineItems.map((it) => {
+                                  const itAmt = Number(it.total_amount || Number(it.unit_price || 0) * (it.quantity || 0));
+                                  return (
+                                    <tr key={it.id}>
+                                      <td className="py-1.5 px-3 font-semibold text-zinc-900">{it.product_name}</td>
+                                      <td className="py-1.5 px-3">
+                                        <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700">
+                                          Ordered
+                                        </span>
+                                      </td>
+                                      <td className="py-1.5 px-3 text-right font-mono font-bold text-[#1B4332]">
+                                        {it.quantity} cs
+                                      </td>
+                                      <td className="py-1.5 px-3 text-right font-mono text-slate-600">
+                                        ৳{Number(it.unit_price || 0).toFixed(2)}
+                                      </td>
+                                      <td className="py-1.5 px-3 text-right font-mono font-bold text-zinc-900">
+                                        ৳{itAmt.toFixed(2)}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                                {mergedFreeClaims.map((fc, fIdx) => (
+                                  <tr key={`free_${fIdx}`} className="bg-amber-50/50">
+                                    <td className="py-1.5 px-3 font-semibold text-amber-950">
+                                      <span className="inline-flex items-center gap-1.5">
+                                        <Gift className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                                        <span>{fc.freeName || 'Free Stock'}</span>
+                                        {fc.freeSize ? (
+                                          <span className="text-[10px] font-mono text-amber-800">
+                                            ({formatOunces(fc.freeSize)} • {formatTotalOunces(fc.freeQty, fc.freeSize)} total)
+                                          </span>
+                                        ) : null}
+                                      </span>
+                                    </td>
+                                    <td className="py-1.5 px-3">
+                                      <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300">
+                                        Free Offer
+                                      </span>
+                                    </td>
+                                    <td className="py-1.5 px-3 text-right font-mono font-bold text-amber-900">
+                                      +{fc.freeQty} cs
+                                    </td>
+                                    <td className="py-1.5 px-3 text-right font-mono text-amber-800">৳0.00</td>
+                                    <td className="py-1.5 px-3 text-right font-mono font-bold text-amber-900">৳0.00</td>
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                            {req.outlet_remarks && (
+                              <div className="px-3 py-2 bg-slate-50 border-t border-slate-200 text-[10px] text-slate-600">
+                                <span className="font-bold text-slate-700">Remarks:</span> {req.outlet_remarks}
+                              </div>
+                            )}
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                    </React.Fragment>
                   );
                 })}
               </tbody>
@@ -1247,7 +1439,7 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
                     <span className="font-bold" style={{ color: '#0F766E' }}>
                       Depot Stock: <strong className="font-mono text-sm" style={{ color: '#0F172A' }}>{fulfillModalReq.supplier_available_stock}</strong> cases
                     </span>
-                    {!fulfillModalReq.is_so_purchase && (() => {
+                    {false && !fulfillModalReq.is_so_purchase && (() => {
                       const isBulk = Boolean(fulfillModalReq.batch_items && fulfillModalReq.batch_items.length > 1);
                       const soBufDisplay = isBulk
                         ? fulfillModalReq.batch_items!.reduce((s, it) => s + (it.so_purchased_stock ?? 0), 0)
@@ -1354,6 +1546,53 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
                       <CheckCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                       Dispatched strictly from stock purchased by Sales Officer <strong>{fulfillModalReq.sales_officer_name}</strong>.
                     </p>
+                    {(() => {
+                      const reqCode = String(fulfillModalReq.requisition_code || '').trim();
+                      const modalClaims: Array<{ freeQty: number; freeName: string; freeSize: string }> = [];
+                      const baseClaims = freeClaimsByBaseCode[reqCode] || [];
+                      if (baseClaims.length > 0) {
+                        baseClaims.forEach((cl: any) => {
+                          const fq = Number(cl.free_quantity || 0);
+                          const fpid = Number(cl.free_product_id || 0);
+                          const fn = String(cl.free_product_name || '');
+                          const fs = String(cl.free_size_volume || (fpid ? productSizeById[fpid] : '') || '');
+                          if (fq > 0) modalClaims.push({ freeQty: fq, freeName: fn, freeSize: fs });
+                        });
+                      } else {
+                        const claim = freeClaimsByOrderCode[reqCode];
+                        const freeQty = Number((fulfillModalReq as any).free_quantity || claim?.free_quantity || 0);
+                        const freeProdId = Number((fulfillModalReq as any).free_product_id || claim?.free_product_id || 0);
+                        const freeName = (fulfillModalReq as any).free_product_name || claim?.free_product_name || '';
+                        const freeSize = (fulfillModalReq as any).free_size_volume || claim?.free_size_volume || (freeProdId ? productSizeById[freeProdId] : '') || '';
+                        if (freeQty > 0) modalClaims.push({ freeQty, freeName, freeSize });
+                      }
+                      if (modalClaims.length === 0) return null;
+                      return (
+                        <div className="space-y-1.5 mt-1">
+                          {modalClaims.map((mc, mIdx) => (
+                            <div key={mIdx} className="flex items-center justify-between p-3 rounded-xl bg-amber-50 border border-amber-300">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <Gift className="w-4 h-4 text-amber-700 shrink-0" />
+                                <div className="min-w-0">
+                                  <strong className="text-xs font-black text-amber-950 block truncate">
+                                    {mc.freeName || 'Free Promotional Stock'} (PSR Free Offer)
+                                  </strong>
+                                  <span className="text-[11px] text-amber-800">
+                                    ৳0.00 • Free stock from supplier stash{mc.freeSize ? ` • ${formatOunces(mc.freeSize)}/case (${formatTotalOunces(mc.freeQty, mc.freeSize)} total)` : ''}
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="text-right shrink-0 ml-2">
+                                <span className="text-lg font-black font-mono text-amber-900">
+                                  +{mc.freeQty}
+                                </span>
+                                <span className="text-[11px] font-bold text-amber-800 ml-1">cases FREE</span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {/* Assign Delivery Team Selector */}

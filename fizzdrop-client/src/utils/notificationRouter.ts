@@ -54,6 +54,13 @@ export const getNotificationDestination = (
       return { path: '/admin', tab: 'outlet-requests', label: 'Outlet Requisitions', fullUrl: '/admin?tab=outlet-requests' };
     }
     if (
+      type.includes('FREE_STOCK_COMPENSATED') ||
+      title.includes('FREE STOCK COMPENSATED') ||
+      msg.includes('SALES INSIGHTS')
+    ) {
+      return { path: '/admin', tab: 'stock-sales-dispatch', label: 'Sales Insights', fullUrl: '/admin?tab=stock-sales-dispatch' };
+    }
+    if (
       type.includes('DISPATCH') ||
       type.includes('DELIVERY') ||
       type.includes('SO_ORDER_DISPATCHED') ||

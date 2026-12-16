@@ -138,7 +138,7 @@ const AdminLogin: React.FC<AdminLoginProps> = ({ onSuccess, requiredRole = 'any'
   const getIdPlaceholder = () => 'Enter your User ID or Email';
 
   return (
-    <div className="min-h-[85vh] flex items-center justify-center px-4 py-12 relative overflow-hidden">
+    <div className="min-h-[calc(100vh-4rem)] flex items-center justify-center px-4 py-12 relative overflow-hidden">
       <AnimatedFizzdropBackdrop subtitle="UNIFIED ACCESS & STOREFRONT PORTAL" />
 
       <div className="absolute top-1/4 left-1/4 w-96 h-96 bg-indigo-600/10 rounded-full blur-3xl pointer-events-none" />

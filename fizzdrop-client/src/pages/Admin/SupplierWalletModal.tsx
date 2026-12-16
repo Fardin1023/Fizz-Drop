@@ -251,6 +251,26 @@ export const SupplierWalletModal: React.FC<SupplierWalletModalProps> = ({
     }
   }, [isOpen, userId, supplierId, requiredAmount]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleWalletEvent = () => { fetchWallet(); };
+    window.addEventListener('fizzdrop_wallet_updated', handleWalletEvent);
+    let ch: BroadcastChannel | null = null;
+    try {
+      ch = new BroadcastChannel('fizzdrop_realtime_events');
+      ch.onmessage = (ev) => {
+        const t = ev?.data?.type;
+        if (t === 'SUPPLIER_WALLET_UPDATED' || t === 'OUTLET_DELIVERY_CONFIRMED' || t === 'FLEET_DELIVERY_DISPATCHED') {
+          fetchWallet();
+        }
+      };
+    } catch {}
+    return () => {
+      window.removeEventListener('fizzdrop_wallet_updated', handleWalletEvent);
+      ch?.close();
+    };
+  }, [isOpen, userId, supplierId]);
+
   const handleTopup = async (e: React.FormEvent) => {
     e.preventDefault();
     const numAmount = parseFloat(amount);

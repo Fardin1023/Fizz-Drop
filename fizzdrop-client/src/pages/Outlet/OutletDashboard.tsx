@@ -141,6 +141,7 @@ export const OutletDashboard: React.FC = () => {
 
   // Fleet Inbound Deliveries & Delivery Confirmation
   const [fleetDeliveries, setFleetDeliveries] = useState<any[]>([]);
+  const [freeClaimsByOrderCode, setFreeClaimsByOrderCode] = useState<Record<string, any>>({});
   const [confirmingReceiptId, setConfirmingReceiptId] = useState<number | null>(null);
   const [cancellingOrderId, setCancellingOrderId] = useState<number | string | null>(null);
   const [receiptSuccessMsg, setReceiptSuccessMsg] = useState<string | null>(null);
@@ -287,12 +288,27 @@ export const OutletDashboard: React.FC = () => {
         if (Array.isArray(allOutData)) setAllOutlets(allOutData);
       }
 
-      // 5. Fetch Fleet Inbound Consignments for this outlet
+      // 5. Fetch Fleet Inbound Consignments & PSR Free Stock Claims for this outlet
       try {
-        const fleetRes = await fetch(`http://localhost:8080/api/v1/delivery/outlet-pending-deliveries/${targetOutletId}`);
+        const [fleetRes, claimsRes] = await Promise.all([
+          fetch(`http://localhost:8080/api/v1/delivery/outlet-pending-deliveries/${targetOutletId}`),
+          fetch('http://localhost:8080/api/v1/psr/free-stock-claims').catch(() => null),
+        ]);
         if (fleetRes.ok) {
           const fleetData = await fleetRes.json();
           if (Array.isArray(fleetData)) setFleetDeliveries(fleetData);
+        }
+        if (claimsRes && claimsRes.ok) {
+          const claimsData = await claimsRes.json();
+          const claimMap: Record<string, any> = {};
+          if (Array.isArray(claimsData)) {
+            claimsData.forEach((c: any) => {
+              if (c?.order_code && Number(c?.free_quantity || 0) > 0) {
+                claimMap[String(c.order_code).trim()] = c;
+              }
+            });
+          }
+          setFreeClaimsByOrderCode(claimMap);
         }
       } catch {}
       hasLoadedOnceRef.current = true;
@@ -1662,26 +1678,26 @@ export const OutletDashboard: React.FC = () => {
                                   Sub-Route: <strong>{delivery.sub_route}</strong> • Driver: <strong>{delivery.driver_name}</strong> ({delivery.driver_phone})
                                 </p>
 
-                                {/* Unloaded Products */}
-                                <div className="flex flex-wrap gap-1.5 pt-1">
-                                  {delivery.outlet_items?.map((it: any, itemIdx: number) => {
-                                    const deliveredQty = it.driver_delivered_cases ?? it.assigned_cases ?? it.demanded_cases ?? 0;
-                                    const returnedQty = Number(it.returned_cases || 0);
-                                    return (
-                                      <span
-                                        key={itemIdx}
-                                        className="text-xs px-2 py-0.5 rounded-md bg-[#FAF4EB] border border-[#E2C799]/70 text-[#2D2319] font-medium"
-                                      >
-                                        {it.product_name} • <strong className="text-[#78350F] font-mono font-bold">{deliveredQty} cases</strong>
-                                        {returnedQty > 0 && (
-                                          <span className="ml-1 text-[10px] text-[#9A3412] font-mono">
-                                            (Returned: {returnedQty})
-                                          </span>
-                                        )}
+                                {/* Total Product Quantity (including free stocks) */}
+                                {(() => {
+                                  const items = delivery.outlet_items || [];
+                                  let totalPaidCases = 0;
+                                  let totalFreeCases = 0;
+                                  items.forEach((it: any) => {
+                                    totalPaidCases += Number(it.driver_delivered_cases ?? it.assigned_cases ?? it.demanded_cases ?? 0);
+                                    const reqCode = String(it.requisition_code || '').trim();
+                                    const claim = reqCode ? freeClaimsByOrderCode[reqCode] : null;
+                                    totalFreeCases += Number(it.free_quantity || claim?.free_quantity || 0);
+                                  });
+                                  const totalCases = totalPaidCases + totalFreeCases;
+                                  return (
+                                    <div className="flex flex-wrap gap-1.5 pt-1">
+                                      <span className="text-xs px-2.5 py-0.5 rounded-md bg-[#FAF4EB] border border-[#E2C799]/70 text-[#2D2319] font-medium">
+                                        Total Product Quantity: <strong className="text-[#78350F] font-mono font-bold">{totalCases} cases</strong>
                                       </span>
-                                    );
-                                  })}
-                                </div>
+                                    </div>
+                                  );
+                                })()}
                               </div>
 
                               {/* Outlet Confirmation / Cancellation Action Button */}
@@ -1945,6 +1961,21 @@ export const OutletDashboard: React.FC = () => {
                             <p className="text-sm font-bold text-[#2D2319]">
                               {req.product_name} • <span className="text-[#78350F] font-mono font-black">{req.quantity} units</span>
                             </p>
+                            {(() => {
+                              const claim = freeClaimsByOrderCode[String(req.requisition_code || '').trim()];
+                              const freeQty = Number((req as any).free_quantity || claim?.free_quantity || 0);
+                              const freeName = (req as any).free_product_name || claim?.free_product_name || '';
+                              if (freeQty <= 0 || !freeName) return null;
+                              return (
+                                <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-300 text-xs font-bold text-amber-950 w-fit">
+                                  <Gift className="w-3.5 h-3.5 text-amber-700 shrink-0" />
+                                  <span>
+                                    Free Offer Included: <strong>{freeName}</strong> •{' '}
+                                    <span className="font-mono font-black text-amber-900">+{freeQty} cases FREE</span>
+                                  </span>
+                                </div>
+                              );
+                            })()}
 
                             {/* Assigned Vehicle & Driver Details if Boarded / In Transit */}
                             {(req.vehicle_registration_no || req.driver_name) && (
