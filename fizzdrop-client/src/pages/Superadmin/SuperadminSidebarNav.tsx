@@ -30,7 +30,6 @@ import superadminLogo from '../../assets/img/superadmin-logo.jpg';
 export type SuperadminTab =
   | 'products'
   | 'merchandise'
-  | 'offers'
   | 'free-stocks'
   | 'requisitions'
   | 'access-rights'
@@ -41,6 +40,7 @@ export type SuperadminTab =
   | 'fleet-tracker'
   | 'logs'
   | 'supplier-to-so'
+  | 'outlets-history'
   | 'wallet'
   | 'login-audit'
   | 'tables'
@@ -111,8 +111,7 @@ export const SuperadminSidebarNav: React.FC<SuperadminSidebarNavProps> = ({
       items: [
         { id: 'products', label: 'Master Products & Catalog', shortLabel: 'Master Products' },
         { id: 'merchandise', label: 'Official Merchandise Hub', shortLabel: 'Merchandise', badge: 'Lifestyle' },
-        { id: 'offers', label: 'District Trade Schemes', shortLabel: 'Trade Schemes', badge: 'Bonus' },
-        { id: 'free-stocks', label: 'Free Stocks & Subsidy Ledger', shortLabel: 'Free Stocks', badge: 'Subsidy' },
+        { id: 'free-stocks', label: 'Free Stocks Log', shortLabel: 'Free Stocks Log', badge: 'Log' },
         {
           id: 'requisitions',
           label: 'Regional Requisitions Hub',
@@ -150,6 +149,7 @@ export const SuperadminSidebarNav: React.FC<SuperadminSidebarNavProps> = ({
       items: [
         { id: 'logs', label: 'Commercial Logs & Ledger', shortLabel: 'Commercial Logs' },
         { id: 'supplier-to-so', label: 'Supplier to SO Logs', shortLabel: 'Supplier to SO' },
+        { id: 'outlets-history', label: 'Outlets History', shortLabel: 'Outlets History', badge: 'Ledger' },
         { id: 'wallet', label: 'Superadmin Wallet & Deposits', shortLabel: 'Wallet', badge: 'Treasury' },
         { id: 'login-audit', label: 'Daily Login Audit & Report', shortLabel: 'Login Audit', badge: 'Daily' },
         { id: 'tables', label: 'Database Tables Explorer', shortLabel: 'DB Explorer' },

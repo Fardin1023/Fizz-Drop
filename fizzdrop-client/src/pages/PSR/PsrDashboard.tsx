@@ -43,7 +43,7 @@ import {
   X,
 } from 'lucide-react';
 
-import { formatOunces } from '../../utils/formatOunces';
+import { formatOunces, calculateTotalOunces } from '../../utils/formatOunces';
 export { formatOunces };
 
 interface PsrData {
@@ -70,9 +70,9 @@ export default function PsrDashboard() {
   const { user, isAuthenticated, isPsr, isSuperadmin, isLoading, loginAsPsr, logout } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const validTabs = ['outlets', 'orders', 'order-history', 'refunds', 'visits', 'offers'];
+  const validTabs = ['outlets', 'orders', 'order-history', 'subroute-history', 'refunds', 'visits', 'offers'];
   const initialTab = (searchParams.get('tab') as any) || 'outlets';
-  const [activeTab, setActiveTab] = useState<'outlets' | 'orders' | 'order-history' | 'refunds' | 'visits' | 'offers'>(
+  const [activeTab, setActiveTab] = useState<'outlets' | 'orders' | 'order-history' | 'subroute-history' | 'refunds' | 'visits' | 'offers'>(
     validTabs.includes(initialTab) ? initialTab : 'outlets'
   );
   const [isPsrDetailsOpen, setIsPsrDetailsOpen] = useState<boolean>(false);
@@ -130,6 +130,9 @@ export default function PsrDashboard() {
   const [loading, setLoading] = useState<boolean>(true);
   
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedSubRoute, setSelectedSubRoute] = useState<string>('ALL');
+  const [subrouteHistorySearch, setSubrouteHistorySearch] = useState('');
+  const [expandedHistorySubRoutes, setExpandedHistorySubRoutes] = useState<Record<string, boolean>>({});
   const [allPsrs, setAllPsrs] = useState<any[]>([]);
 
   // Modal states
@@ -168,12 +171,12 @@ export default function PsrDashboard() {
   const [visitNotes, setVisitNotes] = useState<string>('');
   const [visitSubmitting, setVisitSubmitting] = useState<boolean>(false);
 
-  // Trade Scheme Offers State
+  // Free Stock Offers State (PSR -> Outlet free cases from Supplier stash)
   const [tradeOffers, setTradeOffers] = useState<any[]>([]);
   const [loadingOffers, setLoadingOffers] = useState<boolean>(false);
-  const [modalTradeOffers, setModalTradeOffers] = useState<any[]>([]);
-  const [pitchingOfferId, setPitchingOfferId] = useState<number | null>(null);
-  const [pitchSuccess, setPitchSuccess] = useState<string | null>(null);
+  const [includeFreeOffer, setIncludeFreeOffer] = useState<boolean>(false);
+  const [freeProductId, setFreeProductId] = useState<string>('');
+  const [freeQuantity, setFreeQuantity] = useState<number>(1);
 
   const paramPsrId = searchParams.get('psrId') ? Number(searchParams.get('psrId')) : null;
   const authPsrId = user?.pre_sales_officer?.id;
@@ -199,13 +202,13 @@ export default function PsrDashboard() {
   const fetchPsrOffers = useCallback(async (psrId: number) => {
     setLoadingOffers(true);
     try {
-      const res = await fetch(`http://localhost:8080/api/v1/trade-offers/psr/${psrId}`);
+      const res = await fetch(`http://localhost:8080/api/v1/psr/free-stock-claims?psrId=${psrId}`);
       if (res.ok) {
         const json = await res.json();
-        setTradeOffers(json.offers || []);
+        setTradeOffers(Array.isArray(json) ? json : []);
       }
     } catch (err) {
-      console.error('Error fetching PSR trade offers:', err);
+      console.error('Error fetching PSR free stock offers:', err);
     } finally {
       setLoadingOffers(false);
     }
@@ -232,57 +235,14 @@ export default function PsrDashboard() {
     }
   }, [fetchPsrOffers]);
 
-  // Check matching trade schemes when taking order for an outlet
+  // Reset free offer inputs when modal closes
   useEffect(() => {
     if (!orderModalOutlet) {
-      setModalTradeOffers([]);
-      setPitchSuccess(null);
-      return;
+      setIncludeFreeOffer(false);
+      setFreeProductId('');
+      setFreeQuantity(1);
     }
-    const checkOffer = async () => {
-      try {
-        const outletId = orderModalOutlet.outlet_id;
-        let url = `http://localhost:8080/api/v1/trade-offers/check?outletId=${outletId}`;
-        if (selectedProductId) {
-          url += `&productId=${selectedProductId}`;
-        }
-        const res = await fetch(url);
-        if (res.ok) {
-          const json = await res.json();
-          setModalTradeOffers(json.schemes || []);
-        }
-      } catch (err) {
-        console.error('Error checking trade offers for outlet:', err);
-      }
-    };
-    checkOffer();
-  }, [orderModalOutlet, selectedProductId]);
-
-  const handlePitchOffer = async (offerId: number) => {
-    if (!orderModalOutlet) return;
-    setPitchingOfferId(offerId);
-    setPitchSuccess(null);
-    try {
-      const res = await fetch(`http://localhost:8080/api/v1/trade-offers/${offerId}/disclose-to-outlet/${orderModalOutlet.outlet_id}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          psr_id: data?.psr?.id || activePsrId,
-          psr_name: data?.psr?.name || 'Pre-Sales Officer (PSR)',
-        }),
-      });
-      if (res.ok) {
-        setPitchSuccess('Offer disclosed to outlet! They have received an instant notification and can now view this offer.');
-        setModalTradeOffers((prev) =>
-          prev.map((o) => (o.id === offerId ? { ...o, is_disclosed: true } : o))
-        );
-      }
-    } catch (err) {
-      console.error('Error pitching offer:', err);
-    } finally {
-      setPitchingOfferId(null);
-    }
-  };
+  }, [orderModalOutlet]);
 
   // Fetch all PSRs and load active dashboard
   useEffect(() => {
@@ -434,16 +394,16 @@ export default function PsrDashboard() {
 
       setRequestAlert({
         type: 'success',
-        title: 'Request Sent to Sales Officer',
-        message: `Order ${order.order_code} (${order.product_name || 'Stock'} · ${order.quantity} cs) requested to Sales Officer! Your SO has received the real-time notification.`,
+        title: 'Request Sent to Supplier',
+        message: `Order ${order.order_code} (${order.product_name || 'Stock'} · ${order.quantity} cs) requested to Supplier!`,
         orderCode: order.order_code,
       });
       loadDashboard(activePsrId);
     } catch (err: any) {
       setRequestAlert({
         type: 'error',
-        title: 'Request to SO Failed',
-        message: err.message || 'Failed to submit order to Sales Officer',
+        title: 'Request to Supplier Failed',
+        message: err.message || 'Failed to submit order to Supplier',
       });
     } finally {
       setSubmittingToSoId(null);
@@ -510,6 +470,10 @@ export default function PsrDashboard() {
       if (customPrice && !isNaN(Number(customPrice))) {
         payload.unit_price = Number(customPrice);
       }
+      if (includeFreeOffer && freeProductId && freeQuantity > 0) {
+        payload.free_product_id = Number(freeProductId);
+        payload.free_quantity = Number(freeQuantity);
+      }
 
       const res = await fetch('http://localhost:8080/api/v1/psr/orders', {
         method: 'POST',
@@ -520,25 +484,11 @@ export default function PsrDashboard() {
       const resJson = await res.json();
       if (!res.ok) throw new Error(resJson.error || resJson.message || 'Failed to place order');
 
-      // If there are undisclosed trade offers for this product, disclose & notify the outlet
-      if (modalTradeOffers.length > 0) {
-        for (const mo of modalTradeOffers) {
-          if (!mo.is_disclosed) {
-            try {
-              await fetch(`http://localhost:8080/api/v1/trade-offers/${mo.id}/disclose-to-outlet/${orderModalOutlet.outlet_id}`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  psr_id: data?.psr?.id || activePsrId,
-                  psr_name: data?.psr?.name || 'Pre-Sales Officer (PSR)',
-                }),
-              });
-            } catch (ignored) {}
-          }
-        }
-      }
-
-      setActionSuccess(`Order ${resJson.order_code} recorded and sent to Sales Officer!`);
+      setActionSuccess(
+        includeFreeOffer && freeProductId && freeQuantity > 0
+          ? `Order ${resJson.order_code} recorded with +${freeQuantity} free case(s) deducted from supplier stash!`
+          : `Order ${resJson.order_code} recorded and sent to Sales Officer!`
+      );
       // Broadcast event for realtime update across tabs
       try {
         const channel = new BroadcastChannel('fizzdrop_realtime_events');
@@ -675,8 +625,149 @@ export default function PsrDashboard() {
   const effectiveUnitPrice = customPrice ? Number(customPrice) : (selectedProduct?.outlet_price || selectedProduct?.base_price || 0);
   const calculatedTotal = effectiveUnitPrice * quantity;
 
-  // Filter outlets by search
+  // Group outlets by assigned sub-routes for switcher buttons
+  const subRouteOutletGroups = useMemo(() => {
+    const counts = new Map<string, number>();
+    const rawAssigned = data?.psr?.assigned_sub_routes;
+    if (Array.isArray(rawAssigned)) {
+      rawAssigned.forEach((sr: string) => {
+        const clean = String(sr || '').trim();
+        if (clean) counts.set(clean, 0);
+      });
+    } else if (typeof data?.psr?.sub_route === 'string' && data.psr.sub_route.trim()) {
+      data.psr.sub_route.split(',').forEach((sr: string) => {
+        const clean = sr.trim();
+        if (clean) counts.set(clean, 0);
+      });
+    }
+    (data?.outlets || []).forEach((o: any) => {
+      const route = (o.sub_route || 'Unassigned').trim();
+      counts.set(route, (counts.get(route) || 0) + 1);
+    });
+    return Array.from(counts.entries()).map(([route, count]) => ({ route, count }));
+  }, [data?.psr?.assigned_sub_routes, data?.psr?.sub_route, data?.outlets]);
+
+  // Aggregate sales by sub-route and by outlet within each sub-route for Subroute History
+  const subRouteHistoryRows = useMemo(() => {
+    const outlets = data?.outlets || [];
+    const orders = data?.orders || [];
+    const outletById = new Map<string, any>();
+    outlets.forEach((o: any) => {
+      outletById.set(String(o.outlet_id), o);
+    });
+
+    type OutletAgg = {
+      outletId: string;
+      outletName: string;
+      ordersCount: number;
+      totalCases: number;
+      totalOz: number;
+      totalAmount: number;
+    };
+    type SubRouteAgg = {
+      subRoute: string;
+      outletsMap: Map<string, OutletAgg>;
+      ordersCount: number;
+      totalCases: number;
+      totalOz: number;
+      totalAmount: number;
+    };
+
+    const routeMap = new Map<string, SubRouteAgg>();
+    const ensureRoute = (routeName: string): SubRouteAgg => {
+      const key = routeName || 'Unassigned';
+      let entry = routeMap.get(key);
+      if (!entry) {
+        entry = {
+          subRoute: key,
+          outletsMap: new Map<string, OutletAgg>(),
+          ordersCount: 0,
+          totalCases: 0,
+          totalOz: 0,
+          totalAmount: 0,
+        };
+        routeMap.set(key, entry);
+      }
+      return entry;
+    };
+
+    // Seed with all assigned sub-routes & outlets so even 0-order sub-routes/outlets appear
+    subRouteOutletGroups.forEach((g) => ensureRoute(g.route));
+    outlets.forEach((o: any) => {
+      const routeName = (o.sub_route || 'Unassigned').trim();
+      const routeEntry = ensureRoute(routeName);
+      const oid = String(o.outlet_id);
+      if (!routeEntry.outletsMap.has(oid)) {
+        const displayName = [o.franchise_name, o.branch_name].filter(Boolean).join(' — ') || o.outlet_name || `Outlet #${oid}`;
+        routeEntry.outletsMap.set(oid, {
+          outletId: oid,
+          outletName: displayName,
+          ordersCount: 0,
+          totalCases: 0,
+          totalOz: 0,
+          totalAmount: 0,
+        });
+      }
+    });
+
+    orders.forEach((ord: any) => {
+      const status = String(ord.status || '').toUpperCase();
+      if (status === 'CANCELLED' || status === 'REJECTED') return;
+      const oid = String(ord.outlet_id ?? ord.outlet_name ?? 'unknown');
+      const matchedOutlet = outletById.get(oid);
+      const routeName = String(ord.sub_route || matchedOutlet?.sub_route || 'Unassigned').trim();
+      const routeEntry = ensureRoute(routeName);
+      const outletName =
+        ord.outlet_name ||
+        (matchedOutlet ? [matchedOutlet.franchise_name, matchedOutlet.branch_name].filter(Boolean).join(' — ') : `Outlet #${oid}`);
+
+      let outletEntry = routeEntry.outletsMap.get(oid);
+      if (!outletEntry) {
+        outletEntry = {
+          outletId: oid,
+          outletName,
+          ordersCount: 0,
+          totalCases: 0,
+          totalOz: 0,
+          totalAmount: 0,
+        };
+        routeEntry.outletsMap.set(oid, outletEntry);
+      }
+
+      const qty = Number(ord.quantity || 0);
+      const oz = calculateTotalOunces(qty, ord.size_volume);
+      const amt = Number(ord.total_amount || 0);
+
+      outletEntry.ordersCount += 1;
+      outletEntry.totalCases += qty;
+      outletEntry.totalOz += oz;
+      outletEntry.totalAmount += amt;
+
+      routeEntry.ordersCount += 1;
+      routeEntry.totalCases += qty;
+      routeEntry.totalOz += oz;
+      routeEntry.totalAmount += amt;
+    });
+
+    const term = subrouteHistorySearch.trim().toLowerCase();
+    return Array.from(routeMap.values())
+      .map((r) => ({
+        ...r,
+        outlets: Array.from(r.outletsMap.values()).sort((a, b) => b.totalCases - a.totalCases || a.outletName.localeCompare(b.outletName)),
+      }))
+      .filter((r) => {
+        if (!term) return true;
+        if (r.subRoute.toLowerCase().includes(term)) return true;
+        return r.outlets.some((o) => o.outletName.toLowerCase().includes(term));
+      });
+  }, [data?.outlets, data?.orders, subRouteOutletGroups, subrouteHistorySearch]);
+
+  // Filter outlets by selected sub-route and search
   const filteredOutlets = (data?.outlets || []).filter((o) => {
+    const route = (o.sub_route || 'Unassigned').trim();
+    if (selectedSubRoute !== 'ALL' && route !== selectedSubRoute) {
+      return false;
+    }
     const term = searchQuery.toLowerCase();
     return (
       (o.franchise_name || '').toLowerCase().includes(term) ||
@@ -1007,6 +1098,7 @@ export default function PsrDashboard() {
           outletsCount={data?.outlets?.length || 0}
           ordersCount={incomingFieldOrders.length}
           orderHistoryCount={data?.orders?.length || 0}
+          subroutesCount={assignedSubRoutesCount}
           refundsCount={data?.refunds?.length || 0}
           visitsCount={data?.visits?.length || 0}
           offersCount={tradeOffers.length}
@@ -1240,6 +1332,51 @@ export default function PsrDashboard() {
               </div>
             </div>
 
+            {/* Sub-Route Switcher Buttons */}
+            {subRouteOutletGroups.length > 0 && (
+              <div className="flex flex-wrap items-center gap-2 bg-[#f7fbff] border border-[#c4dde9] rounded-xl p-2.5 shadow-2xs">
+                <span className="text-[11px] font-bold uppercase tracking-wider text-[#475569] px-1.5 flex items-center gap-1.5">
+                  <MapPin className="h-3.5 w-3.5 text-[#0284c7]" />
+                  Sub-Routes:
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSelectedSubRoute('ALL')}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer border ${
+                    selectedSubRoute === 'ALL'
+                      ? 'bg-[#0284c7] text-white border-[#0284c7] shadow-xs'
+                      : 'bg-white text-[#0F172A] border-[#c4dde9] hover:bg-[#e8f4ff]'
+                  }`}
+                >
+                  All Sub-Routes ({data?.outlets?.length || 0})
+                </button>
+                {subRouteOutletGroups.map((group) => {
+                  const isActive = selectedSubRoute === group.route;
+                  return (
+                    <button
+                      key={group.route}
+                      type="button"
+                      onClick={() => setSelectedSubRoute(group.route)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer border flex items-center gap-1.5 ${
+                        isActive
+                          ? 'bg-[#0284c7] text-white border-[#0284c7] shadow-xs'
+                          : 'bg-white text-[#0F172A] border-[#c4dde9] hover:bg-[#e8f4ff]'
+                      }`}
+                    >
+                      <span>{group.route}</span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-black ${
+                          isActive ? 'bg-white/20 text-white' : 'bg-[#e8f4ff] text-[#0284c7]'
+                        }`}
+                      >
+                        {group.count}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             {filteredOutlets.length === 0 ? (
               <div className="p-12 text-center bg-[#f7fbff] rounded-2xl border border-dashed border-[#c4dde9]">
                 <Store className="h-10 w-10 text-[#64748B] mx-auto mb-2" />
@@ -1394,7 +1531,155 @@ export default function PsrDashboard() {
                 </p>
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <>
+                {/* Mobile Card Layout (No Horizontal Scroll) */}
+                <div className="md:hidden divide-y divide-[#c4dde9]/70">
+                  {incomingFieldOrders.map((ord: any, idx: number) => {
+                    const ordId = ord.id ?? ord.ID ?? ord.order_code ?? ord.ORDER_CODE ?? idx;
+                    const isDispatched = ord.status === 'DISPATCHED' || ord.status === 'DELIVERED';
+                    return (
+                      <div key={`mob-${ordId}`} className="p-3.5 space-y-3 bg-white/80">
+                        {/* Header: Order Code + Urgency & Status */}
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="font-mono font-bold text-xs text-[#0F172A] break-all">
+                              {ord.order_code}
+                            </div>
+                            {ord.batch_items && ord.batch_items.length > 1 && (
+                              <span className="inline-block mt-1 px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold">
+                                Bulk ({ord.batch_items.length} items)
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0 flex-wrap justify-end">
+                            <span
+                              className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                ord.urgency === 'HIGH' || ord.urgency === 'URGENT'
+                                  ? 'bg-[#d6ecff] text-[#0F172A] border border-[#b7c4cd]'
+                                  : 'bg-[#e8f4ff] text-[#334155] border border-[#c4dde9]'
+                              }`}
+                            >
+                              {ord.urgency || 'NORMAL'}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1 border ${
+                                isDispatched
+                                  ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                  : ord.status === 'REQUESTED_FROM_SUPPLIER' || ord.status === 'APPROVED_BY_SO'
+                                  ? 'bg-amber-100 text-amber-900 border-amber-300'
+                                  : ord.status === 'SUBMITTED_TO_SO'
+                                  ? 'bg-[#d6ecff] text-[#0F172A] border-[#b7c4cd]'
+                                  : ord.status === 'SUBMITTED_TO_PSR'
+                                  ? 'bg-[#e8f4ff] text-[#0F172A] border-[#c4dde9]'
+                                  : 'bg-[#f7fbff] text-[#334155] border-[#c4dde9]'
+                              }`}
+                            >
+                              {isDispatched
+                                ? 'Dispatched'
+                                : ord.status === 'REQUESTED_FROM_SUPPLIER' || ord.status === 'APPROVED_BY_SO'
+                                ? 'Awaiting Dispatch'
+                                : ord.status === 'SUBMITTED_TO_SO'
+                                ? 'Requested to SO'
+                                : ord.status === 'SUBMITTED_TO_PSR'
+                                ? 'Outlet Request'
+                                : ord.status}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Outlet & Supplier */}
+                        <div className="space-y-0.5">
+                          <div className="text-sm font-bold text-[#0F172A]">{ord.outlet_name}</div>
+                          <div className="text-[11px] text-[#475569] font-mono flex items-center gap-1">
+                            <Truck className="w-3 h-3 text-[#334155] shrink-0" />
+                            <span className="truncate">{ord.supplier_name || data?.psr?.supplier_name || 'Regional Logistics Hub'}</span>
+                          </div>
+                        </div>
+
+                        {/* Product(s) */}
+                        {ord.batch_items && ord.batch_items.length > 1 ? (
+                          <div className="space-y-1">
+                            {ord.batch_items.map((it: any) => (
+                              <div key={it.id} className="flex items-center justify-between gap-2 text-xs bg-[#f7fbff] px-2.5 py-1.5 rounded-lg border border-[#c4dde9]/70">
+                                <span className="font-semibold text-[#0F172A]">{it.product_name}</span>
+                                <span className="font-mono font-bold text-[#0284c7] shrink-0">
+                                  {it.quantity} cs · ৳{Number(it.total_amount ?? Number(it.unit_price || 0) * Number(it.quantity || 0)).toLocaleString()}
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="text-xs font-semibold text-[#0F172A] bg-[#f7fbff] px-2.5 py-1.5 rounded-lg border border-[#c4dde9]/70">
+                            {ord.product_name}
+                          </div>
+                        )}
+
+                        {/* Quantity / Unit Price / Total */}
+                        <div className="grid grid-cols-3 gap-2 bg-[#f7fbff] rounded-xl p-2.5 border border-[#c4dde9]/70 text-xs">
+                          <div>
+                            <div className="text-[10px] text-[#64748B] font-semibold">Quantity</div>
+                            <div className="font-mono font-bold text-[#0F172A]">{ord.quantity} cs</div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] text-[#64748B] font-semibold">Unit Price</div>
+                            <div className="font-mono font-semibold text-[#475569]">
+                              {ord.unit_price != null ? `৳${Number(ord.unit_price).toFixed(2)}` : '—'}
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <div className="text-[10px] text-[#64748B] font-semibold">Total</div>
+                            <div className="font-mono font-black text-[#0284c7]">
+                              ৳{Number(ord.total_amount).toLocaleString()}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Time & Action */}
+                        <div className="flex flex-col gap-2 pt-0.5">
+                          <div className="text-[11px] text-[#64748B] flex items-center gap-1">
+                            <Clock className="w-3 h-3 shrink-0" />
+                            <span>{ord.created_at ? new Date(ord.created_at).toLocaleString() : 'Just now'}</span>
+                          </div>
+                          {isDispatched ? (
+                            <span className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-bold border border-emerald-200 w-full">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                              Stock Delivered
+                            </span>
+                          ) : ord.status === 'REQUESTED_FROM_SUPPLIER' || ord.status === 'APPROVED_BY_SO' ? (
+                            <span className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-amber-50 text-amber-900 text-xs font-bold border border-amber-200 w-full">
+                              <Clock className="w-3.5 h-3.5 text-amber-600 animate-pulse" />
+                              Awaiting Supplier Dispatch
+                            </span>
+                          ) : ord.status === 'SUBMITTED_TO_SO' ? (
+                            <span className="inline-flex items-center justify-center gap-1 px-3 py-2 rounded-xl bg-[#d6ecff] text-[#0F172A] text-xs font-bold border border-[#b7c4cd] w-full">
+                              <Clock className="w-3.5 h-3.5 text-[#0F172A]" />
+                              Pending SO Approval
+                            </span>
+                          ) : (
+                            <button
+                              onClick={() => handleSubmitOrderToSo(ord)}
+                              disabled={submittingToSoId === ord.id}
+                              className="w-full px-3 py-2 rounded-xl bg-[#0F172A] hover:bg-[#1E293B] text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-2xs border border-[#b7c4cd] transition cursor-pointer disabled:opacity-50 active:scale-95"
+                              title="Request stock approval from Supplier"
+                            >
+                              {submittingToSoId === ord.id ? (
+                                <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                              ) : (
+                                <>
+                                  <Send className="w-3.5 h-3.5" />
+                                  <span>Request to Supplier</span>
+                                </>
+                              )}
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Desktop Table Layout */}
+                <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-xs sm:text-sm">
                   <thead className="bg-[#e8f4ff] text-[#0F172A] font-bold border-b border-[#c4dde9]">
                     <tr>
@@ -1528,14 +1813,14 @@ export default function PsrDashboard() {
                                   onClick={() => handleSubmitOrderToSo(ord)}
                                   disabled={submittingToSoId === ord.id}
                                   className="px-2.5 py-1.5 rounded-xl bg-[#0F172A] hover:bg-[#1E293B] text-white font-bold text-xs flex items-center justify-center gap-1 shadow-2xs border border-[#b7c4cd] transition cursor-pointer disabled:opacity-50 whitespace-nowrap active:scale-95"
-                                  title="Request stock approval from Sales Officer"
+                                  title="Request stock approval from Supplier"
                                 >
                                   {submittingToSoId === ord.id ? (
                                     <div className="w-3 h-3 border-2 border-white/30 border-t-white rounded-full animate-spin" />
                                   ) : (
                                     <>
                                       <Send className="w-3 h-3" />
-                                      <span>Request to SO</span>
+                                      <span>Request to Supplier</span>
                                     </>
                                   )}
                                 </button>
@@ -1547,7 +1832,8 @@ export default function PsrDashboard() {
                     })}
                   </tbody>
                 </table>
-              </div>
+                </div>
+              </>
             )}
           </div>
         )}
@@ -1681,19 +1967,19 @@ export default function PsrDashboard() {
           </div>
         )}
 
-        {/* Tab 5: Territory Trade Offers */}
+        {/* Tab 5: PSR Free Stock Offers Log */}
         {activeTab === 'offers' && (
-          <div className="bg-[#f7fbff] border border-[#c4dde9] rounded-2xl p-6 shadow-xs space-y-6">
+          <div className="bg-[#f7fbff] border border-[#c4dde9] rounded-2xl p-6 shadow-xs space-y-5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#c4dde9] pb-4">
               <div>
                 <div className="flex items-center gap-2">
-                  <h3 className="text-lg font-bold text-[#0F172A]">Territory Promotional Schemes & Free Stocks</h3>
+                  <h3 className="text-lg font-bold text-[#0F172A]">Free Stock Offers Given to Outlets</h3>
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#0F172A] text-white">
-                    Field Pitch Guide
+                    Supplier Stash Offers
                   </span>
                 </div>
                 <p className="text-xs text-[#475569] mt-1">
-                  Active bonus stock trade schemes applicable to outlets along {data?.sub_route}. Inform outlets during your store visits or pitch them directly when taking orders to unlock bonus stock and trigger notifications.
+                  Free cases of any product you granted to outlets along {data?.sub_route}. Deducted from the assigned supplier&apos;s main stash and compensated by Superadmin on the supplier&apos;s next order.
                 </p>
               </div>
               <LoadingIndicator loading={loadingOffers} iconClassName="w-3.5 h-3.5" />
@@ -1702,66 +1988,54 @@ export default function PsrDashboard() {
             {loadingOffers ? (
               <div className="text-center py-12">
                 <RefreshCw className="w-8 h-8 text-[#0F172A] animate-spin mx-auto mb-2" />
-                <p className="text-xs text-[#475569]">Loading territory schemes...</p>
+                <p className="text-xs text-[#475569]">Loading free stock offers...</p>
               </div>
             ) : tradeOffers.length === 0 ? (
               <div className="text-center py-12 border border-dashed border-[#c4dde9] rounded-2xl bg-white/50">
                 <Gift className="w-10 h-10 text-[#64748B] mx-auto mb-2" />
-                <h4 className="text-sm font-bold text-[#0F172A]">No Active Trade Offers in Route District</h4>
+                <h4 className="text-sm font-bold text-[#0F172A]">No Free Stock Offers Given Yet</h4>
                 <p className="text-xs text-[#475569] mt-1 max-w-sm mx-auto">
-                  There are currently no active manufacturer trade promotions assigned to your territory.
+                  When taking an order from any outlet, enable &quot;Give Free Case Offer&quot; to grant free cases of any product.
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {tradeOffers.map((offer: any) => (
-                  <div
-                    key={offer.id}
-                    className="p-5 rounded-2xl bg-white border border-[#c4dde9] shadow-xs hover:shadow-md transition space-y-3.5 flex flex-col justify-between"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between gap-2 mb-1.5">
-                        <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-md bg-[#e8f4ff] text-[#0F172A] border border-[#c4dde9]">
-                          <MapPin className="w-3 h-3 text-[#334155]" />
-                          {offer.district_name} District
-                        </span>
-                        {offer.free_item_type === 'MERCHANDISE' ? (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-purple-100 text-purple-800 border border-purple-200">
-                            🎁 Merchandise Gift
+              <div className="overflow-x-auto bg-white border border-[#c4dde9] rounded-xl">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead className="bg-[#0F172A] text-white">
+                    <tr>
+                      <th className="py-2.5 px-3 font-bold">Date</th>
+                      <th className="py-2.5 px-3 font-bold">Order Code</th>
+                      <th className="py-2.5 px-3 font-bold">Outlet</th>
+                      <th className="py-2.5 px-3 font-bold">Purchased</th>
+                      <th className="py-2.5 px-3 font-bold">Free Product</th>
+                      <th className="py-2.5 px-3 font-bold text-right">Free Qty</th>
+                      <th className="py-2.5 px-3 font-bold text-center">Supplier Compensation</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {tradeOffers.map((c: any) => (
+                      <tr key={c.id} className="hover:bg-slate-50">
+                        <td className="py-2 px-3 font-mono whitespace-nowrap">
+                          {c.created_at ? new Date(c.created_at).toLocaleDateString('en-GB') : '—'}
+                        </td>
+                        <td className="py-2 px-3 font-mono font-bold text-[#0F172A] whitespace-nowrap">{c.order_code}</td>
+                        <td className="py-2 px-3 font-semibold text-[#0F172A]">{c.outlet_name}</td>
+                        <td className="py-2 px-3 text-slate-700">{c.purchased_product_name} ({c.purchased_quantity} cs)</td>
+                        <td className="py-2 px-3 font-bold text-emerald-700">{c.free_product_name}</td>
+                        <td className="py-2 px-3 text-right font-mono font-black text-emerald-700 whitespace-nowrap">+{c.free_quantity} cs</td>
+                        <td className="py-2 px-3 text-center whitespace-nowrap">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
+                            c.status === 'COMPENSATED'
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : 'bg-amber-50 text-amber-800 border-amber-200'
+                          }`}>
+                            {c.status === 'COMPENSATED' ? `Compensated (${c.compensated_requisition_code || ''})` : 'Pending Next Order'}
                           </span>
-                        ) : (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                            Active Scheme
-                          </span>
-                        )}
-                      </div>
-                      <h4 className="text-sm font-bold text-[#0F172A]">{offer.title}</h4>
-                      <p className="text-xs text-[#475569] mt-1 leading-relaxed">{offer.description}</p>
-                    </div>
-
-                    <div className="p-3 rounded-xl bg-[#f7fbff] border border-[#c4dde9] space-y-2 text-xs">
-                      <div className="flex items-center justify-between">
-                        <span className="text-[#475569] font-medium">Buy Requirement:</span>
-                        <span className="font-bold text-[#0F172A]">
-                          {offer.buy_quantity_cases} Cases of {offer.buy_product_name}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between pt-1 border-t border-[#c4dde9]">
-                        <span className={`font-bold ${offer.free_item_type === 'MERCHANDISE' ? 'text-purple-700' : 'text-emerald-700'}`}>
-                          {offer.free_item_type === 'MERCHANDISE' ? '🎁 Free Merchandise Reward:' : 'Free Bonus Stock:'}
-                        </span>
-                        <span className={`font-black ${offer.free_item_type === 'MERCHANDISE' ? 'text-purple-700' : 'text-emerald-700'}`}>
-                          +{offer.free_quantity_cases} {offer.free_item_type === 'MERCHANDISE' ? 'Unit(s)' : 'Case(s)'} of {offer.free_product_name} (৳0.00)
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="pt-2 border-t border-slate-100 flex items-center justify-between text-[11px] text-[#475569]">
-                      <span>Field Instruction:</span>
-                      <span className="font-bold text-[#0F172A]">Pitch during shop order entry</span>
-                    </div>
-                  </div>
-                ))}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>
@@ -1774,6 +2048,244 @@ export default function PsrDashboard() {
             outlets={data?.outlets || []}
             products={data?.products || []}
           />
+        )}
+
+        {/* Tab 7: Subroute History */}
+        {activeTab === 'subroute-history' && (
+          <div className="space-y-4">
+            <div className="bg-[#f7fbff] border border-[#c4dde9] rounded-xl p-4 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-base font-black text-[#0F172A] flex items-center gap-2">
+                  <MapPin className="h-4 w-4 text-[#0284c7]" />
+                  Subroute History
+                </h2>
+                <p className="text-xs text-[#64748B] mt-0.5">
+                  Total products sold per assigned sub-route with outlet-by-outlet breakdown.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="relative">
+                  <Search className="h-3.5 w-3.5 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={subrouteHistorySearch}
+                    onChange={(e) => setSubrouteHistorySearch(e.target.value)}
+                    placeholder="Filter sub-route or outlet..."
+                    className="pl-8 pr-3 py-1.5 text-xs bg-white border border-[#c4dde9] rounded-lg text-[#0F172A] placeholder:text-[#94A3B8] focus:outline-none focus:ring-2 focus:ring-[#0284c7]/30 w-56"
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const allExpanded =
+                      subRouteHistoryRows.length > 0 &&
+                      subRouteHistoryRows.every((r) => expandedHistorySubRoutes[r.subRoute]);
+                    const next: Record<string, boolean> = {};
+                    subRouteHistoryRows.forEach((r) => {
+                      next[r.subRoute] = !allExpanded;
+                    });
+                    setExpandedHistorySubRoutes(next);
+                  }}
+                  className="px-3 py-1.5 rounded-lg text-xs font-bold bg-white border border-[#c4dde9] text-[#0F172A] hover:bg-[#e8f4ff] transition cursor-pointer"
+                >
+                  {subRouteHistoryRows.length > 0 &&
+                  subRouteHistoryRows.every((r) => expandedHistorySubRoutes[r.subRoute])
+                    ? 'Collapse All'
+                    : 'Expand All'}
+                </button>
+              </div>
+            </div>
+
+            {subRouteHistoryRows.length === 0 ? (
+              <div className="bg-[#f7fbff] border border-[#c4dde9] rounded-xl p-10 text-center text-xs text-[#64748B]">
+                No sub-route sales records match your filter.
+              </div>
+            ) : (
+              <div className="bg-white border border-[#c4dde9] rounded-xl overflow-hidden shadow-2xs">
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead>
+                      <tr className="bg-[#e8f4ff] border-b border-[#c4dde9] text-[11px] font-black uppercase tracking-wider text-[#0F172A]">
+                        <th className="py-3 px-4">Sub-Route</th>
+                        <th className="py-3 px-4 text-center">Outlets</th>
+                        <th className="py-3 px-4 text-center">Orders</th>
+                        <th className="py-3 px-4 text-right">Cases Sold</th>
+                        <th className="py-3 px-4 text-right">Quantity Oz</th>
+                        <th className="py-3 px-4 text-right">Total Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#e2eff8] text-xs">
+                      {subRouteHistoryRows.map((row) => {
+                        const isExpanded = !!expandedHistorySubRoutes[row.subRoute];
+                        return (
+                          <React.Fragment key={row.subRoute}>
+                            <tr
+                              onClick={() =>
+                                setExpandedHistorySubRoutes((prev) => ({
+                                  ...prev,
+                                  [row.subRoute]: !prev[row.subRoute],
+                                }))
+                              }
+                              className="hover:bg-[#f7fbff] transition cursor-pointer"
+                            >
+                              <td className="py-3 px-4 font-bold text-[#0F172A]">
+                                <div className="flex items-center gap-2">
+                                  {isExpanded ? (
+                                    <ChevronDown className="h-4 w-4 text-[#0284c7] shrink-0" />
+                                  ) : (
+                                    <ChevronRight className="h-4 w-4 text-[#64748B] shrink-0" />
+                                  )}
+                                  <span>{row.subRoute}</span>
+                                </div>
+                              </td>
+                              <td className="py-3 px-4 text-center">
+                                <span className="px-2 py-0.5 rounded-full bg-[#e8f4ff] text-[#0284c7] font-mono font-bold text-[11px]">
+                                  {row.outlets.length}
+                                </span>
+                              </td>
+                              <td className="py-3 px-4 text-center font-mono font-bold text-[#334155]">
+                                {row.ordersCount}
+                              </td>
+                              <td className="py-3 px-4 text-right font-mono font-black text-[#0F172A]">
+                                {row.totalCases.toLocaleString()} cases
+                              </td>
+                              <td className="py-3 px-4 text-right font-mono font-semibold text-[#475569]">
+                                {row.totalOz.toLocaleString('en-US', {
+                                  minimumFractionDigits: 1,
+                                  maximumFractionDigits: 1,
+                                })}{' '}
+                                oz
+                              </td>
+                              <td className="py-3 px-4 text-right font-mono font-black text-[#0284c7]">
+                                ৳{row.totalAmount.toLocaleString('en-US', {
+                                  minimumFractionDigits: 2,
+                                  maximumFractionDigits: 2,
+                                })}
+                              </td>
+                            </tr>
+                            {isExpanded && (
+                              <tr className="bg-[#f8fbff]">
+                                <td colSpan={6} className="px-4 py-3 border-t border-[#e2eff8]">
+                                  <div className="rounded-lg border border-[#c4dde9] bg-white overflow-hidden">
+                                    <table className="w-full text-left border-collapse text-xs">
+                                      <thead>
+                                        <tr className="bg-[#f1f8fe] border-b border-[#c4dde9] text-[10px] font-bold uppercase tracking-wider text-[#475569]">
+                                          <th className="py-2 px-3">Outlet Name</th>
+                                          <th className="py-2 px-3 text-center">Orders</th>
+                                          <th className="py-2 px-3 text-right">Cases Sold</th>
+                                          <th className="py-2 px-3 text-right">Quantity Oz</th>
+                                          <th className="py-2 px-3 text-right">Total Amount</th>
+                                        </tr>
+                                      </thead>
+                                      <tbody className="divide-y divide-[#eef5fb]">
+                                        {row.outlets.length === 0 ? (
+                                          <tr>
+                                            <td colSpan={5} className="py-3 px-3 text-center text-[#64748B]">
+                                              No outlets assigned to this sub-route.
+                                            </td>
+                                          </tr>
+                                        ) : (
+                                          row.outlets.map((outlet) => (
+                                            <tr key={outlet.outletId} className="hover:bg-[#f7fbff]">
+                                              <td className="py-2 px-3 font-semibold text-[#0F172A]">
+                                                {outlet.outletName}
+                                              </td>
+                                              <td className="py-2 px-3 text-center font-mono text-[#475569]">
+                                                {outlet.ordersCount}
+                                              </td>
+                                              <td className="py-2 px-3 text-right font-mono font-bold text-[#0F172A]">
+                                                {outlet.totalCases.toLocaleString()} cases
+                                              </td>
+                                              <td className="py-2 px-3 text-right font-mono text-[#475569]">
+                                                {outlet.totalOz.toLocaleString('en-US', {
+                                                  minimumFractionDigits: 1,
+                                                  maximumFractionDigits: 1,
+                                                })}{' '}
+                                                oz
+                                              </td>
+                                              <td className="py-2 px-3 text-right font-mono font-bold text-[#0284c7]">
+                                                ৳{outlet.totalAmount.toLocaleString('en-US', {
+                                                  minimumFractionDigits: 2,
+                                                  maximumFractionDigits: 2,
+                                                })}
+                                              </td>
+                                            </tr>
+                                          ))
+                                        )}
+                                      </tbody>
+                                      <tfoot>
+                                        <tr className="bg-[#e8f4ff]/70 border-t border-[#c4dde9] font-black text-[#0F172A]">
+                                          <td className="py-2 px-3 text-[11px] uppercase tracking-wider">
+                                            Sub-Route Total ({row.subRoute})
+                                          </td>
+                                          <td className="py-2 px-3 text-center font-mono">
+                                            {row.ordersCount}
+                                          </td>
+                                          <td className="py-2 px-3 text-right font-mono">
+                                            {row.totalCases.toLocaleString()} cases
+                                          </td>
+                                          <td className="py-2 px-3 text-right font-mono">
+                                            {row.totalOz.toLocaleString('en-US', {
+                                              minimumFractionDigits: 1,
+                                              maximumFractionDigits: 1,
+                                            })}{' '}
+                                            oz
+                                          </td>
+                                          <td className="py-2 px-3 text-right font-mono text-[#0284c7]">
+                                            ৳{row.totalAmount.toLocaleString('en-US', {
+                                              minimumFractionDigits: 2,
+                                              maximumFractionDigits: 2,
+                                            })}
+                                          </td>
+                                        </tr>
+                                      </tfoot>
+                                    </table>
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
+                    </tbody>
+                    <tfoot>
+                      <tr className="bg-[#e8f4ff] border-t-2 border-[#c4dde9] text-xs font-black text-[#0F172A]">
+                        <td className="py-3 px-4 uppercase tracking-wider">
+                          SUM TOTAL ({subRouteHistoryRows.length} Sub-Routes)
+                        </td>
+                        <td className="py-3 px-4 text-center font-mono">
+                          {subRouteHistoryRows.reduce((s, r) => s + r.outlets.length, 0)}
+                        </td>
+                        <td className="py-3 px-4 text-center font-mono">
+                          {subRouteHistoryRows.reduce((s, r) => s + r.ordersCount, 0)}
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono">
+                          {subRouteHistoryRows.reduce((s, r) => s + r.totalCases, 0).toLocaleString()} cases
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono">
+                          {subRouteHistoryRows
+                            .reduce((s, r) => s + r.totalOz, 0)
+                            .toLocaleString('en-US', {
+                              minimumFractionDigits: 1,
+                              maximumFractionDigits: 1,
+                            })}{' '}
+                          oz
+                        </td>
+                        <td className="py-3 px-4 text-right font-mono text-[#0284c7]">
+                          ৳{subRouteHistoryRows
+                            .reduce((s, r) => s + r.totalAmount, 0)
+                            .toLocaleString('en-US', {
+                              minimumFractionDigits: 2,
+                              maximumFractionDigits: 2,
+                            })}
+                        </td>
+                      </tr>
+                    </tfoot>
+                  </table>
+                </div>
+              </div>
+            )}
+          </div>
         )}
           </>
         )}
@@ -1848,80 +2360,66 @@ export default function PsrDashboard() {
                 </select>
               </div>
 
-              {/* Promotional Trade Offer Pitch Callout */}
-              {modalTradeOffers.length > 0 && (
-                <div className="p-3.5 rounded-xl bg-gradient-to-r from-amber-50 to-orange-50 border border-amber-300 space-y-2.5">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5 text-xs font-black text-amber-950">
-                      <Gift className="w-4 h-4 text-amber-600 shrink-0" />
-                      <span>Territory Trade Scheme Available</span>
-                    </div>
-                    <span className="text-[10px] uppercase font-extrabold px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 border border-amber-300">
-                      Extra Bonus Stock
+              {/* Optional PSR Free Case Offer (Any Product from Supplier Main Stash) */}
+              <div className="p-3.5 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-3">
+                <label className="flex items-center justify-between gap-2 cursor-pointer">
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      checked={includeFreeOffer}
+                      onChange={(e) => {
+                        setIncludeFreeOffer(e.target.checked);
+                        if (e.target.checked && !freeProductId && data?.products?.length) {
+                          setFreeProductId(String(selectedProductId || data.products[0].product_id));
+                        }
+                      }}
+                      className="w-4 h-4 text-emerald-700 rounded border-gray-300 cursor-pointer"
+                    />
+                    <span className="text-xs font-black text-emerald-950 flex items-center gap-1.5">
+                      <Gift className="w-4 h-4 text-emerald-600" />
+                      Give Free Case Offer (Optional)
                     </span>
                   </div>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
+                    Deducted from Supplier Stash
+                  </span>
+                </label>
 
-                  {modalTradeOffers.map((mo: any) => (
-                    <div
-                      key={mo.id}
-                      className="p-3 rounded-lg bg-white/95 border border-amber-200 space-y-2 text-xs shadow-xs"
-                    >
-                      <div className="font-bold text-slate-900 leading-tight">{mo.title}</div>
-                      <div className="p-2 rounded bg-amber-50/60 border border-amber-100 flex items-center justify-between gap-2 text-[11px]">
-                        <div>
-                          <span className="font-semibold text-slate-700">Qualifying Rule: </span>
-                          <span className="font-bold text-blue-900">Buy {mo.buy_quantity_cases} Cases</span> of {mo.buy_product_name}
-                        </div>
-                        <div className="text-right">
-                          <span className={`font-bold ${mo.free_item_type === 'MERCHANDISE' ? 'text-purple-800' : 'text-emerald-800'}`}>
-                            +{mo.free_quantity_cases} {mo.free_item_type === 'MERCHANDISE' ? 'Free Gift Unit(s)' : 'Free Case(s)'}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-between pt-1 gap-2 flex-wrap">
-                        {mo.is_disclosed ? (
-                          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-emerald-800 bg-emerald-100/80 px-2.5 py-1 rounded-md border border-emerald-300">
-                            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                            Pitched to Outlet (Visible on their Offers page)
-                          </span>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => handlePitchOffer(mo.id)}
-                            disabled={pitchingOfferId === mo.id}
-                            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs transition cursor-pointer"
-                          >
-                            <Sparkles className="w-3.5 h-3.5 text-yellow-200" />
-                            <span>
-                              {pitchingOfferId === mo.id
-                                ? 'Notifying Outlet...'
-                                : 'Tell Outlet About Offer (Pitch & Notify)'}
-                            </span>
-                          </button>
-                        )}
-
-                        {quantity >= mo.buy_quantity_cases && (
-                          <span className={`text-[11px] font-black px-2.5 py-1 rounded-md shadow-2xs border ${
-                            mo.free_item_type === 'MERCHANDISE'
-                              ? 'text-purple-800 bg-purple-50 border-purple-300'
-                              : 'text-emerald-800 bg-emerald-50 border-emerald-300'
-                          }`}>
-                            🎉 Qualifies for {Math.floor(quantity / mo.buy_quantity_cases) * mo.free_quantity_cases} FREE {mo.free_item_type === 'MERCHANDISE' ? 'Merchandise Gift(s)' : 'Bonus Case(s)'}!
-                          </span>
-                        )}
-                      </div>
+                {includeFreeOffer && (
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-emerald-200/80">
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11px] font-bold text-emerald-950 mb-1">
+                        Free Product (Any Product)
+                      </label>
+                      <select
+                        value={freeProductId}
+                        onChange={(e) => setFreeProductId(e.target.value)}
+                        className="w-full p-2 rounded-xl border border-emerald-300 bg-white text-xs text-[#0F172A] font-medium"
+                      >
+                        <option value="">-- Choose free product --</option>
+                        {(data?.products || []).map((p) => (
+                          <option key={p.product_id} value={p.product_id}>
+                            {p.brand} {p.flavor_variant} ({p.size_volume || p.packaging})
+                          </option>
+                        ))}
+                      </select>
                     </div>
-                  ))}
-
-                  {pitchSuccess && (
-                    <div className="p-2 rounded-lg bg-emerald-50 border border-emerald-300 text-emerald-800 text-[11px] font-medium flex items-center gap-1.5">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <span>{pitchSuccess}</span>
+                    <div>
+                      <label className="block text-[11px] font-bold text-emerald-950 mb-1">
+                        Free Cases
+                      </label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="50"
+                        value={freeQuantity}
+                        onChange={(e) => setFreeQuantity(Math.max(1, parseInt(e.target.value) || 1))}
+                        className="w-full p-2 rounded-xl border border-emerald-300 bg-white text-xs font-mono font-bold text-[#0F172A]"
+                      />
                     </div>
-                  )}
-                </div>
-              )}
+                  </div>
+                )}
+              </div>
 
               <div className="grid grid-cols-2 gap-3">
                 <div>

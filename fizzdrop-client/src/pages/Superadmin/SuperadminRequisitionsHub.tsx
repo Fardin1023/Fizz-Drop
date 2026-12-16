@@ -127,6 +127,8 @@ export const SuperadminRequisitionsHub: React.FC = () => {
   const [grantFreeStock, setGrantFreeStock] = useState<boolean>(false);
   const [selectedFreeProductId, setSelectedFreeProductId] = useState<number | null>(null);
   const [freeCasesToGrant, setFreeCasesToGrant] = useState<number>(5);
+  const [pendingFreeClaims, setPendingFreeClaims] = useState<any[]>([]);
+  const [selectedClaimIds, setSelectedClaimIds] = useState<number[]>([]);
 
   // Return claims review states
   const [activeHubTab, setActiveHubTab] = useState<'requisitions' | 'returns'>('requisitions');
@@ -261,6 +263,18 @@ export const SuperadminRequisitionsHub: React.FC = () => {
     }
 
     try {
+      setPendingFreeClaims([]);
+      setSelectedClaimIds([]);
+      if (ticket.supplier_id) {
+        fetch(`http://localhost:8080/api/v1/psr/free-stock-claims?supplierId=${ticket.supplier_id}&status=PENDING_COMPENSATION`)
+          .then((r) => (r.ok ? r.json() : []))
+          .then((rows) => {
+            const list = Array.isArray(rows) ? rows : [];
+            setPendingFreeClaims(list);
+            setSelectedClaimIds(list.map((c: any) => Number(c.id)));
+          })
+          .catch(() => {});
+      }
       const res = await fetch(`http://localhost:8080/api/v1/admin/requisitions/${ticket.id}/stock-overview`);
       if (res.ok) {
         const fullTicket: RequisitionTicket = await res.json();
@@ -420,8 +434,11 @@ export const SuperadminRequisitionsHub: React.FC = () => {
       if (grantFreeStock && selectedFreeProductId && freeCasesToGrant > 0 && effectiveAction !== 'REJECT') {
         const selectedProd = freeProductsList.find((p) => p.product_id === selectedFreeProductId);
         payload.free_product_id = selectedFreeProductId;
-        payload.free_product_name = selectedProd?.product_name || 'Trade Offer Free Stock';
+        payload.free_product_name = selectedProd?.product_name || 'Free Stock Compensation';
         payload.free_cases = freeCasesToGrant;
+      }
+      if (selectedClaimIds.length > 0 && effectiveAction !== 'REJECT') {
+        payload.compensate_claim_ids = selectedClaimIds;
       }
 
       const res = await fetch(`http://localhost:8080/api/v1/admin/requisitions/${activeReconciliation.id}/action`, {
@@ -1548,6 +1565,58 @@ export const SuperadminRequisitionsHub: React.FC = () => {
                   </span>
                 </label>
               </div>
+
+              {/* Pending PSR Free Stock Compensation Claims for This Supplier */}
+              {pendingFreeClaims.length > 0 && (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-black text-amber-950 flex items-center gap-1.5">
+                      <Gift className="w-4 h-4 text-amber-600" />
+                      Pending Free Stock Compensation ({pendingFreeClaims.length} outlet claims)
+                    </span>
+                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-amber-200 text-amber-900">
+                      Compensate Free on This Order
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-amber-900">
+                    This supplier&apos;s main stash was deducted for free cases given by PSRs to the outlets below. Checked items will be credited back to this supplier for free (৳0.00) when you approve this order:
+                  </p>
+                  <div className="space-y-1.5 max-h-40 overflow-y-auto">
+                    {pendingFreeClaims.map((c: any) => {
+                      const cid = Number(c.id);
+                      const checked = selectedClaimIds.includes(cid);
+                      return (
+                        <label
+                          key={cid}
+                          className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white border border-amber-200 text-[11px] cursor-pointer hover:bg-amber-50/50"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              disabled={activeReconciliation.status !== 'PENDING' && !isEditingProcessed}
+                              onChange={(e) => {
+                                if (e.target.checked) {
+                                  setSelectedClaimIds((prev) => [...prev, cid]);
+                                } else {
+                                  setSelectedClaimIds((prev) => prev.filter((x) => x !== cid));
+                                }
+                              }}
+                              className="w-3.5 h-3.5 text-emerald-700 rounded border-gray-300 cursor-pointer"
+                            />
+                            <span className="truncate font-semibold text-slate-900">
+                              {c.outlet_name} ({c.order_code}) — <strong className="text-emerald-800">{c.free_product_name}</strong>
+                            </span>
+                          </div>
+                          <span className="font-mono font-black text-emerald-700 shrink-0">
+                            +{c.free_quantity} cs FREE
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               {/* Strict Isolation Notice */}
               <div className="flex items-center gap-2 text-[10px] text-emerald-800 bg-emerald-100/60 p-2 rounded-xl border border-emerald-200">

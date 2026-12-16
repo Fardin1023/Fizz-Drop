@@ -1664,14 +1664,23 @@ export const OutletDashboard: React.FC = () => {
 
                                 {/* Unloaded Products */}
                                 <div className="flex flex-wrap gap-1.5 pt-1">
-                                  {delivery.outlet_items?.map((it: any, itemIdx: number) => (
-                                    <span
-                                      key={itemIdx}
-                                      className="text-xs px-2 py-0.5 rounded-md bg-[#FAF4EB] border border-[#E2C799]/70 text-[#2D2319] font-medium"
-                                    >
-                                      {it.product_name} • <strong className="text-[#78350F] font-mono font-bold">{it.assigned_cases || it.demanded_cases} cases</strong>
-                                    </span>
-                                  ))}
+                                  {delivery.outlet_items?.map((it: any, itemIdx: number) => {
+                                    const deliveredQty = it.driver_delivered_cases ?? it.assigned_cases ?? it.demanded_cases ?? 0;
+                                    const returnedQty = Number(it.returned_cases || 0);
+                                    return (
+                                      <span
+                                        key={itemIdx}
+                                        className="text-xs px-2 py-0.5 rounded-md bg-[#FAF4EB] border border-[#E2C799]/70 text-[#2D2319] font-medium"
+                                      >
+                                        {it.product_name} • <strong className="text-[#78350F] font-mono font-bold">{deliveredQty} cases</strong>
+                                        {returnedQty > 0 && (
+                                          <span className="ml-1 text-[10px] text-[#9A3412] font-mono">
+                                            (Returned: {returnedQty})
+                                          </span>
+                                        )}
+                                      </span>
+                                    );
+                                  })}
                                 </div>
                               </div>
 

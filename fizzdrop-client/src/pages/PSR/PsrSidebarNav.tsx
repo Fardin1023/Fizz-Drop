@@ -6,6 +6,7 @@ import {
   Clock,
   Gift,
   History,
+  MapPin,
   LogOut,
   Search,
   PanelLeftClose,
@@ -16,7 +17,7 @@ import {
   X,
 } from 'lucide-react';
 
-export type PsrTab = 'outlets' | 'orders' | 'order-history' | 'refunds' | 'visits' | 'offers';
+export type PsrTab = 'outlets' | 'orders' | 'order-history' | 'subroute-history' | 'refunds' | 'visits' | 'offers';
 
 interface PsrSidebarNavProps {
   activeTab: PsrTab;
@@ -27,6 +28,7 @@ interface PsrSidebarNavProps {
   outletsCount?: number;
   ordersCount?: number;
   orderHistoryCount?: number;
+  subroutesCount?: number;
   refundsCount?: number;
   visitsCount?: number;
   offersCount?: number;
@@ -42,6 +44,7 @@ export const PsrSidebarNav: React.FC<PsrSidebarNavProps> = ({
   outletsCount = 0,
   ordersCount = 0,
   orderHistoryCount = 0,
+  subroutesCount = 0,
   refundsCount = 0,
   visitsCount = 0,
   offersCount = 0,
@@ -60,9 +63,10 @@ export const PsrSidebarNav: React.FC<PsrSidebarNavProps> = ({
     { id: 'outlets', label: 'Sub-Route Outlets', count: outletsCount, icon: Store },
     { id: 'orders', label: 'Field Orders', count: ordersCount, icon: ClipboardList },
     { id: 'order-history', label: 'Order History', count: orderHistoryCount, icon: History },
+    { id: 'subroute-history', label: 'Subroute History', count: subroutesCount, icon: MapPin },
     { id: 'refunds', label: 'Refund Requests', count: refundsCount, icon: RotateCcw },
     { id: 'visits', label: 'Route Visit Logs', count: visitsCount, icon: Clock },
-    { id: 'offers', label: 'Trade Offers', count: offersCount, icon: Gift },
+    { id: 'offers', label: 'Free Stock Offers', count: offersCount, icon: Gift },
   ];
 
   const filteredItems = navItems.filter((item) =>

@@ -28,6 +28,10 @@ public class AdminReviewDTO {
     @JsonProperty("items")
     private List<ItemApproval> items;
 
+    @JsonProperty("compensate_claim_ids")
+    @JsonAlias({"compensate_claim_ids", "compensateClaimIds"})
+    private List<Long> compensateClaimIds;
+
     public static class ItemApproval {
         @JsonProperty("item_id")
         @JsonAlias({"item_id", "itemId", "id"})
@@ -61,4 +65,7 @@ public class AdminReviewDTO {
 
     public List<ItemApproval> getItems() { return items; }
     public void setItems(List<ItemApproval> items) { this.items = items; }
+
+    public List<Long> getCompensateClaimIds() { return compensateClaimIds; }
+    public void setCompensateClaimIds(List<Long> compensateClaimIds) { this.compensateClaimIds = compensateClaimIds; }
 }

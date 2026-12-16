@@ -46,9 +46,6 @@ const SuperadminProductCatalog = lazy(() =>
 const SuperadminMerchandiseCatalog = lazy(() =>
   import('./SuperadminMerchandiseCatalog').then((m) => ({ default: m.SuperadminMerchandiseCatalog }))
 );
-const SuperadminOffersManagement = lazy(() =>
-  import('./SuperadminOffersManagement').then((m) => ({ default: m.SuperadminOffersManagement }))
-);
 const SuperadminFreeStockManagement = lazy(() =>
   import('./SuperadminFreeStockManagement').then((m) => ({ default: m.SuperadminFreeStockManagement }))
 );
@@ -75,6 +72,9 @@ const SuperadminWallet = lazy(() =>
 );
 const SuperadminSupplierToSoLogs = lazy(() =>
   import('./SuperadminSupplierToSoLogs').then((m) => ({ default: m.SuperadminSupplierToSoLogs }))
+);
+const SuperadminOutletsHistory = lazy(() =>
+  import('./SuperadminOutletsHistory').then((m) => ({ default: m.SuperadminOutletsHistory }))
 );
 const SuperadminLoginAudit = lazy(() =>
   import('./SuperadminLoginAudit').then((m) => ({ default: m.SuperadminLoginAudit }))
@@ -116,7 +116,7 @@ export const SuperadminDashboard: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const validTabs: SuperadminTab[] = ['products', 'merchandise', 'offers', 'free-stocks', 'requisitions', 'access-rights', 'suppliers', 'sales-officers', 'psr-officers', 'deliveries', 'fleet-tracker', 'logs', 'supplier-to-so', 'wallet', 'login-audit', 'tables', 'outlets', 'query'];
+  const validTabs: SuperadminTab[] = ['products', 'merchandise', 'free-stocks', 'requisitions', 'access-rights', 'suppliers', 'sales-officers', 'psr-officers', 'deliveries', 'fleet-tracker', 'logs', 'supplier-to-so', 'outlets-history', 'wallet', 'login-audit', 'tables', 'outlets', 'query'];
   
   const pathSubTab = location.pathname.replace('/superadmin/', '').replace('/superadmin', '').trim();
   const initialTab = (pathSubTab && validTabs.includes(pathSubTab as any))
@@ -353,22 +353,13 @@ export const SuperadminDashboard: React.FC = () => {
       badge: 'Lifestyle',
     },
     {
-      id: 'offers' as const,
-      label: 'District Trade Schemes & Offers',
-      shortLabel: 'Trade Offers',
-      desc: 'Free bonus stock offers for individual districts',
-      icon: Gift,
-      gradient: 'from-emerald-600 via-teal-600 to-cyan-600',
-      badge: 'Extra Stock',
-    },
-    {
       id: 'free-stocks' as const,
-      label: 'Free Stocks & Subsidy Ledger',
-      shortLabel: 'Free Stocks',
-      desc: 'Track free bonus stocks offered, supplied & valuations',
+      label: 'Free Stocks Log',
+      shortLabel: 'Free Stocks Log',
+      desc: 'Track PSR free cases given to outlets & supplier compensations',
       icon: Boxes,
       gradient: 'from-amber-600 via-orange-600 to-rose-600',
-      badge: 'Subsidy',
+      badge: 'Log',
     },
     {
       id: 'requisitions' as const,
@@ -442,6 +433,15 @@ export const SuperadminDashboard: React.FC = () => {
       icon: TrendingUp,
       gradient: 'from-emerald-700 via-teal-700 to-emerald-900',
       badge: 'Sales Logs',
+    },
+    {
+      id: 'outlets-history' as const,
+      label: 'Outlets History',
+      shortLabel: 'Outlets History',
+      desc: 'Outlet orders, received cases, returns to supplier & PSR/SO/Supplier chain',
+      icon: Store,
+      gradient: 'from-emerald-800 via-teal-800 to-slate-900',
+      badge: 'Ledger',
     },
     {
       id: 'wallet' as const,
@@ -639,7 +639,6 @@ export const SuperadminDashboard: React.FC = () => {
             <Suspense fallback={<TabLoadingSkeleton />}>
               {activeTab === 'products' && <SuperadminProductCatalog />}
             {activeTab === 'merchandise' && <SuperadminMerchandiseCatalog />}
-            {activeTab === 'offers' && <SuperadminOffersManagement />}
             {activeTab === 'free-stocks' && <SuperadminFreeStockManagement />}
             {activeTab === 'requisitions' && <SuperadminRequisitionsHub />}
             {activeTab === 'access-rights' && <SuperadminAccessRights />}
@@ -650,6 +649,7 @@ export const SuperadminDashboard: React.FC = () => {
             {activeTab === 'fleet-tracker' && <SuperadminDeliveryManagement showMap={true} initialSubTab="map" />}
             {activeTab === 'logs' && <SuperadminCommercialLogs />}
             {activeTab === 'supplier-to-so' && <SuperadminSupplierToSoLogs />}
+            {activeTab === 'outlets-history' && <SuperadminOutletsHistory />}
             {activeTab === 'wallet' && <SuperadminWallet />}
             {activeTab === 'login-audit' && <SuperadminLoginAudit />}
             {activeTab === 'tables' && (

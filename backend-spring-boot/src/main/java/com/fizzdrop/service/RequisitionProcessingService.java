@@ -1019,7 +1019,49 @@ public class RequisitionProcessingService {
         saved.setTotalRequestedCases(totalRequested);
         saved.setTotalApprovedCases(totalApproved);
 
-        // Free Stock Grant for Trade Offers (cut STRICTLY from free_stocks, never central commercial stock)
+        // Free Stock Compensation for PSR-Outlet Free Cases (when Superadmin compensates supplier on their next order)
+        if (reviewDto.getCompensateClaimIds() != null && !reviewDto.getCompensateClaimIds().isEmpty() && !"REJECT".equals(action)) {
+            int totalCompensatedCases = 0;
+            StringBuilder compProdSummary = new StringBuilder();
+            Long firstCompProdId = null;
+            for (Long claimId : reviewDto.getCompensateClaimIds()) {
+                try {
+                    List<Map<String, Object>> cRows = jdbcTemplate.queryForList(
+                        "SELECT id, free_product_id, free_product_name, free_quantity, outlet_name " +
+                        "FROM psr_free_stock_claims WHERE id = ? AND supplier_id = ? AND status = 'PENDING_COMPENSATION'",
+                        claimId, req.getSupplierId()
+                    );
+                    if (!cRows.isEmpty()) {
+                        Map<String, Object> c = cRows.get(0);
+                        Long fProdId = ((Number) c.get("free_product_id")).longValue();
+                        int fQty = ((Number) c.get("free_quantity")).intValue();
+                        String fProdName = c.get("free_product_name") != null ? c.get("free_product_name").toString() : "Free Stock";
+                        if (firstCompProdId == null) firstCompProdId = fProdId;
+                        totalCompensatedCases += fQty;
+                        if (compProdSummary.length() > 0) compProdSummary.append(", ");
+                        compProdSummary.append(fProdName).append(" (x").append(fQty).append(")");
+
+                        // Give that specific amount of free products to that supplier for free in this order
+                        allocateDistrictStock(req.getDistrictId(), fProdId, fQty);
+
+                        jdbcTemplate.update(
+                            "UPDATE psr_free_stock_claims SET status = 'COMPENSATED', compensated_requisition_id = ?, " +
+                            "compensated_requisition_code = ?, compensated_by = 'Superadmin', compensated_at = CURRENT_TIMESTAMP " +
+                            "WHERE id = ?",
+                            saved.getId(), saved.getRequisitionCode(), claimId
+                        );
+                    }
+                } catch (Exception ignored) {}
+            }
+            if (totalCompensatedCases > 0) {
+                saved.setFreeProductId(firstCompProdId);
+                saved.setFreeProductName(compProdSummary.toString());
+                saved.setFreeQuantity(totalCompensatedCases);
+                requisitionRepository.save(saved);
+            }
+        }
+
+        // Free Stock Grant (cut STRICTLY from free_stocks if present, never deducts central commercial stock, credits supplier stash for free)
         if (reviewDto.getFreeCases() != null && reviewDto.getFreeCases() > 0 && reviewDto.getFreeProductId() != null && !"REJECT".equals(action)) {
             int freeQty = reviewDto.getFreeCases();
             Long freeProdId = reviewDto.getFreeProductId();
@@ -1072,9 +1114,33 @@ public class RequisitionProcessingService {
             saved.setFreeQuantity(freeQty);
             requisitionRepository.save(saved);
 
-            // Grant free promotional stock to the supplier's district inventory so supplier can fulfill SO trade offers
+            // Grant free promotional stock to the supplier's district inventory
             allocateDistrictStock(req.getDistrictId(), freeProdId, freeQty);
-            // Notice: Central inventory (deductCentralStock) is NOT called here! Cut strictly from Free Stock pool.
+
+            // Also mark matching pending PSR free stock claims for this supplier & product as COMPENSATED
+            try {
+                List<Map<String, Object>> matchingClaims = jdbcTemplate.queryForList(
+                    "SELECT id, free_quantity FROM psr_free_stock_claims " +
+                    "WHERE supplier_id = ? AND free_product_id = ? AND status = 'PENDING_COMPENSATION' " +
+                    "ORDER BY created_at ASC, id ASC",
+                    req.getSupplierId(), freeProdId
+                );
+                int remainingFree = freeQty;
+                for (Map<String, Object> mc : matchingClaims) {
+                    if (remainingFree <= 0) break;
+                    int cQty = ((Number) mc.get("free_quantity")).intValue();
+                    if (cQty <= remainingFree) {
+                        Long cId = ((Number) mc.get("id")).longValue();
+                        jdbcTemplate.update(
+                            "UPDATE psr_free_stock_claims SET status = 'COMPENSATED', compensated_requisition_id = ?, " +
+                            "compensated_requisition_code = ?, compensated_by = 'Superadmin', compensated_at = CURRENT_TIMESTAMP " +
+                            "WHERE id = ?",
+                            saved.getId(), saved.getRequisitionCode(), cId
+                        );
+                        remainingFree -= cQty;
+                    }
+                }
+            } catch (Exception ignored) {}
         }
 
         if (leftoverRefund.compareTo(java.math.BigDecimal.ZERO) > 0) {

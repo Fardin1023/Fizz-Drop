@@ -479,16 +479,70 @@ public class PsrController {
 
             Long psrSupplierId = psr.getSupplierId();
             String psrSupplierName = psr.getSupplierName();
+            SupplierProfile supplierProfile = null;
             if (psrSupplierId == null) {
                 SalesOfficer so = salesOfficerRepository.findById(psr.getSalesOfficerId()).orElse(null);
                 if (so != null && so.getSupplierId() != null) {
                     psrSupplierId = so.getSupplierId();
-                    SupplierProfile sp = supplierProfileRepository.findById(psrSupplierId).orElse(null);
-                    if (sp != null) psrSupplierName = sp.getBusinessName();
+                    supplierProfile = supplierProfileRepository.findById(psrSupplierId).orElse(null);
+                    if (supplierProfile != null) psrSupplierName = supplierProfile.getBusinessName();
+                }
+            } else {
+                supplierProfile = supplierProfileRepository.findById(psrSupplierId).orElse(null);
+                if (supplierProfile != null && (psrSupplierName == null || psrSupplierName.isEmpty())) {
+                    psrSupplierName = supplierProfile.getBusinessName();
                 }
             }
             if (psrSupplierId == null) psrSupplierId = 1L;
             if (psrSupplierName == null) psrSupplierName = "Dhaka Metropolitan & Central Beverage Logistics Hub";
+
+            // Optional PSR Free Case Offer (deducted from Supplier's main product stash & logged for Superadmin compensation)
+            Long freeProductId = null;
+            int freeQuantity = 0;
+            String freeProductName = null;
+            if (req.get("free_product_id") != null && !req.get("free_product_id").toString().trim().isEmpty()
+                    && req.get("free_quantity") != null) {
+                try {
+                    freeProductId = Long.parseLong(req.get("free_product_id").toString());
+                    freeQuantity = Integer.parseInt(req.get("free_quantity").toString());
+                } catch (Exception ignored) {}
+            }
+            if (freeProductId != null && freeQuantity > 0) {
+                final Long finalFreeProductId = freeProductId;
+                Product freeProd = productRepository.findById(finalFreeProductId)
+                        .orElseThrow(() -> new RuntimeException("Free offer product with ID " + finalFreeProductId + " not found."));
+                freeProductName = (freeProd.getBrand() + " " + (freeProd.getFlavorVariant() != null ? freeProd.getFlavorVariant() : "")).trim();
+                Long stashDistrictId = (supplierProfile != null && supplierProfile.getPrimaryDistrictId() != null)
+                        ? supplierProfile.getPrimaryDistrictId()
+                        : (outlet.getDistrictId() != null ? outlet.getDistrictId() : 1L);
+                DistrictInventory supStash = districtInventoryRepository
+                        .findByDistrictIdAndProductId(stashDistrictId, freeProductId)
+                        .orElse(null);
+                int availableStash = (supStash != null && supStash.getCurrentStock() != null) ? supStash.getCurrentStock() : 0;
+                if (availableStash < freeQuantity) {
+                    return ResponseEntity.badRequest().body(ApiResponse.fail(
+                            "Insufficient supplier main product stash for free offer: " + freeProductName +
+                            " (Available: " + availableStash + " cases, Requested free: " + freeQuantity + " cases)."
+                    ));
+                }
+                supStash.setCurrentStock(availableStash - freeQuantity);
+                districtInventoryRepository.save(supStash);
+
+                jdbcTemplate.update(
+                    "INSERT INTO psr_free_stock_claims (order_code, psr_id, psr_name, sales_officer_id, outlet_id, outlet_name, " +
+                    "supplier_id, supplier_name, district_id, purchased_product_id, purchased_product_name, purchased_quantity, " +
+                    "free_product_id, free_product_name, free_quantity, status, created_at) " +
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_COMPENSATION', CURRENT_TIMESTAMP)",
+                    orderCode, psr.getId(), psr.getName(), psr.getSalesOfficerId(), outlet.getOutletId(), outletName.trim(),
+                    psrSupplierId, psrSupplierName, stashDistrictId, product.getProductId(), productName.trim(), quantity,
+                    freeProductId, freeProductName, freeQuantity
+                );
+
+                String freeTag = "[Free Offer: +" + freeQuantity + " cs " + freeProductName + " from supplier stash]";
+                outletRemarks = (outletRemarks != null && !outletRemarks.trim().isEmpty())
+                        ? (outletRemarks + " | " + freeTag)
+                        : freeTag;
+            }
 
             jdbcTemplate.update(
                     "INSERT INTO psr_orders (order_code, psr_id, psr_name, sales_officer_id, outlet_id, outlet_name, sub_route, " +
@@ -1722,18 +1776,33 @@ public class PsrController {
 
     private List<Map<String, Object>> getOutletsForPsr(PreSalesOfficer psr) {
         String psrSubRoute = psr.getSubRoute() != null ? psr.getSubRoute().trim() : "";
-        boolean hasSpecificRoute = !psrSubRoute.isEmpty() && !"General Sub-Route".equalsIgnoreCase(psrSubRoute);
-        List<Map<String, Object>> list = hasSpecificRoute
-            ? jdbcTemplate.queryForList(
+        List<String> routeTokens = new ArrayList<>();
+        if (!psrSubRoute.isEmpty() && !"General Sub-Route".equalsIgnoreCase(psrSubRoute)) {
+            for (String token : psrSubRoute.split(",")) {
+                String t = token.trim();
+                if (!t.isEmpty() && !"General Sub-Route".equalsIgnoreCase(t)) {
+                    routeTokens.add(t);
+                }
+            }
+        }
+        List<Map<String, Object>> list;
+        if (!routeTokens.isEmpty()) {
+            String placeholders = String.join(",", Collections.nCopies(routeTokens.size(), "LOWER(?)"));
+            List<Object> params = new ArrayList<>();
+            params.add(psr.getId());
+            params.addAll(routeTokens);
+            list = jdbcTemplate.queryForList(
                 "SELECT outlet_id, franchise_name, branch_name, outlet_name, location_address AS address, contact_phone AS phone_number, district_id, sub_route, assigned_psr_id " +
-                "FROM outlets WHERE assigned_psr_id = ? OR LOWER(TRIM(COALESCE(sub_route, ''))) = LOWER(?) ORDER BY outlet_id ASC",
-                psr.getId(), psrSubRoute
-              )
-            : jdbcTemplate.queryForList(
+                "FROM outlets WHERE assigned_psr_id = ? OR LOWER(TRIM(COALESCE(sub_route, ''))) IN (" + placeholders + ") ORDER BY outlet_id ASC",
+                params.toArray()
+            );
+        } else {
+            list = jdbcTemplate.queryForList(
                 "SELECT outlet_id, franchise_name, branch_name, outlet_name, location_address AS address, contact_phone AS phone_number, district_id, sub_route, assigned_psr_id " +
                 "FROM outlets WHERE assigned_psr_id = ? ORDER BY outlet_id ASC",
                 psr.getId()
-              );
+            );
+        }
 
         // Enrich outlets with real-time shop inventory for visits
         List<Product> allProds = productRepository.findAll();
@@ -1806,6 +1875,92 @@ public class PsrController {
      * Get sub-routes and shops available in the Sales Officer's territory.
      * When selecting a sub-route, filters shops under that sub-route and shows all area shops.
      */
+    @GetMapping("/free-stock-claims")
+    public ResponseEntity<?> getFreeStockClaims(
+            @RequestParam(required = false) Long psrId,
+            @RequestParam(required = false) Long supplierId,
+            @RequestParam(required = false) String status) {
+        try {
+            StringBuilder sql = new StringBuilder(
+                "SELECT id, order_code, psr_id, psr_name, sales_officer_id, outlet_id, outlet_name, " +
+                "supplier_id, supplier_name, district_id, purchased_product_id, purchased_product_name, purchased_quantity, " +
+                "free_product_id, free_product_name, free_quantity, status, compensated_requisition_id, compensated_requisition_code, " +
+                "compensated_by, created_at, compensated_at " +
+                "FROM psr_free_stock_claims WHERE 1=1 "
+            );
+            List<Object> params = new ArrayList<>();
+            if (psrId != null) {
+                sql.append("AND psr_id = ? ");
+                params.add(psrId);
+            }
+            if (supplierId != null) {
+                sql.append("AND supplier_id = ? ");
+                params.add(supplierId);
+            }
+            if (status != null && !status.trim().isEmpty() && !"ALL".equalsIgnoreCase(status.trim())) {
+                sql.append("AND UPPER(status) = UPPER(?) ");
+                params.add(status.trim());
+            }
+            sql.append("ORDER BY created_at DESC, id DESC");
+            List<Map<String, Object>> claims = jdbcTemplate.queryForList(sql.toString(), params.toArray());
+            return ResponseEntity.ok(claims);
+        } catch (Exception e) {
+            return ResponseEntity.ok(Collections.emptyList());
+        }
+    }
+
+    @PostMapping("/free-stock-claims/{id}/compensate")
+    public ResponseEntity<?> compensateFreeStockClaim(@PathVariable Long id) {
+        try {
+            List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT id, supplier_id, district_id, free_product_id, free_product_name, free_quantity, status " +
+                "FROM psr_free_stock_claims WHERE id = ?",
+                id
+            );
+            if (rows.isEmpty()) {
+                return ResponseEntity.notFound().build();
+            }
+            Map<String, Object> c = rows.get(0);
+            if ("COMPENSATED".equalsIgnoreCase(String.valueOf(c.get("status")))) {
+                return ResponseEntity.ok(Map.of("success", true, "message", "Already compensated."));
+            }
+            Long supplierId = ((Number) c.get("supplier_id")).longValue();
+            Long districtId = c.get("district_id") != null ? ((Number) c.get("district_id")).longValue() : 1L;
+            Long freeProductId = ((Number) c.get("free_product_id")).longValue();
+            int freeQty = ((Number) c.get("free_quantity")).intValue();
+
+            // Credit free cases back to supplier's main stash (district_inventory) at zero cost
+            DistrictInventory inv = districtInventoryRepository
+                    .findByDistrictIdAndProductId(districtId, freeProductId)
+                    .orElseGet(() -> {
+                        DistrictInventory di = new DistrictInventory();
+                        di.setDistrictId(districtId);
+                        di.setProductId(freeProductId);
+                        di.setCurrentStock(0);
+                        di.setReservedStock(0);
+                        return di;
+                    });
+            inv.setCurrentStock((inv.getCurrentStock() != null ? inv.getCurrentStock() : 0) + freeQty);
+            districtInventoryRepository.save(inv);
+
+            String compCode = "ALLOT-FREE-" + id;
+            jdbcTemplate.update(
+                "UPDATE psr_free_stock_claims SET status = 'COMPENSATED', compensated_requisition_code = ?, " +
+                "compensated_by = 'Superadmin', compensated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                compCode, id
+            );
+
+            return ResponseEntity.ok(Map.of(
+                "success", true,
+                "compensated_requisition_code", compCode,
+                "supplier_id", supplierId,
+                "free_quantity", freeQty
+            ));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(ApiResponse.fail("Failed to allot free stock: " + e.getMessage()));
+        }
+    }
+
     @GetMapping("/subroute-shops")
     public ResponseEntity<?> getSubrouteShops(
             @RequestParam(required = false) Long salesOfficerId,
@@ -1843,7 +1998,14 @@ public class PsrController {
                         String.class,
                         so.getId()
                 );
-                subRoutes.addAll(psrRoutes);
+                for (String pr : psrRoutes) {
+                    if (pr != null) {
+                        for (String part : pr.split(",")) {
+                            String trimmed = part.trim();
+                            if (!trimmed.isEmpty()) subRoutes.add(trimmed);
+                        }
+                    }
+                }
             } catch (Exception ignored) {}
         } else if (!area.isEmpty()) {
             try {
@@ -1916,6 +2078,73 @@ public class PsrController {
         resp.put("all_shops", normalizedAllShops);
         resp.put("subroute_shops", subrouteShops);
         return ResponseEntity.ok(resp);
+    }
+
+    @PostMapping("/{id}/assign-subroutes")
+    public ResponseEntity<?> assignMultipleSubRoutes(
+            @PathVariable Long id,
+            @RequestBody Map<String, Object> req) {
+        try {
+            PreSalesOfficer psr = psrRepository.findById(id)
+                    .orElseThrow(() -> new RuntimeException("Pre-Sales Officer with ID " + id + " not found."));
+
+            List<String> selectedRoutes = new ArrayList<>();
+            if (req.get("sub_routes") instanceof List<?>) {
+                for (Object item : (List<?>) req.get("sub_routes")) {
+                    if (item != null && !item.toString().trim().isEmpty()) {
+                        String val = item.toString().trim();
+                        if (!selectedRoutes.contains(val)) {
+                            selectedRoutes.add(val);
+                        }
+                    }
+                }
+            } else if (req.get("sub_route") != null && !req.get("sub_route").toString().trim().isEmpty()) {
+                for (String part : req.get("sub_route").toString().split(",")) {
+                    String val = part.trim();
+                    if (!val.isEmpty() && !selectedRoutes.contains(val)) {
+                        selectedRoutes.add(val);
+                    }
+                }
+            }
+
+            String joinedRoutes = selectedRoutes.isEmpty() ? "" : String.join(", ", selectedRoutes);
+            psr.setSubRoute(joinedRoutes);
+            psr.setUpdatedAt(LocalDateTime.now());
+            psrRepository.save(psr);
+
+            // Sync outlets on assigned sub-routes: clear old outlets no longer in selectedRoutes, assign unassigned outlets in selectedRoutes
+            if (selectedRoutes.isEmpty()) {
+                jdbcTemplate.update("UPDATE outlets SET assigned_psr_id = NULL WHERE assigned_psr_id = ?", psr.getId());
+            } else {
+                String placeholders = String.join(",", Collections.nCopies(selectedRoutes.size(), "LOWER(?)"));
+                List<Object> clearParams = new ArrayList<>();
+                clearParams.add(psr.getId());
+                clearParams.addAll(selectedRoutes);
+                jdbcTemplate.update(
+                    "UPDATE outlets SET assigned_psr_id = NULL WHERE assigned_psr_id = ? AND LOWER(TRIM(COALESCE(sub_route, ''))) NOT IN (" + placeholders + ")",
+                    clearParams.toArray()
+                );
+
+                List<Object> assignParams = new ArrayList<>();
+                assignParams.add(psr.getId());
+                assignParams.addAll(selectedRoutes);
+                jdbcTemplate.update(
+                    "UPDATE outlets SET assigned_psr_id = ? WHERE assigned_psr_id IS NULL AND LOWER(TRIM(COALESCE(sub_route, ''))) IN (" + placeholders + ")",
+                    assignParams.toArray()
+                );
+            }
+
+            List<Map<String, Object>> updatedOutlets = getOutletsForPsr(psr);
+            return ResponseEntity.ok(Map.of(
+                "success", true,
+                "psr_id", psr.getId(),
+                "sub_route", joinedRoutes,
+                "sub_routes", selectedRoutes,
+                "outlet_count", updatedOutlets.size()
+            ));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(ApiResponse.fail("Failed to assign sub-routes: " + e.getMessage()));
+        }
     }
 
     /**

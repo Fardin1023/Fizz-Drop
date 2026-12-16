@@ -110,6 +110,7 @@ export const SuperadminDeliveryManagement: React.FC<SuperadminDeliveryManagement
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
   const [search, setSearch] = useState<string>('');
   const [expandedTripId, setExpandedTripId] = useState<number | null>(null);
+  const [deliveryReturns, setDeliveryReturns] = useState<any[]>([]);
 
   useEffect(() => {
     if (!showMap) {
@@ -147,6 +148,13 @@ export const SuperadminDeliveryManagement: React.FC<SuperadminDeliveryManagement
         const d = await resDisp.json();
         setDispatches(Array.isArray(d) ? d : []);
       }
+      try {
+        const retRes = await fetch('http://localhost:8080/api/v1/delivery/returns');
+        if (retRes.ok) {
+          const retRows = await retRes.json();
+          setDeliveryReturns(Array.isArray(retRows) ? retRows : []);
+        }
+      } catch {}
       if (resTeams.ok) {
         const t = await resTeams.json();
         setTeams(Array.isArray(t) ? t : []);
@@ -1149,6 +1157,71 @@ export const SuperadminDeliveryManagement: React.FC<SuperadminDeliveryManagement
                 );
               })
             )}
+          </div>
+        </div>
+      )}
+
+      {/* Returned Cases to Supplier Depot (Partial Outlet Deliveries) */}
+      {deliveryReturns.length > 0 && (
+        <div className="bg-white rounded-2xl border border-amber-200 shadow-xs p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-black text-slate-900">
+                Returned Cases to Supplier Depot (Partial Deliveries)
+              </h3>
+              <p className="text-[11px] text-slate-500">
+                Cases refused/unaccepted by outlets at physical delivery and returned to the supplier&apos;s stock.
+              </p>
+            </div>
+            <span className="text-xs font-mono font-bold text-amber-900 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
+              {deliveryReturns.length} returns • {deliveryReturns.reduce((s, r) => s + Number(r.returned_cases || 0), 0)} cases returned
+            </span>
+          </div>
+          <div className="overflow-x-auto border border-slate-300">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="bg-amber-900 text-white">
+                  <th className="py-2.5 px-3 font-bold border border-amber-800 whitespace-nowrap">Return Date</th>
+                  <th className="py-2.5 px-3 font-bold border border-amber-800 whitespace-nowrap">Dispatch</th>
+                  <th className="py-2.5 px-3 font-bold border border-amber-800">Supplier</th>
+                  <th className="py-2.5 px-3 font-bold border border-amber-800">Driver &amp; Vehicle</th>
+                  <th className="py-2.5 px-3 font-bold border border-amber-800">Outlet</th>
+                  <th className="py-2.5 px-3 font-bold border border-amber-800">Product</th>
+                  <th className="py-2.5 px-3 font-bold border border-amber-800 text-right">Ordered</th>
+                  <th className="py-2.5 px-3 font-bold border border-amber-800 text-right">Delivered</th>
+                  <th className="py-2.5 px-3 font-bold border border-amber-800 text-right">Returned</th>
+                  <th className="py-2.5 px-3 font-bold border border-amber-800 text-right">Returned Amount</th>
+                </tr>
+              </thead>
+              <tbody>
+                {deliveryReturns.map((r: any) => (
+                  <tr key={r.id} className="hover:bg-amber-50/40">
+                    <td className="py-2 px-3 font-mono border border-slate-300 whitespace-nowrap">
+                      {r.returned_at ? new Date(r.returned_at).toLocaleDateString('en-GB') : '—'}
+                    </td>
+                    <td className="py-2 px-3 font-mono font-bold text-amber-900 border border-slate-300 whitespace-nowrap">
+                      {r.dispatch_code || '—'}
+                    </td>
+                    <td className="py-2 px-3 font-semibold text-slate-900 border border-slate-300">{r.supplier_name}</td>
+                    <td className="py-2 px-3 border border-slate-300">
+                      <div className="font-semibold text-slate-900">{r.driver_name || 'Driver'}</div>
+                      <div className="text-[10px] font-mono text-slate-500">{r.vehicle_reg_no || ''}</div>
+                    </td>
+                    <td className="py-2 px-3 font-semibold text-slate-900 border border-slate-300">{r.outlet_name}</td>
+                    <td className="py-2 px-3 border border-slate-300">
+                      <div className="font-semibold text-slate-900">{r.product_name}</div>
+                      <div className="text-[10px] font-mono text-slate-500">{r.size_volume || ''}</div>
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono border border-slate-300">{Number(r.ordered_cases || 0)} cs</td>
+                    <td className="py-2 px-3 text-right font-mono text-emerald-700 font-bold border border-slate-300">{Number(r.delivered_cases || 0)} cs</td>
+                    <td className="py-2 px-3 text-right font-mono text-rose-700 font-black border border-slate-300">+{Number(r.returned_cases || 0)} cs</td>
+                    <td className="py-2 px-3 text-right font-mono font-bold text-amber-900 border border-slate-300 whitespace-nowrap">
+                      ৳{Number(r.returned_amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
         </div>
       )}

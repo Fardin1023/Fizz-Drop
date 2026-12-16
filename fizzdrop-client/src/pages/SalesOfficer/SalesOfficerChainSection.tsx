@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { Store, Search, GitBranch } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { MapPin, CheckCircle2, AlertCircle, Save, Edit2, GitBranch, Search } from 'lucide-react';
 
 interface SalesOfficerChainSectionProps {
   officer: any;
@@ -7,407 +7,371 @@ interface SalesOfficerChainSectionProps {
   suppliers: any[];
   psrs: any[];
   outlets: any[];
+  onRefreshData?: () => void;
 }
+
+const parseSubRoutes = (raw: string | undefined | null): string[] => {
+  if (!raw) return [];
+  return Array.from(
+    new Set(
+      String(raw)
+        .split(',')
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0 && s.toLowerCase() !== 'general sub-route')
+    )
+  );
+};
 
 export const SalesOfficerChainSection: React.FC<SalesOfficerChainSectionProps> = ({
   officer,
-  supplier,
-  suppliers = [],
   psrs = [],
   outlets = [],
+  onRefreshData,
 }) => {
-  const [selectedSupplierFilter, setSelectedSupplierFilter] = useState<string>('ALL');
-  const [psrIdInput, setPsrIdInput] = useState<string>('');
-  const [appliedPsrIdFilter, setAppliedPsrIdFilter] = useState<string>('');
-  const [selectedSubRouteFilter, setSelectedSubRouteFilter] = useState<string>('ALL');
-  const [routeTableSearch, setRouteTableSearch] = useState<string>('');
+  const [availableSubRoutes, setAvailableSubRoutes] = useState<string[]>([]);
+  const [territoryShops, setTerritoryShops] = useState<any[]>([]);
+  const [selectedPsrId, setSelectedPsrId] = useState<string>('');
+  const [selectedRoutes, setSelectedRoutes] = useState<string[]>([]);
+  const [saving, setSaving] = useState<boolean>(false);
+  const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [searchQuery, setSearchQuery] = useState<string>('');
 
-  const supplierLookup = useMemo(() => {
-    const map = new Map<number, { id: number; name: string }>();
-    suppliers.forEach((s: any) => {
-      if (s?.id != null) {
-        map.set(Number(s.id), {
-          id: Number(s.id),
-          name: s.business_name || s.name || `Supplier #${s.id}`,
-        });
+  const loadSubrouteMetadata = () => {
+    const fallbackRoutes = new Set<string>();
+    if (officer?.assigned_area) {
+      const area = String(officer.assigned_area).trim();
+      if (area) {
+        fallbackRoutes.add(`${area}-Circle North Route`);
+        fallbackRoutes.add(`${area}-Avenue South Route`);
+        fallbackRoutes.add(`${area}-Commercial Center Route`);
+        fallbackRoutes.add(`${area}-Retail Market Route`);
+      }
+    }
+    outlets.forEach((o: any) => {
+      if (o?.sub_route && String(o.sub_route).trim()) {
+        fallbackRoutes.add(String(o.sub_route).trim());
       }
     });
-    if (supplier?.id != null && !map.has(Number(supplier.id))) {
-      map.set(Number(supplier.id), {
-        id: Number(supplier.id),
-        name: supplier.business_name || supplier.name || `Supplier #${supplier.id}`,
-      });
-    }
-    return map;
-  }, [suppliers, supplier]);
+    psrs.forEach((p: any) => {
+      parseSubRoutes(p?.sub_route).forEach((r) => fallbackRoutes.add(r));
+    });
 
-  const resolveSupplier = (psr?: any) => {
-    const rawSupId = psr?.supplier_id ?? psr?.supplierId ?? supplier?.id ?? officer?.supplier_id;
-    const supId = rawSupId != null ? Number(rawSupId) : null;
-    const fromMap = supId != null ? supplierLookup.get(supId) : undefined;
-    const supName =
-      psr?.supplier_name ||
-      psr?.supplierName ||
-      fromMap?.name ||
-      supplier?.business_name ||
-      officer?.supplier_name ||
-      'Unassigned Supplier';
-    return {
-      supplierId: supId,
-      supplierName: supName,
-    };
+    if (!officer?.id) {
+      setAvailableSubRoutes(Array.from(fallbackRoutes));
+      setTerritoryShops(outlets);
+      return;
+    }
+
+    fetch(`http://localhost:8080/api/v1/psr/subroute-shops?salesOfficerId=${officer.id}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        const merged = new Set<string>(fallbackRoutes);
+        if (data && Array.isArray(data.sub_routes)) {
+          data.sub_routes.forEach((r: any) => {
+            if (r && String(r).trim()) merged.add(String(r).trim());
+          });
+        }
+        setAvailableSubRoutes(Array.from(merged));
+        if (data && Array.isArray(data.all_shops)) {
+          setTerritoryShops(data.all_shops);
+        } else {
+          setTerritoryShops(outlets);
+        }
+      })
+      .catch(() => {
+        setAvailableSubRoutes(Array.from(fallbackRoutes));
+        setTerritoryShops(outlets);
+      });
   };
 
-  const uniqueSubRoutes = useMemo(() => {
-    const routes = new Set<string>();
-    psrs.forEach((p: any) => {
-      if (p.sub_route && p.sub_route.trim() && p.sub_route.toLowerCase() !== 'unassigned') {
-        routes.add(p.sub_route.trim());
-      }
-    });
-    outlets.forEach((o: any) => {
-      const sr = o.sub_route || o.subRoute;
-      if (sr && String(sr).trim()) routes.add(String(sr).trim());
-    });
-    return Array.from(routes).sort((a, b) => a.localeCompare(b));
-  }, [psrs, outlets]);
+  // Load all sub-routes and shops available in this SO's territory
+  useEffect(() => {
+    loadSubrouteMetadata();
+  }, [officer?.id, officer?.assigned_area, outlets, psrs]);
 
-  const chainRows = useMemo(() => {
-    const rows: Array<{
-      key: string;
-      supplierId: number | null;
-      supplierName: string;
-      psrId: number | null;
-      psrCode: string;
-      psrName: string;
-      psrPhone: string;
-      psrStatus: string;
-      assignedArea: string;
-      subRoute: string;
-      outletId: number | null;
-      outletName: string;
-      outletAddress: string;
-      outletPhone: string;
-    }> = [];
+  // Default selected PSR when psrs load
+  useEffect(() => {
+    if (!selectedPsrId && psrs.length > 0) {
+      const first = psrs[0];
+      setSelectedPsrId(String(first.id));
+      setSelectedRoutes(parseSubRoutes(first.sub_route));
+    }
+  }, [psrs, selectedPsrId]);
 
-    const matchedOutletIds = new Set<number>();
+  const handleSelectPsr = (psrIdStr: string) => {
+    setSelectedPsrId(psrIdStr);
+    setSuccessMsg(null);
+    setErrorMsg(null);
+    const found = psrs.find((p: any) => String(p.id) === psrIdStr);
+    setSelectedRoutes(found ? parseSubRoutes(found.sub_route) : []);
+  };
 
-    psrs.forEach((p: any) => {
-      const psrSubRoute = (p.sub_route || '').trim();
-      const { supplierId, supplierName } = resolveSupplier(p);
+  const toggleRoute = (routeName: string) => {
+    setSelectedRoutes((prev) =>
+      prev.includes(routeName) ? prev.filter((r) => r !== routeName) : [...prev, routeName]
+    );
+  };
 
-      const matchingOutlets = outlets.filter((o: any) => {
-        const assignedId = o.assigned_psr_id ?? o.assignedPsrId;
-        const outletSubRoute = String(o.sub_route || o.subRoute || '').trim();
-        if (assignedId != null && Number(assignedId) === Number(p.id)) return true;
-        if (
-          psrSubRoute &&
-          psrSubRoute.toLowerCase() !== 'unassigned' &&
-          outletSubRoute &&
-          outletSubRoute.toLowerCase() === psrSubRoute.toLowerCase()
-        ) {
-          return true;
-        }
-        return false;
+  const handleSaveSubRoutes = async () => {
+    if (!selectedPsrId) {
+      setErrorMsg('Please select a PSR first.');
+      return;
+    }
+    setSaving(true);
+    setSuccessMsg(null);
+    setErrorMsg(null);
+    try {
+      const res = await fetch(`http://localhost:8080/api/v1/psr/${selectedPsrId}/assign-subroutes`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sub_routes: selectedRoutes }),
       });
-
-      if (matchingOutlets.length > 0) {
-        matchingOutlets.forEach((o: any) => {
-          const oid = o.outlet_id ?? o.id ?? null;
-          if (oid != null) matchedOutletIds.add(Number(oid));
-          rows.push({
-            key: `psr-${p.id}-outlet-${oid}`,
-            supplierId,
-            supplierName,
-            psrId: p.id,
-            psrCode: p.psr_code || `PSR-${p.id}`,
-            psrName: p.name || 'Unnamed PSR',
-            psrPhone: p.phone || '',
-            psrStatus: (p.status || 'ACTIVE').toUpperCase(),
-            assignedArea: p.assigned_area || officer?.assigned_area || officer?.assignedArea || '—',
-            subRoute: String(o.sub_route || o.subRoute || psrSubRoute || 'Unassigned'),
-            outletId: oid,
-            outletName: o.outlet_name || o.name || `Outlet #${oid}`,
-            outletAddress: o.location_address || o.address || o.location || '—',
-            outletPhone: o.contact_phone || o.phone || '—',
-          });
-        });
-      } else {
-        rows.push({
-          key: `psr-${p.id}-no-outlet`,
-          supplierId,
-          supplierName,
-          psrId: p.id,
-          psrCode: p.psr_code || `PSR-${p.id}`,
-          psrName: p.name || 'Unnamed PSR',
-          psrPhone: p.phone || '',
-          psrStatus: (p.status || 'ACTIVE').toUpperCase(),
-          assignedArea: p.assigned_area || officer?.assigned_area || officer?.assignedArea || '—',
-          subRoute: psrSubRoute || 'Unassigned',
-          outletId: null,
-          outletName: 'No outlets mapped yet',
-          outletAddress: '—',
-          outletPhone: '—',
-        });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.message || data.error || 'Failed to assign sub-routes.');
       }
+      const psrObj = psrs.find((p: any) => String(p.id) === selectedPsrId);
+      setSuccessMsg(
+        `Assigned ${selectedRoutes.length} sub-route(s) to ${psrObj?.name || `PSR #${selectedPsrId}`}.`
+      );
+      loadSubrouteMetadata();
+      if (onRefreshData) onRefreshData();
+    } catch (err: any) {
+      setErrorMsg(err.message || 'Unable to save sub-routes.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const filteredPsrs = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return psrs;
+    return psrs.filter((p: any) => {
+      const hay = [p.id, p.psr_code, p.name, p.phone, p.sub_route]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return hay.includes(q);
     });
+  }, [psrs, searchQuery]);
 
-    outlets.forEach((o: any) => {
-      const oid = o.outlet_id ?? o.id ?? null;
-      if (oid != null && matchedOutletIds.has(Number(oid))) return;
-      const { supplierId, supplierName } = resolveSupplier();
-      rows.push({
-        key: `unassigned-outlet-${oid}`,
-        supplierId,
-        supplierName,
-        psrId: null,
-        psrCode: 'UNASSIGNED',
-        psrName: 'Unassigned',
-        psrPhone: '',
-        psrStatus: 'VACANT',
-        assignedArea: o.area || o.assigned_area || officer?.assigned_area || officer?.assignedArea || '—',
-        subRoute: String(o.sub_route || o.subRoute || 'Unassigned'),
-        outletId: oid,
-        outletName: o.outlet_name || o.name || `Outlet #${oid}`,
-        outletAddress: o.location_address || o.address || o.location || '—',
-        outletPhone: o.contact_phone || o.phone || '—',
-      });
-    });
-
-    return rows;
-  }, [psrs, outlets, officer, supplier, suppliers]);
-
-  const supplierFilterOptions = useMemo(() => {
-    const map = new Map<string, string>();
-    chainRows.forEach((r) => {
-      if (r.supplierId != null) {
-        map.set(String(r.supplierId), `#${r.supplierId} • ${r.supplierName}`);
-      } else if (r.supplierName) {
-        map.set(r.supplierName, r.supplierName);
-      }
-    });
-    return Array.from(map.entries()).map(([value, label]) => ({ value, label }));
-  }, [chainRows]);
-
-  const filteredRows = useMemo(() => {
-    const psrFilter = appliedPsrIdFilter.trim().toLowerCase();
-    const q = routeTableSearch.trim().toLowerCase();
-    return chainRows.filter((row) => {
-      if (selectedSupplierFilter !== 'ALL') {
-        const rowSupKey = row.supplierId != null ? String(row.supplierId) : row.supplierName;
-        if (rowSupKey !== selectedSupplierFilter) return false;
-      }
-      if (psrFilter) {
-        const idStr = row.psrId != null ? String(row.psrId) : '';
-        const codeStr = row.psrCode.toLowerCase();
-        if (!idStr.includes(psrFilter) && !codeStr.includes(psrFilter)) return false;
-      }
-      if (selectedSubRouteFilter !== 'ALL') {
-        if (row.subRoute.toLowerCase() !== selectedSubRouteFilter.toLowerCase()) return false;
-      }
-      if (q) {
-        const hay = `${row.supplierId ?? ''} ${row.supplierName} ${row.psrId ?? ''} ${row.psrCode} ${row.psrName} ${row.assignedArea} ${row.subRoute} ${row.outletId ?? ''} ${row.outletName} ${row.outletAddress}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
-      return true;
-    });
-  }, [chainRows, selectedSupplierFilter, appliedPsrIdFilter, selectedSubRouteFilter, routeTableSearch]);
+  const getOutletCountForRoutes = (routes: string[], psrId: number) => {
+    const routeSet = new Set(routes.map((r) => r.toLowerCase()));
+    const shopList = territoryShops.length > 0 ? territoryShops : outlets;
+    return shopList.filter((o: any) => {
+      if (o?.assigned_psr_id != null && Number(o.assigned_psr_id) === psrId) return true;
+      if (o?.sub_route && routeSet.has(String(o.sub_route).trim().toLowerCase())) return true;
+      return false;
+    }).length;
+  };
 
   return (
     <div className="space-y-5 animate-fade-in">
-      {/* Header Card */}
+      {/* Assign Multiple Sub-Routes to PSR Card */}
       <div className="rounded-2xl bg-white border border-slate-300 shadow-xs overflow-hidden">
-        <div className="p-4 sm:p-5 border-b border-slate-200 bg-slate-50/70 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div className="p-4 sm:p-5 border-b border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2 mb-1">
               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-100 text-[#1B4332] text-[10px] font-extrabold uppercase tracking-wider">
                 <GitBranch className="w-3 h-3" />
-                Full Distribution Cycle
+                Multi-Route Assignment
               </span>
               {officer && (
                 <span className="text-[11px] font-mono text-slate-600 bg-slate-100 border border-slate-200 px-2 py-0.5 rounded-full">
-                  SO: {officer.officer_code || `#${officer.id}`} • {officer.name}
+                  SO: {officer.officer_code || `#${officer.id}`} • {officer.assigned_area}
                 </span>
               )}
             </div>
-            <h2 className="text-base sm:text-lg font-extrabold text-slate-900 flex items-center gap-2">
-              <Store className="w-4 h-4 text-[#1B4332]" />
-              Chain of SO — Supplier, PSR, Allocated Sub-Routes &amp; Outlets
+            <h2 className="text-base sm:text-lg font-extrabold text-slate-900">
+              Subroutes — Assign Multiple Sub-Routes to PSR
             </h2>
             <p className="text-[11px] text-slate-500 mt-0.5">
-              End-to-end tracking from allocated Supplier through Pre-Sales Representatives (PSRs) and Sub-Routes down to Retail Outlets.
+              Select a PSR under your territory and check one or more sub-routes to assign to them.
             </p>
           </div>
-          <span className="inline-flex items-center px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-[#1B4332] self-start lg:self-auto">
-            {filteredRows.length} {filteredRows.length === 1 ? 'entry' : 'entries'}
-          </span>
         </div>
 
-        {/* Filter Controls */}
-        <div className="p-4 border-b border-slate-200 bg-white grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
-          <div className="md:col-span-3">
-            <label className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">
-              Supplier
-            </label>
-            <select
-              value={selectedSupplierFilter}
-              onChange={(e) => setSelectedSupplierFilter(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-[#1B4332]"
-            >
-              <option value="ALL">All Suppliers ({supplierFilterOptions.length})</option>
-              {supplierFilterOptions.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </div>
+        <div className="p-4 sm:p-5 space-y-4">
+          {successMsg && (
+            <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs flex items-center gap-2 font-semibold">
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span>{successMsg}</span>
+            </div>
+          )}
+          {errorMsg && (
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-800 text-xs flex items-center gap-2 font-semibold">
+              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
 
-          <div className="md:col-span-3">
-            <label className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">
-              Filter by PSR ID / Code
-            </label>
-            <div className="flex gap-1.5">
-              <input
-                type="text"
-                value={psrIdInput}
-                onChange={(e) => setPsrIdInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') setAppliedPsrIdFilter(psrIdInput);
-                }}
-                placeholder="e.g. 14 or PSR-3001"
-                className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-[#1B4332]"
-              />
-              <button
-                type="button"
-                onClick={() => setAppliedPsrIdFilter(psrIdInput)}
-                className="px-3 py-2 rounded-lg text-xs font-bold bg-[#1B4332] text-white hover:bg-[#143326] transition shrink-0 cursor-pointer"
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 items-start">
+            {/* Step 1: Select PSR */}
+            <div>
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                Select PSR Under You
+              </label>
+              <select
+                value={selectedPsrId}
+                onChange={(e) => handleSelectPsr(e.target.value)}
+                className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/30 cursor-pointer"
               >
-                Apply
-              </button>
-              {appliedPsrIdFilter && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPsrIdInput('');
-                    setAppliedPsrIdFilter('');
-                  }}
-                  className="px-2.5 py-2 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 border border-slate-300 hover:bg-slate-200 transition shrink-0 cursor-pointer"
-                >
-                  Clear
-                </button>
+                {psrs.length === 0 ? (
+                  <option value="">No PSRs assigned</option>
+                ) : (
+                  psrs.map((p: any) => (
+                    <option key={p.id} value={String(p.id)}>
+                      {p.name} ({p.psr_code || `PSR #${p.id}`})
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+
+            {/* Step 2: Check Multiple Sub-Routes */}
+            <div className="lg:col-span-2">
+              <label className="block text-[11px] font-bold uppercase tracking-wider text-slate-600 mb-1.5">
+                Select Sub-Routes ({selectedRoutes.length} selected)
+              </label>
+              {availableSubRoutes.length === 0 ? (
+                <div className="p-3 rounded-xl border border-dashed border-slate-300 text-xs text-slate-500">
+                  No sub-routes found in your territory.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {availableSubRoutes.map((route) => {
+                    const checked = selectedRoutes.includes(route);
+                    return (
+                      <label
+                        key={route}
+                        className={`flex items-center gap-2.5 p-2.5 rounded-xl border text-xs cursor-pointer transition ${
+                          checked
+                            ? 'bg-emerald-50 border-[#1B4332] text-[#1B4332] font-bold'
+                            : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleRoute(route)}
+                          className="w-4 h-4 text-[#1B4332] rounded border-gray-300 cursor-pointer"
+                        />
+                        <MapPin className="w-3.5 h-3.5 shrink-0" />
+                        <span className="truncate">{route}</span>
+                      </label>
+                    );
+                  })}
+                </div>
               )}
             </div>
           </div>
 
-          <div className="md:col-span-3">
-            <label className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">
-              Sub-Route
-            </label>
-            <select
-              value={selectedSubRouteFilter}
-              onChange={(e) => setSelectedSubRouteFilter(e.target.value)}
-              className="w-full px-3 py-2 text-xs rounded-lg border border-slate-300 bg-white text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-[#1B4332]"
+          <div className="flex justify-end pt-2 border-t border-slate-100">
+            <button
+              type="button"
+              onClick={handleSaveSubRoutes}
+              disabled={saving || !selectedPsrId}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#1B4332] hover:bg-emerald-900 text-white text-xs font-bold transition cursor-pointer disabled:opacity-50"
             >
-              <option value="ALL">All Sub-Routes ({uniqueSubRoutes.length})</option>
-              {uniqueSubRoutes.map((sr) => (
-                <option key={sr} value={sr}>
-                  {sr}
-                </option>
-              ))}
-            </select>
+              <Save className="w-3.5 h-3.5" />
+              <span>{saving ? 'Saving Sub-Routes...' : 'Save Sub-Routes for PSR'}</span>
+            </button>
           </div>
+        </div>
+      </div>
 
-          <div className="md:col-span-3">
-            <label className="block text-[10px] font-extrabold uppercase tracking-wider text-slate-500 mb-1">
-              Keyword Search
-            </label>
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={routeTableSearch}
-                onChange={(e) => setRouteTableSearch(e.target.value)}
-                placeholder="Search supplier, PSR, outlet..."
-                className="w-full pl-8 pr-3 py-2 text-xs rounded-lg border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-600/30 focus:border-[#1B4332]"
-              />
-            </div>
+      {/* PSR Sub-Routes Record Table */}
+      <div className="rounded-2xl bg-white border border-slate-300 shadow-xs overflow-hidden">
+        <div className="p-4 border-b border-slate-200 bg-slate-50/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-sm font-extrabold text-slate-900">
+              PSR Assigned Sub-Routes Record ({filteredPsrs.length})
+            </h3>
+            <p className="text-[11px] text-slate-500">
+              Overview of all PSRs under you and their assigned sub-routes.
+            </p>
+          </div>
+          <div className="relative w-full sm:w-64">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search PSR name, ID, sub-route..."
+              className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border border-slate-300 bg-white text-slate-900"
+            />
           </div>
         </div>
 
-        {/* Plain Bordered Table */}
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left text-xs">
+          <table className="w-full text-left text-xs border-collapse">
             <thead>
               <tr style={{ backgroundColor: '#1B4332', color: '#FFFFFF' }}>
-                <th className="px-3.5 py-2.5 font-bold border border-slate-300 whitespace-nowrap">Supplier</th>
-                <th className="px-3.5 py-2.5 font-bold border border-slate-300 whitespace-nowrap">PSR ID &amp; Code</th>
-                <th className="px-3.5 py-2.5 font-bold border border-slate-300 whitespace-nowrap">PSR Name</th>
-                <th className="px-3.5 py-2.5 font-bold border border-slate-300 whitespace-nowrap">Assigned Area</th>
-                <th className="px-3.5 py-2.5 font-bold border border-slate-300 whitespace-nowrap">Allocated Sub-Route</th>
-                <th className="px-3.5 py-2.5 font-bold border border-slate-300 whitespace-nowrap">Outlet ID &amp; Name</th>
-                <th className="px-3.5 py-2.5 font-bold border border-slate-300 whitespace-nowrap">Address &amp; Contact</th>
-                <th className="px-3.5 py-2.5 font-bold border border-slate-300 whitespace-nowrap text-center">Status</th>
+                <th className="px-3.5 py-2.5 font-bold border border-[#2D5A45] whitespace-nowrap">PSR ID &amp; Code</th>
+                <th className="px-3.5 py-2.5 font-bold border border-[#2D5A45]">PSR Name</th>
+                <th className="px-3.5 py-2.5 font-bold border border-[#2D5A45]">Assigned Sub-Routes</th>
+                <th className="px-3.5 py-2.5 font-bold border border-[#2D5A45] text-center whitespace-nowrap">Sub-Routes</th>
+                <th className="px-3.5 py-2.5 font-bold border border-[#2D5A45] text-center whitespace-nowrap">Outlets</th>
+                <th className="px-3.5 py-2.5 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Action</th>
               </tr>
             </thead>
             <tbody>
-              {filteredRows.length === 0 ? (
+              {filteredPsrs.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="px-4 py-8 text-center text-slate-500 border border-slate-300">
-                    No Chain of SO records match the active filters.
+                  <td colSpan={6} className="px-4 py-8 text-center text-slate-500 border border-slate-300">
+                    No PSRs found under this Sales Officer.
                   </td>
                 </tr>
               ) : (
-                filteredRows.map((row) => (
-                  <tr key={row.key} className="hover:bg-slate-50/80 transition-colors">
-                    <td className="px-3.5 py-2.5 border border-slate-300 text-slate-900">
-                      <div className="font-semibold">{row.supplierName}</div>
-                      {row.supplierId != null && (
-                        <div className="text-[10px] font-mono text-slate-500">Supplier #{row.supplierId}</div>
-                      )}
-                    </td>
-                    <td className="px-3.5 py-2.5 border border-slate-300 font-mono text-[11px] text-slate-800 whitespace-nowrap">
-                      {row.psrId != null ? `#${row.psrId} • ${row.psrCode}` : '—'}
-                    </td>
-                    <td className="px-3.5 py-2.5 border border-slate-300 font-semibold text-slate-900">
-                      <div>{row.psrName}</div>
-                      {row.psrPhone && <div className="text-[10px] font-normal text-slate-500">{row.psrPhone}</div>}
-                    </td>
-                    <td className="px-3.5 py-2.5 border border-slate-300 text-slate-700">
-                      {row.assignedArea}
-                    </td>
-                    <td className="px-3.5 py-2.5 border border-slate-300 font-semibold text-[#1B4332]">
-                      {row.subRoute}
-                    </td>
-                    <td className="px-3.5 py-2.5 border border-slate-300 text-slate-900">
-                      {row.outletId != null ? (
-                        <div>
-                          <span className="font-mono text-[11px] text-slate-500 mr-1.5">#{row.outletId}</span>
-                          <span className="font-semibold">{row.outletName}</span>
-                        </div>
-                      ) : (
-                        <span className="italic text-slate-400">{row.outletName}</span>
-                      )}
-                    </td>
-                    <td className="px-3.5 py-2.5 border border-slate-300 text-slate-600 text-[11px]">
-                      <div>{row.outletAddress}</div>
-                      {row.outletPhone !== '—' && <div className="text-slate-500">{row.outletPhone}</div>}
-                    </td>
-                    <td className="px-3.5 py-2.5 border border-slate-300 text-center whitespace-nowrap">
-                      <span
-                        className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase ${
-                          row.psrStatus === 'ACTIVE'
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : row.psrStatus === 'VACANT'
-                            ? 'bg-amber-100 text-amber-800'
-                            : 'bg-slate-200 text-slate-700'
-                        }`}
-                      >
-                        {row.psrStatus}
-                      </span>
-                    </td>
-                  </tr>
-                ))
+                filteredPsrs.map((p: any) => {
+                  const routes = parseSubRoutes(p.sub_route);
+                  const outletCount = getOutletCountForRoutes(routes, Number(p.id));
+                  return (
+                    <tr key={p.id} className="hover:bg-emerald-50/40 transition-colors">
+                      <td className="px-3.5 py-2.5 border border-slate-300 font-mono font-bold text-[#1B4332] whitespace-nowrap">
+                        #{p.id} • {p.psr_code || `PSR-${p.id}`}
+                      </td>
+                      <td className="px-3.5 py-2.5 border border-slate-300">
+                        <div className="font-semibold text-slate-900">{p.name}</div>
+                        {p.phone && <div className="text-[10px] font-mono text-slate-500">{p.phone}</div>}
+                      </td>
+                      <td className="px-3.5 py-2.5 border border-slate-300">
+                        {routes.length === 0 ? (
+                          <span className="text-[11px] text-slate-400 italic">Unassigned</span>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5">
+                            {routes.map((r) => (
+                              <span
+                                key={r}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] font-semibold text-[#1B4332]"
+                              >
+                                <MapPin className="w-3 h-3 shrink-0" />
+                                {r}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </td>
+                      <td className="px-3.5 py-2.5 border border-slate-300 text-center font-mono font-bold text-slate-900">
+                        {routes.length}
+                      </td>
+                      <td className="px-3.5 py-2.5 border border-slate-300 text-center font-mono font-bold text-[#1B4332]">
+                        {outletCount}
+                      </td>
+                      <td className="px-3.5 py-2.5 border border-slate-300 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => handleSelectPsr(String(p.id))}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-100 border border-slate-300 text-[11px] font-bold text-slate-800 cursor-pointer transition"
+                        >
+                          <Edit2 className="w-3 h-3" />
+                          <span>Edit Sub-Routes</span>
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

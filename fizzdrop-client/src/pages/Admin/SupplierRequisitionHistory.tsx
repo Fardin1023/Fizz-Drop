@@ -7,9 +7,12 @@ import {
   Search,
   X,
   FileSpreadsheet,
+  FileText,
   RefreshCw,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
+  ChevronUp,
   ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
@@ -86,6 +89,8 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
   // Calendar popover
   const [openCalendar, setOpenCalendar] = useState<'start' | 'end' | null>(null);
   const [calendarMonth, setCalendarMonth] = useState<Date>(() => new Date());
+  const [expandedDeliveryKeys, setExpandedDeliveryKeys] = useState<Record<string, boolean>>({});
+  const [deliveryReturns, setDeliveryReturns] = useState<any[]>([]);
 
   const fetchAllOrderHistory = async (silent = false) => {
     if (!silent) setLoading(true);
@@ -94,13 +99,18 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
       const uid = user?.user_id || 4;
       const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
 
-      const [reqRes, dispRes, soRes, teamRes, prodRes] = await Promise.all([
+      const [reqRes, dispRes, soRes, teamRes, prodRes, retRes] = await Promise.all([
         fetch(`http://localhost:8080/api/inventory/supplier/outlet-requisitions?userId=${uid}`, { headers }),
         fetch(`http://localhost:8080/api/v1/delivery/dispatches?userId=${uid}`, { headers }),
         fetch(`http://localhost:8080/api/v1/supplier/sales-officers?userId=${uid}`, { headers }),
         fetch(`http://localhost:8080/api/v1/delivery/teams?userId=${uid}`, { headers }),
         fetch(`http://localhost:8080/api/products?userId=${uid}`),
+        fetch(`http://localhost:8080/api/v1/delivery/returns?userId=${uid}`, { headers }),
       ]);
+      if (retRes.ok) {
+        const retRows = await retRes.json();
+        setDeliveryReturns(Array.isArray(retRows) ? retRows : []);
+      }
 
       const prodData = prodRes.ok ? await prodRes.json() : [];
       const prodMap = new Map<number, { name: string; size_volume: string; sku: string }>();
@@ -247,7 +257,11 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
               size_volume: String(it.size_volume || pMeta?.size_volume || 'Standard'),
               sku: String(it.sku || pMeta?.sku || `SKU-${pid}`),
               delivered_cases: casesDelivered,
-              unit_price: Number(it.unit_price ?? 0),
+              unit_price: Number(
+                it.unit_price ||
+                  (it.total_amount && casesDelivered > 0 ? Number(it.total_amount) / casesDelivered : 0) ||
+                  0
+              ),
               stop_status: stopStatus,
             });
           });
@@ -406,6 +420,58 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
     });
   }, [deliveries, selectedOutlet, selectedSubRoute, selectedTeamId, selectedProductId, selectedSize, startDate, endDate, searchQuery]);
 
+  const groupedDeliveries = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        group_key: string;
+        dispatch_id: number;
+        dispatch_code: string;
+        delivery_date: string;
+        delivery_team_id: number;
+        team_name: string;
+        sales_officer_id: number | null;
+        outlet_id: number | null;
+        outlet_name: string;
+        sub_route: string;
+        stop_status: string;
+        total_cases: number;
+        total_oz: number;
+        total_worth: number;
+        items: DeliveryOutletRow[];
+      }
+    >();
+    filteredDeliveries.forEach((d) => {
+      const gKey = `${d.dispatch_code || d.dispatch_id}__${d.outlet_id ?? d.outlet_name}`;
+      let grp = map.get(gKey);
+      if (!grp) {
+        grp = {
+          group_key: gKey,
+          dispatch_id: d.dispatch_id,
+          dispatch_code: d.dispatch_code,
+          delivery_date: d.delivery_date,
+          delivery_team_id: d.delivery_team_id,
+          team_name: d.team_name,
+          sales_officer_id: d.sales_officer_id,
+          outlet_id: d.outlet_id,
+          outlet_name: d.outlet_name,
+          sub_route: d.sub_route,
+          stop_status: d.stop_status,
+          total_cases: 0,
+          total_oz: 0,
+          total_worth: 0,
+          items: [],
+        };
+        map.set(gKey, grp);
+      }
+      grp.items.push(d);
+      grp.total_cases += Number(d.delivered_cases || 0);
+      grp.total_oz += calculateTotalOunces(d.delivered_cases, d.size_volume);
+      grp.total_worth += Number(d.delivered_cases || 0) * Number(d.unit_price || 0);
+    });
+    return Array.from(map.values());
+  }, [filteredDeliveries]);
+
   const deliveryTotals = useMemo(() => {
     return filteredDeliveries.reduce(
       (acc, d) => {
@@ -442,33 +508,176 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
   };
 
   const handleExportCSV = () => {
-    let csv = 'data:text/csv;charset=utf-8,';
-    csv += '"Delivery Date","Dispatch Code","Delivery Team ID","Delivery Team","Vehicle","Sub-Route","Outlet","Product ID","Product Name","Size","Cases Delivered","Status"\n';
-    filteredDeliveries.forEach((d) => {
-      csv += [
-        d.delivery_date ? new Date(d.delivery_date).toLocaleDateString('en-GB') : '',
-        d.dispatch_code,
-        d.delivery_team_id,
-        d.team_name,
-        d.vehicle_registration_no,
-        d.sub_route || '',
-        d.outlet_name,
-        d.product_id,
-        d.product_name,
-        `${formatOunces(d.size_volume)} (${d.size_volume})`,
-        d.delivered_cases,
-        d.stop_status,
-      ]
-        .map((c) => `"${c}"`)
-        .join(',') + '\n';
+    const headers = [
+      'Delivery Day',
+      'Dispatch Code',
+      'Delivery Team',
+      'SO ID',
+      'Outlet Delivered To',
+      'Sub-Route',
+      'Product ID',
+      'Product Name',
+      'Size',
+      'Cases Delivered',
+      'Quantity Oz',
+      'Rate / Case (BDT)',
+      'Amount (BDT)',
+      'Status',
+    ];
+    const escapeCell = (val: any) => `"${String(val ?? '').replace(/"/g, '""')}"`;
+    const lines: string[] = [headers.map(escapeCell).join(',')];
+
+    groupedDeliveries.forEach((grp) => {
+      const dateStr = grp.delivery_date ? new Date(grp.delivery_date).toLocaleDateString('en-GB') : '';
+      const teamLabel = `Team #${grp.delivery_team_id} — ${grp.team_name}`;
+      const soLabel = grp.sales_officer_id ? `SO #${grp.sales_officer_id}` : '—';
+      grp.items.forEach((it) => {
+        const cases = Number(it.delivered_cases || 0);
+        const oz = calculateTotalOunces(cases, it.size_volume);
+        const rate = Number(it.unit_price || 0);
+        const amt = cases * rate;
+        lines.push(
+          [
+            dateStr,
+            grp.dispatch_code,
+            teamLabel,
+            soLabel,
+            grp.outlet_name,
+            grp.sub_route || '',
+            it.product_id,
+            it.product_name,
+            `${formatOunces(it.size_volume)} (${it.size_volume || ''})`,
+            cases,
+            `${oz.toFixed(1)} oz`,
+            rate.toFixed(2),
+            amt.toFixed(2),
+            grp.stop_status,
+          ]
+            .map(escapeCell)
+            .join(',')
+        );
+      });
     });
 
+    lines.push(
+      [
+        `TOTAL (${groupedDeliveries.length} drops)`,
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
+        deliveryTotals.cases,
+        `${deliveryTotals.oz.toFixed(1)} oz`,
+        '',
+        deliveryTotals.worth.toFixed(2),
+        '',
+      ]
+        .map(escapeCell)
+        .join(',')
+    );
+
+    const blob = new Blob(['\uFEFF' + lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodeURI(csv));
+    link.href = url;
     link.setAttribute('download', `supplier-outlet-history-${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const handleExportPDF = () => {
+    const escapeHtml = (val: any) =>
+      String(val ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+
+    const rowsHtml = groupedDeliveries
+      .map((grp) => {
+        const dateStr = grp.delivery_date ? new Date(grp.delivery_date).toLocaleDateString('en-GB') : '—';
+        const soLabel = grp.sales_officer_id ? `SO #${grp.sales_officer_id}` : '—';
+        const productsSummary = grp.items
+          .map((it) => {
+            const sub = Number(it.delivered_cases || 0) * Number(it.unit_price || 0);
+            return `${escapeHtml(it.product_name)} (${escapeHtml(it.size_volume || '—')}): ${Number(it.delivered_cases || 0)} cs @ ৳${Number(it.unit_price || 0).toFixed(2)} = ৳${sub.toFixed(2)}`;
+          })
+          .join('<br/>');
+        return `
+          <tr>
+            <td>${escapeHtml(dateStr)}</td>
+            <td>Team #${escapeHtml(grp.delivery_team_id)} — ${escapeHtml(grp.team_name)}</td>
+            <td>${escapeHtml(soLabel)}</td>
+            <td>${escapeHtml(grp.outlet_name)}</td>
+            <td><strong>${grp.total_cases.toLocaleString()} cases</strong><div style="font-size:10px;color:#475569;margin-top:2px;">${productsSummary}</div></td>
+            <td>${escapeHtml(grp.sub_route)}</td>
+            <td style="text-align:right">${grp.total_oz.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} oz</td>
+            <td style="text-align:right"><strong>৳${grp.total_worth.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong></td>
+            <td style="text-align:center">${escapeHtml(grp.stop_status)}</td>
+          </tr>`;
+      })
+      .join('');
+
+    const html = `<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>Supplier Outlet History Report</title>
+  <style>
+    body { font-family: Arial, sans-serif; padding: 20px; color: #0f172a; }
+    h1 { font-size: 16px; margin: 0 0 4px; color: #1b4332; }
+    p { font-size: 11px; color: #475569; margin: 0 0 12px; }
+    table { width: 100%; border-collapse: collapse; font-size: 11px; }
+    th { background: #1b4332; color: #fff; padding: 7px 6px; border: 1px solid #2d5a45; text-align: left; }
+    td { padding: 6px; border: 1px solid #cbd5e1; vertical-align: top; }
+    tfoot td { background: #ecfdf5; font-weight: bold; }
+    @media print { body { padding: 0; } }
+  </style>
+</head>
+<body>
+  <h1>Stock Delivered to Outlets via Delivery Teams</h1>
+  <p>Generated on ${new Date().toLocaleString()} • ${groupedDeliveries.length} drops • ${deliveryTotals.cases.toLocaleString()} cases • ৳${deliveryTotals.worth.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+  <table>
+    <thead>
+      <tr>
+        <th>Delivery Day</th>
+        <th>Delivery Team</th>
+        <th>SO ID</th>
+        <th>Outlet Delivered To</th>
+        <th>Order Quantity &amp; Breakdown</th>
+        <th>Sub-Route</th>
+        <th style="text-align:right">Quantity Oz</th>
+        <th style="text-align:right">Amount (৳)</th>
+        <th style="text-align:center">Status</th>
+      </tr>
+    </thead>
+    <tbody>${rowsHtml || '<tr><td colspan="9" style="text-align:center">No records found</td></tr>'}</tbody>
+    <tfoot>
+      <tr>
+        <td colspan="4">TOTAL (${groupedDeliveries.length} outlet deliveries)</td>
+        <td>${deliveryTotals.cases.toLocaleString()} cases</td>
+        <td></td>
+        <td style="text-align:right">${deliveryTotals.oz.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} oz</td>
+        <td style="text-align:right">৳${deliveryTotals.worth.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</td>
+        <td></td>
+      </tr>
+    </tfoot>
+  </table>
+  <script>window.onload = function() { window.print(); };</script>
+</body>
+</html>`;
+
+    const win = window.open('', '_blank', 'width=1100,height=750');
+    if (win) {
+      win.document.open();
+      win.document.write(html);
+      win.document.close();
+    }
   };
 
   return (
@@ -476,7 +685,7 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
       {/* Segmented Date Buttons + Filter Controls (SO ID, Delivery Team ID, Product ID, Size, Calendar) */}
       <div className="bg-white rounded-2xl border border-emerald-200/80 shadow-xs p-4 space-y-3.5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-          <div className="inline-flex rounded-lg border border-slate-200 bg-white overflow-hidden self-start">
+          <div className="inline-flex flex-wrap rounded-lg border border-slate-200 bg-white overflow-hidden self-start">
             {([
               { key: 'ALL', label: 'View All' },
               { key: 'TODAY', label: 'Today' },
@@ -514,6 +723,14 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
             >
               <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" />
               <span>Export CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleExportPDF}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-emerald-50 text-zinc-800 font-semibold text-xs border border-slate-200 transition-all cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5 text-rose-700" />
+              <span>Export PDF</span>
             </button>
             <button
               type="button"
@@ -869,87 +1086,278 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
                 </p>
               </div>
               <span className="text-xs font-mono font-bold text-emerald-900 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
-                {filteredDeliveries.length} drops • {deliveryTotals.cases.toLocaleString()} cases delivered
+                {groupedDeliveries.length} drops • {deliveryTotals.cases.toLocaleString()} cases delivered • ৳{deliveryTotals.worth.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
             </div>
 
-            <div className="overflow-x-auto border border-slate-300">
+            {/* Mobile Card Layout (No Horizontal Scrollbar) */}
+            <div className="md:hidden space-y-3">
+              {groupedDeliveries.length === 0 ? (
+                <div className="py-8 px-4 text-center text-xs text-slate-500 border border-slate-200 rounded-xl bg-slate-50/50">
+                  No outlet delivery records match the selected filters.
+                </div>
+              ) : (
+                <>
+                  {groupedDeliveries.map((grp) => {
+                    const isBulk = grp.items.length > 1;
+                    const isExpanded = !!expandedDeliveryKeys[grp.group_key];
+                    return (
+                      <div
+                        key={`mob-${grp.group_key}`}
+                        className="rounded-xl border border-emerald-200 bg-emerald-50/20 p-3.5 space-y-2.5"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-mono text-slate-500">
+                              {grp.delivery_date ? new Date(grp.delivery_date).toLocaleDateString('en-GB') : '—'} •{' '}
+                              {grp.sales_officer_id ? `SO #${grp.sales_officer_id}` : '—'}
+                            </div>
+                            <div className="text-sm font-bold text-zinc-900 leading-snug mt-0.5">
+                              {grp.outlet_name}
+                            </div>
+                          </div>
+                          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-900 border border-emerald-200 shrink-0">
+                            {grp.stop_status}
+                          </span>
+                        </div>
+
+                        <div className="text-xs text-slate-700 space-y-0.5">
+                          <div>
+                            <span className="font-semibold text-zinc-900">
+                              Team #{grp.delivery_team_id} — {grp.team_name}
+                            </span>
+                          </div>
+                          <div className="font-mono text-[11px] text-[#1B4332]">{grp.sub_route}</div>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2 bg-white rounded-xl p-2.5 border border-emerald-200/80 text-xs">
+                          <div>
+                            <div className="text-[10px] text-slate-500 font-semibold">Cases</div>
+                            <div className="font-mono font-bold text-zinc-900">
+                              {grp.total_cases.toLocaleString()} cs
+                            </div>
+                          </div>
+                          <div>
+                            <div className="text-[10px] text-slate-500 font-semibold">Quantity Oz</div>
+                            <div className="font-mono font-bold text-[#1B4332]">
+                              {grp.total_oz.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} oz
+                            </div>
+                          </div>
+                          <div className="text-right">
+                            <div className="text-[10px] text-slate-500 font-semibold">Amount</div>
+                            <div className="font-mono font-black text-zinc-900">
+                              ৳{grp.total_worth.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </div>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedDeliveryKeys((prev) => ({
+                              ...prev,
+                              [grp.group_key]: !prev[grp.group_key],
+                            }))
+                          }
+                          className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-emerald-50 border border-emerald-200 text-xs font-mono font-bold text-[#1B4332] cursor-pointer transition"
+                        >
+                          <span>
+                            {isExpanded ? 'Hide' : 'View'} Product Breakdown
+                            {isBulk ? ` (${grp.items.length} products)` : ''}
+                          </span>
+                          {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                        </button>
+
+                        {isExpanded && (
+                          <div className="rounded-lg bg-white border border-emerald-200 divide-y divide-slate-100">
+                            {grp.items.map((it, i) => {
+                              const sub = Number(it.delivered_cases || 0) * Number(it.unit_price || 0);
+                              return (
+                                <div key={`mob-it-${grp.group_key}-${it.product_id}-${i}`} className="p-2.5 text-xs space-y-1">
+                                  <div className="flex items-start justify-between gap-2">
+                                    <span className="font-semibold text-zinc-900">
+                                      #{it.product_id} — {it.product_name}
+                                    </span>
+                                    <span className="font-mono text-[11px] text-slate-500 shrink-0">
+                                      {it.size_volume || '—'}
+                                    </span>
+                                  </div>
+                                  <div className="flex items-center justify-between text-[11px] font-mono text-slate-600">
+                                    <span>
+                                      {it.delivered_cases.toLocaleString()} cs • {formatTotalOunces(it.delivered_cases, it.size_volume)}
+                                    </span>
+                                    <span className="font-bold text-[#1B4332]">
+                                      ৳{sub.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    </span>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+
+                  <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3 flex items-center justify-between text-xs font-mono font-black text-zinc-900">
+                    <span>TOTAL ({groupedDeliveries.length} drops)</span>
+                    <span>
+                      {deliveryTotals.cases.toLocaleString()} cs • ৳{deliveryTotals.worth.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* Desktop Table Layout */}
+            <div className="hidden md:block overflow-x-auto border border-slate-300">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="bg-[#1B4332] text-white">
                     <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">Delivery Day</th>
-                    <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">Dispatch Code</th>
                     <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Delivery Team (ID &amp; Name)</th>
                     <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">SO ID</th>
                     <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Outlet Delivered To</th>
+                    <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Order Quantity</th>
                     <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Sub-Route</th>
-                    <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Product (ID, Name &amp; Size)</th>
-                    <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Delivered</th>
                     <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Quantity Oz</th>
+                    <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Amount (৳)</th>
                     <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-center whitespace-nowrap">Status</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredDeliveries.length === 0 ? (
+                  {groupedDeliveries.length === 0 ? (
                     <tr>
-                      <td colSpan={10} className="py-8 px-4 text-center text-xs text-slate-500 border border-slate-300">
+                      <td colSpan={9} className="py-8 px-4 text-center text-xs text-slate-500 border border-slate-300">
                         No outlet delivery records match the selected filters.
                       </td>
                     </tr>
                   ) : (
-                    filteredDeliveries.map((d, idx) => (
-                      <tr key={`${d.dispatch_id}-${d.outlet_id}-${d.product_id}-${idx}`} className="hover:bg-emerald-50/40 transition-colors">
-                        <td className="py-2 px-3 font-mono text-zinc-900 border border-slate-300 whitespace-nowrap">
-                          {d.delivery_date ? new Date(d.delivery_date).toLocaleDateString('en-GB') : '—'}
-                        </td>
-                        <td className="py-2 px-3 font-mono font-bold text-[#1B4332] border border-slate-300 whitespace-nowrap">
-                          {d.dispatch_code}
-                        </td>
-                        <td className="py-2 px-3 border border-slate-300">
-                          <div className="font-semibold text-zinc-900">
-                            Team #{d.delivery_team_id} — {d.team_name}
-                          </div>
-                        </td>
-                        <td className="py-2 px-3 font-mono font-semibold text-slate-700 border border-slate-300 whitespace-nowrap">
-                          {d.sales_officer_id ? `SO #${d.sales_officer_id}` : '—'}
-                        </td>
-                        <td className="py-2 px-3 font-semibold text-zinc-900 border border-slate-300">
-                          {d.outlet_name}
-                        </td>
-                        <td className="py-2 px-3 font-mono text-[11px] text-[#1B4332] border border-slate-300 whitespace-nowrap">
-                          {d.sub_route}
-                        </td>
-                        <td className="py-2 px-3 border border-slate-300">
-                          <div className="font-semibold text-zinc-900">
-                            #{d.product_id} — {d.product_name}
-                          </div>
-                        </td>
-                        <td className="py-2 px-3 text-right font-mono font-bold text-zinc-900 border border-slate-300 whitespace-nowrap">
-                          {d.delivered_cases.toLocaleString()} cases
-                        </td>
-                        <td className="py-2 px-3 text-right font-mono font-bold text-[#1B4332] border border-slate-300 whitespace-nowrap">
-                          {formatTotalOunces(d.delivered_cases, d.size_volume)}
-                        </td>
-                        <td className="py-2 px-3 text-center border border-slate-300 whitespace-nowrap">
-                          <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-900 border border-emerald-200">
-                            {d.stop_status}
-                          </span>
-                        </td>
-                      </tr>
-                    ))
+                    groupedDeliveries.map((grp) => {
+                      const isBulk = grp.items.length > 1;
+                      const isExpanded = !!expandedDeliveryKeys[grp.group_key];
+                      return (
+                        <React.Fragment key={grp.group_key}>
+                          <tr className="hover:bg-emerald-50/40 transition-colors">
+                            <td className="py-2 px-3 font-mono text-zinc-900 border border-slate-300 whitespace-nowrap">
+                              {grp.delivery_date ? new Date(grp.delivery_date).toLocaleDateString('en-GB') : '—'}
+                            </td>
+                            <td className="py-2 px-3 border border-slate-300">
+                              <div className="font-semibold text-zinc-900">
+                                Team #{grp.delivery_team_id} — {grp.team_name}
+                              </div>
+                            </td>
+                            <td className="py-2 px-3 font-mono font-semibold text-slate-700 border border-slate-300 whitespace-nowrap">
+                              {grp.sales_officer_id ? `SO #${grp.sales_officer_id}` : '—'}
+                            </td>
+                            <td className="py-2 px-3 font-semibold text-zinc-900 border border-slate-300">
+                              {grp.outlet_name}
+                            </td>
+                            <td className="py-2 px-3 border border-slate-300 whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedDeliveryKeys((prev) => ({
+                                    ...prev,
+                                    [grp.group_key]: !prev[grp.group_key],
+                                  }))
+                                }
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-xs font-mono font-bold text-[#1B4332] cursor-pointer transition"
+                                title="Click to view product name, size & price breakdown"
+                              >
+                                <span>
+                                  {grp.total_cases.toLocaleString()} cases
+                                  {isBulk ? ` (${grp.items.length} products)` : ''}
+                                </span>
+                                {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                              </button>
+                            </td>
+                            <td className="py-2 px-3 font-mono text-[11px] text-[#1B4332] border border-slate-300 whitespace-nowrap">
+                              {grp.sub_route}
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono font-bold text-[#1B4332] border border-slate-300 whitespace-nowrap">
+                              {grp.total_oz.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} oz
+                            </td>
+                            <td className="py-2 px-3 text-right font-mono font-black text-zinc-900 border border-slate-300 whitespace-nowrap">
+                              ৳{grp.total_worth.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </td>
+                            <td className="py-2 px-3 text-center border border-slate-300 whitespace-nowrap">
+                              <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-900 border border-emerald-200">
+                                {grp.stop_status}
+                              </span>
+                            </td>
+                          </tr>
+                          {isExpanded && (
+                            <tr className="bg-emerald-50/30">
+                              <td colSpan={9} className="p-3 border border-slate-300">
+                                <div className="rounded-xl bg-white border border-emerald-200 overflow-hidden">
+                                  <div className="px-3 py-2 bg-emerald-50 border-b border-emerald-200 flex items-center justify-between text-[11px] font-bold text-[#1B4332]">
+                                    <span>Delivery Breakdown — {grp.dispatch_code} ({grp.outlet_name})</span>
+                                    <span className="font-mono">
+                                      {grp.total_cases.toLocaleString()} cases • Total: ৳{grp.total_worth.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                    </span>
+                                  </div>
+                                  <table className="w-full text-left text-[11px] border-collapse">
+                                    <thead className="bg-slate-50 text-[10px] uppercase text-slate-600 border-b border-slate-200">
+                                      <tr>
+                                        <th className="py-1.5 px-3">Product</th>
+                                        <th className="py-1.5 px-3">Size</th>
+                                        <th className="py-1.5 px-3 text-right">Cases</th>
+                                        <th className="py-1.5 px-3 text-right">Quantity Oz</th>
+                                        <th className="py-1.5 px-3 text-right">Rate / Case</th>
+                                        <th className="py-1.5 px-3 text-right">Subtotal</th>
+                                      </tr>
+                                    </thead>
+                                    <tbody className="divide-y divide-slate-100">
+                                      {grp.items.map((it, i) => {
+                                        const sub = Number(it.delivered_cases || 0) * Number(it.unit_price || 0);
+                                        return (
+                                          <tr key={`${grp.group_key}-it-${it.product_id}-${i}`} className="hover:bg-slate-50">
+                                            <td className="py-1.5 px-3 font-semibold text-zinc-900">
+                                              #{it.product_id} — {it.product_name}
+                                            </td>
+                                            <td className="py-1.5 px-3 font-mono text-slate-500">{it.size_volume || '—'}</td>
+                                            <td className="py-1.5 px-3 text-right font-mono font-bold text-zinc-900">
+                                              {it.delivered_cases.toLocaleString()} cs
+                                            </td>
+                                            <td className="py-1.5 px-3 text-right font-mono text-[#1B4332]">
+                                              {formatTotalOunces(it.delivered_cases, it.size_volume)}
+                                            </td>
+                                            <td className="py-1.5 px-3 text-right font-mono text-slate-700">
+                                              ৳{Number(it.unit_price || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                            </td>
+                                            <td className="py-1.5 px-3 text-right font-mono font-bold text-[#1B4332]">
+                                              ৳{sub.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                            </td>
+                                          </tr>
+                                        );
+                                      })}
+                                    </tbody>
+                                  </table>
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </React.Fragment>
+                      );
+                    })
                   )}
                 </tbody>
-                {filteredDeliveries.length > 0 && (
+                {groupedDeliveries.length > 0 && (
                   <tfoot>
                     <tr className="bg-emerald-50 font-mono text-xs font-black text-zinc-900">
-                      <td colSpan={7} className="py-2 px-3 border border-slate-300 uppercase text-[10px]">
-                        Total ({filteredDeliveries.length} outlet deliveries)
+                      <td colSpan={4} className="py-2 px-3 border border-slate-300 uppercase text-[10px]">
+                        Total ({groupedDeliveries.length} outlet deliveries)
                       </td>
-                      <td className="py-2 px-3 text-right border border-slate-300 whitespace-nowrap">
+                      <td className="py-2 px-3 border border-slate-300 whitespace-nowrap">
                         {deliveryTotals.cases.toLocaleString()} cases
                       </td>
+                      <td className="py-2 px-3 border border-slate-300" />
                       <td className="py-2 px-3 text-right border border-slate-300 whitespace-nowrap text-[#1B4332]">
                         {deliveryTotals.oz.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} oz
+                      </td>
+                      <td className="py-2 px-3 text-right border border-slate-300 whitespace-nowrap text-zinc-900">
+                        ৳{deliveryTotals.worth.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </td>
                       <td className="py-2 px-3 border border-slate-300" />
                     </tr>
@@ -958,6 +1366,69 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
               </table>
             </div>
           </div>
+
+          {/* Returned Cases to Depot (Partial Outlet Deliveries) */}
+          {deliveryReturns.length > 0 && (
+            <div className="bg-white rounded-2xl border border-amber-200 shadow-xs p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-black text-zinc-900">
+                    Returned Cases to Supplier Depot (Partial Deliveries)
+                  </h2>
+                  <p className="text-[11px] text-slate-500">
+                    Cases not accepted by outlets at delivery and automatically returned to your depot stock &amp; wallet.
+                  </p>
+                </div>
+                <span className="text-xs font-mono font-bold text-amber-900 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
+                  {deliveryReturns.length} returns • {deliveryReturns.reduce((s, r) => s + Number(r.returned_cases || 0), 0)} cases returned
+                </span>
+              </div>
+              <div className="overflow-x-auto border border-slate-300">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-amber-900 text-white">
+                      <th className="py-2.5 px-3 font-bold border border-amber-800 whitespace-nowrap">Return Date</th>
+                      <th className="py-2.5 px-3 font-bold border border-amber-800 whitespace-nowrap">Dispatch</th>
+                      <th className="py-2.5 px-3 font-bold border border-amber-800">Driver &amp; Vehicle</th>
+                      <th className="py-2.5 px-3 font-bold border border-amber-800">Outlet</th>
+                      <th className="py-2.5 px-3 font-bold border border-amber-800">Product</th>
+                      <th className="py-2.5 px-3 font-bold border border-amber-800 text-right">Ordered</th>
+                      <th className="py-2.5 px-3 font-bold border border-amber-800 text-right">Delivered</th>
+                      <th className="py-2.5 px-3 font-bold border border-amber-800 text-right">Returned</th>
+                      <th className="py-2.5 px-3 font-bold border border-amber-800 text-right">Returned Amount</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {deliveryReturns.map((r: any) => (
+                      <tr key={r.id} className="hover:bg-amber-50/40">
+                        <td className="py-2 px-3 font-mono border border-slate-300 whitespace-nowrap">
+                          {r.returned_at ? new Date(r.returned_at).toLocaleDateString('en-GB') : '—'}
+                        </td>
+                        <td className="py-2 px-3 font-mono font-bold text-amber-900 border border-slate-300 whitespace-nowrap">
+                          {r.dispatch_code || '—'}
+                        </td>
+                        <td className="py-2 px-3 border border-slate-300">
+                          <div className="font-semibold text-zinc-900">{r.driver_name || 'Driver'}</div>
+                          <div className="text-[10px] font-mono text-slate-500">{r.vehicle_reg_no || ''}</div>
+                        </td>
+                        <td className="py-2 px-3 font-semibold text-zinc-900 border border-slate-300">{r.outlet_name}</td>
+                        <td className="py-2 px-3 border border-slate-300">
+                          <div className="font-semibold text-zinc-900">{r.product_name}</div>
+                          <div className="text-[10px] font-mono text-slate-500">{r.size_volume || ''}</div>
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono border border-slate-300">{Number(r.ordered_cases || 0)} cs</td>
+                        <td className="py-2 px-3 text-right font-mono text-emerald-700 font-bold border border-slate-300">{Number(r.delivered_cases || 0)} cs</td>
+                        <td className="py-2 px-3 text-right font-mono text-rose-700 font-black border border-slate-300">+{Number(r.returned_cases || 0)} cs</td>
+                        <td className="py-2 px-3 text-right font-mono font-bold text-amber-900 border border-slate-300 whitespace-nowrap">
+                          ৳{Number(r.returned_amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </>
       )}
     </div>

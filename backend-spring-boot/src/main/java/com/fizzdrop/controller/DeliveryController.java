@@ -1150,6 +1150,128 @@ public class DeliveryController {
                         confirmedProductName = it.get("product_name").toString();
                     }
 
+                    // Partial delivery return handling: if outlet took fewer cases than dispatched, return remainder to supplier stock
+                    int returnedCases = Math.max(0, defaultCases - itemCases);
+                    if (returnedCases > 0 && !Boolean.TRUE.equals(it.get("return_processed"))) {
+                        it.put("returned_cases", returnedCases);
+                        it.put("return_processed", true);
+                        try {
+                            Long retProdId = it.get("product_id") != null ? Long.parseLong(it.get("product_id").toString()) : null;
+                            Long retReqId = it.get("requisition_id") != null ? Long.parseLong(it.get("requisition_id").toString()) : null;
+                            String retReqCode = it.get("requisition_code") != null ? it.get("requisition_code").toString() : null;
+                            Long retSoId = it.get("sales_officer_id") != null ? Long.parseLong(it.get("sales_officer_id").toString()) : null;
+                            BigDecimal unitPrice = it.get("unit_price") != null ? new BigDecimal(it.get("unit_price").toString()) : BigDecimal.ZERO;
+                            if (unitPrice.compareTo(BigDecimal.ZERO) <= 0 && retProdId != null) {
+                                Product p = productRepository.findById(retProdId).orElse(null);
+                                if (p != null) {
+                                    unitPrice = p.getOutletPrice() != null ? p.getOutletPrice() : (p.getBasePrice() != null ? p.getBasePrice() : BigDecimal.ZERO);
+                                }
+                            }
+                            BigDecimal returnedAmount = unitPrice.multiply(BigDecimal.valueOf(returnedCases));
+                            BigDecimal deliveredAmount = unitPrice.multiply(BigDecimal.valueOf(itemCases));
+
+                            SupplierProfile sp = supplierProfileRepository.findById(supplierId).orElse(null);
+                            Long supDistId = (sp != null && sp.getPrimaryDistrictId() != null) ? sp.getPrimaryDistrictId() : 1L;
+                            String supName = sp != null ? sp.getBusinessName() : ("Supplier #" + supplierId);
+
+                            // 1. Return remaining cases back to Supplier's depot stock (district_inventory)
+                            if (retProdId != null) {
+                                int invUpd = jdbcTemplate.update(
+                                    "UPDATE district_inventory SET current_stock = COALESCE(current_stock, 0) + ? WHERE district_id = ? AND product_id = ?",
+                                    returnedCases, supDistId, retProdId
+                                );
+                                if (invUpd == 0) {
+                                    jdbcTemplate.update(
+                                        "INSERT INTO district_inventory (district_id, product_id, current_stock, reserved_stock) VALUES (?, ?, ?, 0)",
+                                        supDistId, retProdId, returnedCases
+                                    );
+                                }
+                            }
+
+                            // 2. Update outlet_requisitions & psr_orders to reflect actual delivered cases & amount
+                            if (retReqId != null) {
+                                jdbcTemplate.update(
+                                    "UPDATE outlet_requisitions SET quantity = ?, total_amount = ?, updated_date = NOW() WHERE id = ?",
+                                    itemCases, deliveredAmount, retReqId
+                                );
+                            }
+                            if (retReqCode != null && !retReqCode.isEmpty()) {
+                                jdbcTemplate.update(
+                                    "UPDATE psr_orders SET quantity = ?, total_amount = ?, updated_at = NOW() WHERE order_code = ?",
+                                    itemCases, deliveredAmount, retReqCode
+                                );
+                            }
+
+                            // 3. Refund returnedAmount back to SO-allocated supplier budget & sync wallet_balance
+                            if (returnedAmount.compareTo(BigDecimal.ZERO) > 0) {
+                                int upd = 0;
+                                if (retSoId != null) {
+                                    upd = jdbcTemplate.update(
+                                        "UPDATE so_supplier_budgets SET deducted_amount = GREATEST(COALESCE(deducted_amount, 0) - ?, 0), updated_at = NOW() " +
+                                        "WHERE sales_officer_id = ? AND supplier_id = ?",
+                                        returnedAmount, retSoId, supplierId
+                                    );
+                                }
+                                if (upd == 0) {
+                                    List<Map<String, Object>> bRows = jdbcTemplate.queryForList(
+                                        "SELECT id FROM so_supplier_budgets WHERE supplier_id = ? AND COALESCE(deducted_amount, 0) > 0 ORDER BY updated_at DESC, id ASC",
+                                        supplierId
+                                    );
+                                    if (!bRows.isEmpty()) {
+                                        Long bId = ((Number) bRows.get(0).get("id")).longValue();
+                                        jdbcTemplate.update(
+                                            "UPDATE so_supplier_budgets SET deducted_amount = GREATEST(COALESCE(deducted_amount, 0) - ?, 0), updated_at = NOW() WHERE id = ?",
+                                            returnedAmount, bId
+                                        );
+                                    }
+                                }
+                                BigDecimal remWallet = jdbcTemplate.queryForObject(
+                                    "SELECT GREATEST(COALESCE(SUM(allocated_budget), 0) - COALESCE(SUM(deducted_amount), 0), 0) FROM so_supplier_budgets WHERE supplier_id = ?",
+                                    BigDecimal.class, supplierId
+                                );
+                                if (remWallet != null) {
+                                    jdbcTemplate.update("UPDATE supplier_profiles SET wallet_balance = ?, updated_at = NOW() WHERE id = ?", remWallet, supplierId);
+                                }
+                                if (retReqCode != null && !retReqCode.isEmpty()) {
+                                    jdbcTemplate.update(
+                                        "UPDATE so_budget_deduction_logs SET quantity = ?, amount = ? WHERE reference_code = ? AND supplier_id = ? AND deduction_type = 'OUTLET_DISPATCH'",
+                                        itemCases, deliveredAmount, retReqCode, supplierId
+                                    );
+                                }
+                            }
+
+                            // 4. Insert permanent return record for Supplier & Superadmin
+                            String sizeVol = it.get("size_volume") != null ? it.get("size_volume").toString() : "Standard";
+                            jdbcTemplate.update(
+                                "INSERT INTO outlet_delivery_returns (dispatch_id, dispatch_code, requisition_id, requisition_code, " +
+                                "supplier_id, supplier_name, sales_officer_id, outlet_id, outlet_name, product_id, product_name, size_volume, " +
+                                "ordered_cases, delivered_cases, returned_cases, unit_price, returned_amount, driver_name, vehicle_reg_no, notes, returned_at) " +
+                                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)",
+                                id, trip.get("dispatch_code"), retReqId, retReqCode,
+                                supplierId, supName, retSoId, targetOutletId, outletName,
+                                retProdId != null ? retProdId : 0L,
+                                !confirmedProductName.isEmpty() ? confirmedProductName : "Product",
+                                sizeVol, defaultCases, itemCases, returnedCases, unitPrice, returnedAmount,
+                                driver, regNo, notes
+                            );
+
+                            // 5. Notify Superadmin of returned cases
+                            AppNotification saNotif = new AppNotification();
+                            saNotif.setRecipientRole("SUPERADMIN");
+                            saNotif.setRecipientUserId(1L);
+                            saNotif.setTitle("Outlet Partial Delivery Return (" + returnedCases + " cs)");
+                            saNotif.setMessage("Driver " + driver + " (" + regNo + ") delivered " + itemCases + " of " + defaultCases +
+                                    " cases of " + (!confirmedProductName.isEmpty() ? confirmedProductName : "product") +
+                                    " to " + outletName + " and returned " + returnedCases + " case(s) (৳" + returnedAmount + ") to " + supName + " depot.");
+                            saNotif.setType("DELIVERY_RETURN_TO_DEPOT");
+                            saNotif.setReferenceCode((String) trip.get("dispatch_code"));
+                            saNotif.setReferenceId(id);
+                            notificationRepository.save(saNotif);
+                        } catch (Exception ex) {
+                            System.err.println("[DeliveryController] Partial return processing error: " + ex.getMessage());
+                        }
+                    }
+
                     // Sync outlet_requisitions status to DELIVERED when driver delivers the stop
                     try {
                         Long reqId = it.get("requisition_id") != null ? Long.parseLong(it.get("requisition_id").toString()) : null;
@@ -1454,7 +1576,7 @@ public class DeliveryController {
                                 if (spOpt.isPresent() && spOpt.get().getPrimaryDistrictId() != null) {
                                     Long distId = spOpt.get().getPrimaryDistrictId();
                                     jdbcTemplate.update(
-                                        "UPDATE district_inventory SET current_stock = GREATEST(0, current_stock - ?), updated_at = NOW() WHERE district_id = ? AND product_id = ?",
+                                        "UPDATE district_inventory SET current_stock = GREATEST(0, current_stock - ?) WHERE district_id = ? AND product_id = ?",
                                         freeQ, distId, freePId
                                     );
                                 }
@@ -1470,7 +1592,7 @@ public class DeliveryController {
                         if (spOpt.isPresent() && spOpt.get().getPrimaryDistrictId() != null) {
                             Long distId = spOpt.get().getPrimaryDistrictId();
                             jdbcTemplate.update(
-                                "UPDATE district_inventory SET current_stock = GREATEST(0, current_stock - ?), updated_at = NOW() WHERE district_id = ? AND product_id = ?",
+                                "UPDATE district_inventory SET current_stock = GREATEST(0, current_stock - ?) WHERE district_id = ? AND product_id = ?",
                                 qty, distId, prodId
                             );
                         }
@@ -2387,6 +2509,33 @@ public class DeliveryController {
     // ==========================================
     // 4. DELIVERY TEAM PORTAL / INTERFACE
     // ==========================================
+
+    @GetMapping("/returns")
+    public ResponseEntity<?> getOutletDeliveryReturns(
+            @RequestParam(required = false) Long supplierId,
+            @RequestParam(required = false) Long userId) {
+        try {
+            Long resolvedSupId = supplierId;
+            if (resolvedSupId == null && userId != null) {
+                SupplierProfile sp = supplierProfileRepository.findByUserId(userId).orElse(null);
+                if (sp != null) resolvedSupId = sp.getId();
+            }
+            List<Map<String, Object>> rows;
+            if (resolvedSupId != null) {
+                rows = jdbcTemplate.queryForList(
+                    "SELECT * FROM outlet_delivery_returns WHERE supplier_id = ? ORDER BY returned_at DESC, id DESC",
+                    resolvedSupId
+                );
+            } else {
+                rows = jdbcTemplate.queryForList(
+                    "SELECT * FROM outlet_delivery_returns ORDER BY returned_at DESC, id DESC"
+                );
+            }
+            return ResponseEntity.ok(rows);
+        } catch (Exception e) {
+            return ResponseEntity.ok(Collections.emptyList());
+        }
+    }
 
     @GetMapping("/team-portal")
     public ResponseEntity<?> getTeamPortalData(

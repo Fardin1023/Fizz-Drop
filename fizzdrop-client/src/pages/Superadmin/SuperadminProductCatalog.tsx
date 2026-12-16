@@ -405,29 +405,9 @@ export const SuperadminProductCatalog: React.FC = () => {
             64 Districts
           </span>
         </button>
-
-        <button
-          type="button"
-          onClick={() => setViewMode('free-products')}
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-            viewMode === 'free-products'
-              ? 'bg-[#B8CBBE] text-[#101B14] shadow-xs border border-[#9EB4A4]'
-              : 'text-[#535E56] hover:text-[#101B14]'
-          }`}
-        >
-          <Gift className="w-3.5 h-3.5" />
-          <span>🎁 Free Products on Trade Offers</span>
-          <span className={`text-[9px] px-1.5 py-0.2 rounded-md font-mono ${
-            viewMode === 'free-products' ? 'bg-[#FFF9F0] text-[#101B14]' : 'bg-[#CFE0D2] text-[#122018]'
-          }`}>
-            Trade Scheme Pool
-          </span>
-        </button>
       </div>
 
-      {viewMode === 'free-products' ? (
-        <TradeOfferFreeProductsSection />
-      ) : viewMode === 'price-board' ? (
+      {viewMode === 'price-board' ? (
         <SuperadminPriceBoard
           catalogProducts={products}
           onOpenPricingStudio={(distId) => {

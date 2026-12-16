@@ -32,7 +32,6 @@ import salesOfficerLogo from '../../assets/img/sales-officer-logo.jpg';
 
 export type SalesOfficerTab =
   | 'overview'
-  | 'requests'
   | 'orders-tracking'
   | 'network'
   | 'fleet-tracking'
@@ -99,14 +98,6 @@ export const SalesOfficerSidebarNav: React.FC<SalesOfficerSidebarNavProps> = ({
       icon: Home,
     },
     {
-      id: 'requests',
-      label: 'Requests',
-      sublabel: `Tell Supplier (${pendingRequestsCount})`,
-      icon: Send,
-      badge: pendingRequestsCount > 0 ? String(pendingRequestsCount) : undefined,
-      badgeHighlight: pendingRequestsCount > 0,
-    },
-    {
       id: 'orders-tracking',
       label: 'Progress Tracker',
       sublabel: `Track Orders (${ordersCount})`,
@@ -123,8 +114,8 @@ export const SalesOfficerSidebarNav: React.FC<SalesOfficerSidebarNavProps> = ({
     },
     {
       id: 'chain-of-so',
-      label: 'Chain of SO',
-      sublabel: 'Supplier → PSR → Outlets',
+      label: 'Subroutes',
+      sublabel: 'Assign PSR Sub-Routes',
       icon: GitBranch,
     },
     {
@@ -151,14 +142,6 @@ export const SalesOfficerSidebarNav: React.FC<SalesOfficerSidebarNavProps> = ({
       label: 'Distributions',
       sublabel: 'Outlet Restock',
       icon: Truck,
-    },
-    {
-      id: 'offers',
-      label: 'Trade Schemes',
-      sublabel: `Bonus Offers (${offersCount})`,
-      icon: Gift,
-      badge: offersCount > 0 ? (offersCount < 10 ? `0${offersCount}` : String(offersCount)) : undefined,
-      badgeHighlight: true,
     },
   ];
 
@@ -198,7 +181,7 @@ export const SalesOfficerSidebarNav: React.FC<SalesOfficerSidebarNavProps> = ({
 
   const primaryMobileTabs: Array<{ id: string; label: string; icon: React.FC<{ className?: string }> }> = [
     { id: 'overview', label: 'Home', icon: Home },
-    { id: 'requests', label: 'Requests', icon: Send },
+    { id: 'orders-tracking', label: 'Tracker', icon: TrendingUp },
     { id: 'fleet-tracking', label: 'Fleet Tracker', icon: Navigation },
   ];
 

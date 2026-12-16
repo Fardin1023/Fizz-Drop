@@ -92,6 +92,7 @@ export const SupplierAllocatedOutlets: React.FC<SupplierAllocatedOutletsProps> =
   const [allPsrs, setAllPsrs] = useState<any[]>([]);
   const [expandedSoId, setExpandedSoId] = useState<number | null>(null);
   const [expandedSubRouteKey, setExpandedSubRouteKey] = useState<string | null>(null);
+  const [expandedNestedRouteKey, setExpandedNestedRouteKey] = useState<string | null>(null);
   const [outlets, setOutlets] = useState<AllocatedOutlet[]>([]);
   const [profile, setProfile] = useState<SupplierProfileData | null>(null);
   const [loading, setLoading] = useState(true);
@@ -363,15 +364,14 @@ export const SupplierAllocatedOutlets: React.FC<SupplierAllocatedOutletsProps> =
 
   const psrWithSubRouteOutlets = useMemo(() => {
     return filteredPsrList.map((p) => {
-      const psrSubRoute = String(p.sub_route || '').trim().toLowerCase();
+      const psrRoutes = String(p.sub_route || '')
+        .split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter((s) => s && s !== 'unassigned' && s !== 'general sub-route');
       const matchedOutlets = outlets.filter((o) => {
         const oSubRoute = String(o.sub_route || '').trim().toLowerCase();
         const matchesPsr = Number(o.assigned_psr_id) === Number(p.id);
-        const matchesSubRoute =
-          psrSubRoute &&
-          psrSubRoute !== 'unassigned' &&
-          psrSubRoute !== 'general sub-route' &&
-          oSubRoute === psrSubRoute;
+        const matchesSubRoute = psrRoutes.length > 0 && psrRoutes.includes(oSubRoute);
         return matchesPsr || matchesSubRoute;
       });
       return {
@@ -656,6 +656,8 @@ export const SupplierAllocatedOutlets: React.FC<SupplierAllocatedOutletsProps> =
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">PSR ID &amp; Code</th>
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">PSR Name &amp; Contact</th>
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Allocated Sub-Route</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-center whitespace-nowrap">Subroute Count</th>
+                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-center whitespace-nowrap">Outlet Count</th>
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Assigned Area</th>
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Sales Officer (SO)</th>
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-center whitespace-nowrap">Status</th>
@@ -664,12 +666,28 @@ export const SupplierAllocatedOutlets: React.FC<SupplierAllocatedOutletsProps> =
               <tbody>
                 {filteredPsrList.length === 0 ? (
                   <tr>
-                    <td colSpan={6} className="py-8 px-4 text-center text-xs text-slate-500 border border-slate-300">
+                    <td colSpan={8} className="py-8 px-4 text-center text-xs text-slate-500 border border-slate-300">
                       No PSR records match the active filters.
                     </td>
                   </tr>
                 ) : (
-                  filteredPsrList.map((p) => (
+                  filteredPsrList.map((p) => {
+                    const psrRoutes = String(p.sub_route || '')
+                      .split(',')
+                      .map((s) => s.trim())
+                      .filter(
+                        (s) =>
+                          s.length > 0 &&
+                          s.toLowerCase() !== 'unassigned' &&
+                          s.toLowerCase() !== 'general sub-route' &&
+                          s.toLowerCase() !== 'general territory route'
+                      );
+                    const psrRouteSet = new Set(psrRoutes.map((r) => r.toLowerCase()));
+                    const outletCount = outlets.filter((o) => {
+                      const oSubRoute = String(o.sub_route || '').trim().toLowerCase();
+                      return Number(o.assigned_psr_id) === Number(p.id) || (psrRouteSet.size > 0 && psrRouteSet.has(oSubRoute));
+                    }).length;
+                    return (
                     <tr key={p.id} className="hover:bg-emerald-50/40 transition-colors">
                       <td className="py-2.5 px-3 font-mono font-bold text-[#1B4332] border border-slate-300 whitespace-nowrap">
                         #{p.id} • {p.psr_code || `PSR-${p.id}`}
@@ -680,6 +698,12 @@ export const SupplierAllocatedOutlets: React.FC<SupplierAllocatedOutletsProps> =
                       </td>
                       <td className="py-2.5 px-3 font-semibold text-[#1B4332] border border-slate-300">
                         {p.sub_route || 'Unassigned'}
+                      </td>
+                      <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-900 border border-slate-300 whitespace-nowrap">
+                        {psrRoutes.length}
+                      </td>
+                      <td className="py-2.5 px-3 text-center font-mono font-bold text-[#1B4332] border border-slate-300 whitespace-nowrap">
+                        {outletCount}
                       </td>
                       <td className="py-2.5 px-3 text-slate-700 border border-slate-300">
                         {p.assigned_area || p.soArea || '—'}
@@ -702,7 +726,8 @@ export const SupplierAllocatedOutlets: React.FC<SupplierAllocatedOutletsProps> =
                         </span>
                       </td>
                     </tr>
-                  ))
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -854,7 +879,7 @@ export const SupplierAllocatedOutlets: React.FC<SupplierAllocatedOutletsProps> =
                             >
                               <span className="flex items-center gap-1.5">
                                 <MapPin className="w-3.5 h-3.5 shrink-0" />
-                                <span>{psr.sub_route || 'Unassigned'}</span>
+                                <span>View</span>
                               </span>
                               {isExpanded ? (
                                 <ChevronUp className="w-3.5 h-3.5 shrink-0" />
@@ -882,56 +907,113 @@ export const SupplierAllocatedOutlets: React.FC<SupplierAllocatedOutletsProps> =
                           </td>
                         </tr>
 
-                        {isExpanded && (
-                          <tr>
-                            <td colSpan={7} className="p-3 bg-emerald-50/40 border border-slate-300">
-                              <div className="rounded-xl bg-white border border-emerald-200 p-3 space-y-2">
-                                <div className="flex items-center justify-between border-b border-slate-100 pb-2">
-                                  <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#1B4332]">
-                                    Outlets under {psr.sub_route || 'Unassigned'} ({psr.outlets.length})
-                                  </span>
-                                  <span className="text-[10px] font-mono text-slate-500">
-                                    PSR: {psr.name} ({psr.psr_code || `PSR-${psr.id}`})
-                                  </span>
-                                </div>
+                        {isExpanded && (() => {
+                          const parsedRoutes = String(psr.sub_route || '')
+                            .split(',')
+                            .map((s) => s.trim())
+                            .filter((s) => s.length > 0 && s.toLowerCase() !== 'unassigned' && s.toLowerCase() !== 'general sub-route');
+                          psr.outlets.forEach((o) => {
+                            const osr = String(o.sub_route || '').trim();
+                            if (osr && !parsedRoutes.some((r) => r.toLowerCase() === osr.toLowerCase())) {
+                              parsedRoutes.push(osr);
+                            }
+                          });
+                          const subRouteList = parsedRoutes.length > 0 ? parsedRoutes : ['General Sub-Route'];
 
-                                {psr.outlets.length === 0 ? (
-                                  <div className="py-3 text-center text-xs text-slate-400">
-                                    No outlets registered on this sub-route yet.
+                          return (
+                            <tr>
+                              <td colSpan={7} className="p-3 bg-emerald-50/40 border border-slate-300">
+                                <div className="rounded-xl bg-white border border-emerald-200 p-3 space-y-2.5">
+                                  <div className="flex items-center justify-between border-b border-slate-100 pb-2">
+                                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#1B4332]">
+                                      Assigned Sub-Routes ({subRouteList.length})
+                                    </span>
+                                    <span className="text-[10px] font-mono text-slate-500">
+                                      PSR: {psr.name} ({psr.psr_code || `PSR-${psr.id}`})
+                                    </span>
                                   </div>
-                                ) : (
-                                  <ul className="divide-y divide-slate-100">
-                                    {psr.outlets.map((outlet) => (
-                                      <li
-                                        key={outlet.outlet_id}
-                                        className="py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
-                                      >
-                                        <div className="flex items-center gap-2">
-                                          <Store className="w-3.5 h-3.5 text-[#1B4332] shrink-0" />
-                                          <span className="font-bold text-zinc-900">
-                                            {outlet.branch_name || outlet.outlet_name}
-                                          </span>
-                                          <span className="text-[10px] font-mono text-slate-500">
-                                            (#{outlet.outlet_id} • {outlet.franchise_name})
-                                          </span>
-                                        </div>
-                                        <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
-                                          <span>{outlet.location_address}</span>
-                                          {outlet.contact_phone && (
-                                            <span className="font-mono text-slate-500">{outlet.contact_phone}</span>
+
+                                  <div className="space-y-2">
+                                    {subRouteList.map((routeName) => {
+                                      const nestedKey = `${rowKey}__${routeName}`;
+                                      const isRouteExpanded = expandedNestedRouteKey === nestedKey;
+                                      const routeOutlets = psr.outlets.filter(
+                                        (o) => String(o.sub_route || '').trim().toLowerCase() === routeName.toLowerCase()
+                                      );
+
+                                      return (
+                                        <div key={nestedKey} className="rounded-xl border border-slate-200 overflow-hidden bg-slate-50/50">
+                                          <button
+                                            type="button"
+                                            onClick={() => setExpandedNestedRouteKey(isRouteExpanded ? null : nestedKey)}
+                                            className={`w-full px-3 py-2 flex items-center justify-between gap-2 text-xs font-bold transition cursor-pointer ${
+                                              isRouteExpanded
+                                                ? 'bg-[#1B4332] text-white'
+                                                : 'bg-emerald-50/70 hover:bg-emerald-100/80 text-[#1B4332]'
+                                            }`}
+                                          >
+                                            <span className="flex items-center gap-2">
+                                              <MapPin className="w-3.5 h-3.5 shrink-0" />
+                                              <span>{routeName}</span>
+                                              <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full ${
+                                                isRouteExpanded ? 'bg-white/20 text-white' : 'bg-white text-[#1B4332] border border-emerald-200'
+                                              }`}>
+                                                {routeOutlets.length} {routeOutlets.length === 1 ? 'Outlet' : 'Outlets'}
+                                              </span>
+                                            </span>
+                                            {isRouteExpanded ? (
+                                              <ChevronUp className="w-3.5 h-3.5 shrink-0" />
+                                            ) : (
+                                              <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+                                            )}
+                                          </button>
+
+                                          {isRouteExpanded && (
+                                            <div className="p-3 bg-white border-t border-slate-200">
+                                              {routeOutlets.length === 0 ? (
+                                                <div className="py-2 text-center text-xs text-slate-400">
+                                                  No outlets registered on this sub-route yet.
+                                                </div>
+                                              ) : (
+                                                <ul className="divide-y divide-slate-100">
+                                                  {routeOutlets.map((outlet) => (
+                                                    <li
+                                                      key={outlet.outlet_id}
+                                                      className="py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                                                    >
+                                                      <div className="flex items-center gap-2">
+                                                        <Store className="w-3.5 h-3.5 text-[#1B4332] shrink-0" />
+                                                        <span className="font-bold text-zinc-900">
+                                                          {outlet.branch_name || outlet.outlet_name}
+                                                        </span>
+                                                        <span className="text-[10px] font-mono text-slate-500">
+                                                          (#{outlet.outlet_id} • {outlet.franchise_name})
+                                                        </span>
+                                                      </div>
+                                                      <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-600">
+                                                        <span>{outlet.location_address}</span>
+                                                        {outlet.contact_phone && (
+                                                          <span className="font-mono text-slate-500">{outlet.contact_phone}</span>
+                                                        )}
+                                                        <span className="px-2 py-0.5 rounded bg-emerald-50 text-[#1B4332] border border-emerald-200 font-mono text-[10px] font-bold uppercase">
+                                                          {outlet.status}
+                                                        </span>
+                                                      </div>
+                                                    </li>
+                                                  ))}
+                                                </ul>
+                                              )}
+                                            </div>
                                           )}
-                                          <span className="px-2 py-0.5 rounded bg-emerald-50 text-[#1B4332] border border-emerald-200 font-mono text-[10px] font-bold uppercase">
-                                            {outlet.status}
-                                          </span>
                                         </div>
-                                      </li>
-                                    ))}
-                                  </ul>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        )}
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })()}
                       </React.Fragment>
                     );
                   })

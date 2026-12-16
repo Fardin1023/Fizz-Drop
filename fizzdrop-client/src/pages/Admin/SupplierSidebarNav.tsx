@@ -81,14 +81,6 @@ export const SupplierSidebarNav: React.FC<SupplierSidebarNavProps> = ({
       badgeHighlight: unreadCount > 0,
     },
     {
-      id: 'offers' as SupplierTab,
-      label: 'Coupons & Trade Schemes',
-      shortLabel: 'Coupons',
-      icon: Gift,
-      badge: offersBadgeCount > 0 ? `${offersBadgeCount}` : 'Bonus',
-      badgeHighlight: offersBadgeCount > 0,
-    },
-    {
       id: 'price-board' as SupplierTab,
       label: 'Price Board',
       shortLabel: 'Price Board',
