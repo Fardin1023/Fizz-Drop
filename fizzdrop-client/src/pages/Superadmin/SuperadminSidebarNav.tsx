@@ -31,6 +31,7 @@ export type SuperadminTab =
   | 'products'
   | 'merchandise'
   | 'free-stocks'
+  | 'returned-products'
   | 'requisitions'
   | 'access-rights'
   | 'suppliers'
@@ -112,6 +113,7 @@ export const SuperadminSidebarNav: React.FC<SuperadminSidebarNavProps> = ({
         { id: 'products', label: 'Master Products & Catalog', shortLabel: 'Master Products' },
         { id: 'merchandise', label: 'Official Merchandise Hub', shortLabel: 'Merchandise', badge: 'Lifestyle' },
         { id: 'free-stocks', label: 'Free Stocks Log', shortLabel: 'Free Stocks Log', badge: 'Log' },
+        { id: 'returned-products', label: 'Returned Products', shortLabel: 'Returned Products', badge: 'Refunds' },
         {
           id: 'requisitions',
           label: 'Regional Requisitions Hub',

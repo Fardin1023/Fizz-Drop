@@ -641,120 +641,51 @@ export const SuperadminRequisitionsHub: React.FC = () => {
         </div>
       )}
 
-      {/* Header Metric Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-2xs flex items-center justify-between">
-          <div>
-            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 block">
-              Pending Tickets
-            </span>
-            <span className="font-oswald text-2xl font-black text-amber-600">
-              {requisitions.filter((r) => r.status === 'PENDING').length}
-            </span>
-            <span className="text-[11px] text-slate-500 block mt-0.5">Awaiting Superadmin action</span>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-            <Clock className="w-5 h-5" />
-          </div>
+      {/* Compact Single-Line Operations & Central Category Stock Bar (hidden on mobile) */}
+      <div className="hidden md:flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#F2E6D5] text-[#101B14] px-4 py-2.5 shadow-xs border border-[#D9CBB8] animate-fade-in">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="px-2.5 py-1 rounded-xl bg-[#FFF9F0] border border-[#D9CBB8] text-[11px] font-mono inline-flex items-center gap-1.5">
+            <Clock className="w-3.5 h-3.5 text-amber-700" />
+            <span className="text-[#535E56]">Pending:</span>
+            <strong className="text-amber-700 font-bold">{requisitions.filter((r) => r.status === 'PENDING').length}</strong>
+          </span>
+          <span className="px-2.5 py-1 rounded-xl bg-[#FFF9F0] border border-[#D9CBB8] text-[11px] font-mono inline-flex items-center gap-1.5">
+            <AlertTriangle className="w-3.5 h-3.5 text-rose-700" />
+            <span className="text-[#535E56]">Critical:</span>
+            <strong className="text-rose-700 font-bold">{requisitions.filter((r) => r.urgency === 'CRITICAL' && r.status === 'PENDING').length}</strong>
+          </span>
+          <span className="px-2.5 py-1 rounded-xl bg-[#FFF9F0] border border-[#D9CBB8] text-[11px] font-mono inline-flex items-center gap-1.5">
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
+            <span className="text-[#535E56]">Fulfilled:</span>
+            <strong className="text-emerald-700 font-bold">{requisitions.filter((r) => r.status === 'APPROVED' || r.status === 'PARTIALLY_APPROVED').length}</strong>
+          </span>
+          <span className="px-2.5 py-1 rounded-xl bg-[#FFF9F0] border border-[#D9CBB8] text-[11px] font-mono inline-flex items-center gap-1.5">
+            <MapPin className="w-3.5 h-3.5 text-blue-700" />
+            <span className="text-[#535E56]">Districts:</span>
+            <strong className="text-blue-700 font-bold">{districts.length}</strong>
+          </span>
         </div>
 
-        <div className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-2xs flex items-center justify-between">
-          <div>
-            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 block">
-              Critical Requisitions
-            </span>
-            <span className="font-oswald text-2xl font-black text-rose-600">
-              {requisitions.filter((r) => r.urgency === 'CRITICAL' && r.status === 'PENDING').length}
-            </span>
-            <span className="text-[11px] text-slate-500 block mt-0.5">High operational urgency</span>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center">
-            <AlertTriangle className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-2xs flex items-center justify-between">
-          <div>
-            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 block">
-              Total Fulfillments
-            </span>
-            <span className="font-oswald text-2xl font-black text-emerald-600">
-              {requisitions.filter((r) => r.status === 'APPROVED' || r.status === 'PARTIALLY_APPROVED').length}
-            </span>
-            <span className="text-[11px] text-slate-500 block mt-0.5">Dispatched to regional depots</span>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center">
-            <CheckCircle2 className="w-5 h-5" />
-          </div>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-white border border-slate-200/90 shadow-2xs flex items-center justify-between">
-          <div>
-            <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400 block">
-              Active Districts
-            </span>
-            <span className="font-oswald text-2xl font-black text-blue-600">
-              {districts.length}
-            </span>
-            <span className="text-[11px] text-slate-500 block mt-0.5">Across all 8 divisions</span>
-          </div>
-          <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-            <MapPin className="w-5 h-5" />
-          </div>
-        </div>
-      </div>
-
-      {/* Central Warehouse Fixed Category Stock Pool Banner */}
-      <div className="rounded-3xl bg-[#F2E6D5] text-[#101B14] p-5 shadow-xs border border-[#D9CBB8] animate-fade-in">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-[#D9CBB8] pb-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="px-2 py-0.5 rounded-full bg-[#CFE0D2] text-[#122018] border border-[#B8CBBE] text-[9px] font-mono font-bold uppercase tracking-wider">
-                CENTRAL INVENTORY ALLOCATION POOL
+        <div className="flex flex-wrap items-center gap-1.5">
+          {showCentralPool &&
+            Object.entries(categoryStockSummary).map(([catName, data]) => (
+              <span
+                key={catName}
+                className="px-2.5 py-1 rounded-xl bg-[#FFF9F0] border border-[#D9CBB8] text-[11px] font-mono inline-flex items-center gap-1"
+                title={`${catName}: ${data.totalCases.toLocaleString()} cases (${data.skuCount} SKUs • ${data.fixedPerSku}/SKU)`}
+              >
+                <span className="text-[#535E56] font-semibold">{catName}:</span>
+                <strong className="text-[#101B14] font-bold">{data.totalCases.toLocaleString()}</strong>
               </span>
-              <span className="text-xs text-[#535E56] font-mono">Role 4: Superadmin Reserve</span>
-            </div>
-            <h3 className="font-oswald text-base font-bold uppercase text-[#101B14] mt-0.5">
-              Fixed Category Stock For Supplier Dispatches
-            </h3>
-          </div>
-
+            ))}
           <button
             type="button"
             onClick={() => setShowCentralPool((prev) => !prev)}
-            className="text-xs font-semibold text-[#122018] hover:text-[#2C3E32] flex items-center gap-1 transition-colors cursor-pointer self-start sm:self-auto"
+            className="text-[11px] font-semibold text-[#122018] hover:text-[#2C3E32] bg-[#CFE0D2]/70 hover:bg-[#CFE0D2] border border-[#B8CBBE] px-2.5 py-1 rounded-xl transition-colors cursor-pointer"
           >
-            <span>{showCentralPool ? 'Collapse Category Reserves' : 'Expand Category Reserves'}</span>
+            {showCentralPool ? 'Hide Stock' : 'Show Stock'}
           </button>
         </div>
-
-        {showCentralPool && (
-          <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-            {Object.entries(categoryStockSummary).map(([catName, data]) => (
-              <div
-                key={catName}
-                className="p-3 rounded-2xl bg-[#FFF9F0] border border-[#D9CBB8] shadow-2xs flex flex-col justify-between"
-              >
-                <div>
-                  <span className="text-[10px] font-mono uppercase tracking-wider text-[#535E56] block truncate font-bold">
-                    {catName}
-                  </span>
-                  <div className="mt-1 flex items-baseline gap-1">
-                    <span className="font-oswald text-xl font-black text-[#101B14]">
-                      {data.totalCases.toLocaleString()}
-                    </span>
-                    <span className="text-[10px] text-[#535E56] font-sans">cases</span>
-                  </div>
-                </div>
-
-                <div className="mt-2 pt-2 border-t border-[#D9CBB8] flex items-center justify-between text-[10px] font-mono text-[#535E56]">
-                  <span>{data.skuCount} SKUs</span>
-                  <span className="text-[#122018] font-bold">{data.fixedPerSku}/SKU</span>
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
       </div>
 
       {/* Hub Navigation Tabs: Stock Requisitions vs Returns & Claims */}

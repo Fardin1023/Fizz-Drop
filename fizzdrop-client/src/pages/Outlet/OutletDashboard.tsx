@@ -39,12 +39,15 @@ import {
   Smartphone,
   X,
   Gift,
+  RotateCcw,
+  Wallet,
 } from 'lucide-react';
 import logoImg from '../../assets/img/fizzdrop-logo.png';
 import { OutletSaleModal, type OutletProductItem } from './OutletSaleModal';
 import { OutletAdjustStockModal } from './OutletAdjustStockModal';
+import { OutletRefundsSection } from './OutletRefundsSection';
+import { OutletWalletModal } from './OutletWalletModal';
 import { OutletRequisitionModal } from './OutletRequisitionModal';
-import { OutletOffersView } from './OutletOffersView';
 import { SaleReceiptModal, type ReceiptData } from './SaleReceiptModal';
 import { useNotifications } from '../../hooks/useNotifications';
 import { NotificationPopup } from '../../components/Notifications/NotificationPopup';
@@ -56,11 +59,116 @@ export const OutletDashboard: React.FC = () => {
   const { user, outlet: authOutlet, isAuthenticated, isOutlet, loginAsOutlet, logout, isLoading } = useAuth();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
-  const validTabs = ['inventory', 'pos', 'offers', 'request', 'deliveries', 'ledger', 'profile'];
+  const validTabs = ['inventory', 'pos', 'request', 'deliveries', 'ledger', 'refunds', 'profile'];
   const initialTab = (searchParams.get('tab') as any) || 'inventory';
-  const [activeTab, setActiveTab] = useState<'inventory' | 'pos' | 'offers' | 'request' | 'deliveries' | 'ledger' | 'profile'>(
+  const [activeTab, setActiveTab] = useState<'inventory' | 'pos' | 'request' | 'deliveries' | 'ledger' | 'refunds' | 'profile'>(
     validTabs.includes(initialTab) ? initialTab : 'inventory'
   );
+
+  // Outlet Product Refund Request Modal State
+  const [refundProduct, setRefundProduct] = useState<OutletProductItem | null>(null);
+  const [refundQtyInput, setRefundQtyInput] = useState<number>(1);
+  const [refundReasonInput, setRefundReasonInput] = useState<string>('');
+  const [refundSubmitting, setRefundSubmitting] = useState<boolean>(false);
+  const [refundError, setRefundError] = useState<string | null>(null);
+  const [refundSuccess, setRefundSuccess] = useState<string | null>(null);
+
+  // Outlet Wallet State
+  const [outletWalletBalance, setOutletWalletBalance] = useState<number>(0);
+  const [isWalletModalOpen, setIsWalletModalOpen] = useState<boolean>(false);
+
+  const fetchOutletWallet = async (targetOutletId: number) => {
+    try {
+      const res = await fetch(`http://localhost:8080/api/v1/outlet/wallet?outletId=${targetOutletId}`);
+      if (res.ok) {
+        const data = await res.json();
+        setOutletWalletBalance(Number(data.wallet_balance || 0));
+      }
+    } catch {}
+  };
+
+  const resolveReqRateAndAmount = (req: any) => {
+    const qty = Number(req.quantity || 0);
+    let totalAmt = Number(req.total_amount || 0);
+    let rate = Number(req.unit_price || 0);
+    if (rate <= 0 && totalAmt > 0 && qty > 0) {
+      rate = totalAmt / qty;
+    }
+    if (rate <= 0) {
+      const pName = String(req.product_name || '').trim().toLowerCase();
+      const matchedProd =
+        products.find((pr) => Number(pr.product_id) === Number(req.product_id)) ||
+        products.find((pr) => `${pr.brand} ${pr.flavor_variant}`.trim().toLowerCase() === pName);
+      if (matchedProd) {
+        rate = Number(matchedProd.outlet_price || matchedProd.base_price || 0);
+      }
+    }
+    if (totalAmt <= 0 && rate > 0 && qty > 0) {
+      totalAmt = rate * qty;
+    }
+    return { qty, rate, totalAmt };
+  };
+
+  const openOutletRefundModal = (p: OutletProductItem) => {
+    setRefundProduct(p);
+    setRefundQtyInput(Number(p.stock_quantity || 0) > 0 ? 1 : 0);
+    setRefundReasonInput('');
+    setRefundError(null);
+  };
+
+  const handleSubmitOutletRefund = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!refundProduct) return;
+    const currentStock = Number(refundProduct.stock_quantity || 0);
+    if (refundQtyInput <= 0) {
+      setRefundError('Please enter at least 1 unit to refund.');
+      return;
+    }
+    if (refundQtyInput > currentStock) {
+      setRefundError(`Refund quantity cannot exceed current shelf stock (${currentStock}).`);
+      return;
+    }
+    if (!refundReasonInput.trim()) {
+      setRefundError('Please provide proper reasoning for the refund request.');
+      return;
+    }
+    setRefundSubmitting(true);
+    setRefundError(null);
+    try {
+      const targetOutletId = Number(outlet?.outlet_id || activeOutletId);
+      const unitRate = Number(refundProduct.outlet_price || refundProduct.base_price || 0);
+      const res = await fetch('http://localhost:8080/api/v1/outlet/product-refunds', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          outlet_id: targetOutletId,
+          product_id: refundProduct.product_id,
+          product_name: `${refundProduct.brand} ${refundProduct.flavor_variant}`.trim(),
+          product_category: refundProduct.brand,
+          size_volume: refundProduct.size_volume,
+          current_stock: currentStock,
+          refund_quantity: refundQtyInput,
+          unit_rate: unitRate,
+          reason: refundReasonInput.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to submit refund request.');
+      }
+      setRefundSuccess(data.message || 'Refund request submitted to Supplier!');
+      setRefundProduct(null);
+      try {
+        const ch = new BroadcastChannel('fizzdrop_realtime_events');
+        ch.postMessage({ type: 'OUTLET_PRODUCT_REFUND_CREATED' });
+        ch.close();
+      } catch {}
+    } catch (err: any) {
+      setRefundError(err.message || 'Network error submitting refund request.');
+    } finally {
+      setRefundSubmitting(false);
+    }
+  };
 
   useEffect(() => {
     const t = searchParams.get('tab') as any;
@@ -113,6 +221,25 @@ export const OutletDashboard: React.FC = () => {
   const activeOutletId = paramOutletId || authOutletId || outlet?.outlet_id || (allOutlets.length > 0 ? allOutlets[0].outlet_id : 2);
   const [preSalesOfficer, setPreSalesOfficer] = useState<any | null>(null);
   const [products, setProducts] = useState<OutletProductItem[]>([]);
+
+  useEffect(() => {
+    const id = Number(outlet?.outlet_id || activeOutletId);
+    if (id) fetchOutletWallet(id);
+
+    let ch: BroadcastChannel | null = null;
+    try {
+      ch = new BroadcastChannel('fizzdrop_realtime_events');
+      ch.onmessage = (event) => {
+        const t = event.data?.type;
+        if (t === 'FLEET_STOP_DELIVERED' || t === 'OUTLET_WALLET_UPDATED' || t === 'SUPPLIER_WALLET_UPDATED') {
+          fetchOutletWallet(Number(outlet?.outlet_id || activeOutletId));
+        }
+      };
+    } catch {}
+    return () => {
+      if (ch) ch.close();
+    };
+  }, [outlet?.outlet_id, activeOutletId]);
   const [kpi, setKpi] = useState<any>({
     total_products: 0,
     total_stock_units: 0,
@@ -648,16 +775,6 @@ export const OutletDashboard: React.FC = () => {
       badge: 'Counter',
     },
     {
-      id: 'offers' as const,
-      label: 'Special Trade Schemes & Free Stock',
-      shortLabel: 'Trade Offers',
-      desc: 'Buy bulk cases & receive free extra water/soda stock',
-      icon: Gift,
-      gradient: 'from-amber-500 via-orange-500 to-emerald-600',
-      badge: 'Free Stock',
-      badgeHighlight: notifications.some((n) => (n.type === 'OFFER_CREATED' || (n.title && n.title.includes('Offer'))) && !n.is_read),
-    },
-    {
       id: 'request' as const,
       label: 'Request Stock Requisition',
       shortLabel: 'Order Restock',
@@ -674,6 +791,15 @@ export const OutletDashboard: React.FC = () => {
       icon: ClipboardList,
       gradient: 'from-cyan-600 via-teal-600 to-blue-600',
       badge: `${requisitions.length} Orders`,
+    },
+    {
+      id: 'refunds' as const,
+      label: 'Refunds',
+      shortLabel: 'Refunds',
+      desc: 'Track product refund requests & supplier approvals',
+      icon: RotateCcw,
+      gradient: 'from-rose-500 via-amber-500 to-emerald-600',
+      badge: 'Returns',
     },
     {
       id: 'ledger' as const,
@@ -816,6 +942,19 @@ export const OutletDashboard: React.FC = () => {
               <span>Order Restock</span>
             </button>
 
+            {/* Outlet Wallet Pill */}
+            <button
+              type="button"
+              onClick={() => setIsWalletModalOpen(true)}
+              className="py-2 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-bold text-xs flex items-center gap-1.5 transition-all active:scale-95 cursor-pointer border border-emerald-200"
+              title="Open Outlet Wallet"
+            >
+              <Wallet className="w-3.5 h-3.5 text-emerald-700" />
+              <span className="font-mono">
+                ৳{outletWalletBalance.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+              </span>
+            </button>
+
             {/* Real-time Inbound Notifications Bell */}
             <NotificationDropdown
               notifications={notifications}
@@ -951,15 +1090,6 @@ export const OutletDashboard: React.FC = () => {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => handleTabChange('offers')}
-              className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-600 hover:to-orange-600 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs transition-all cursor-pointer active:scale-95"
-            >
-              <Gift className="w-3.5 h-3.5 text-white" />
-              <span>Special Offers</span>
-            </button>
-          </div>
         </div>
       </div>
 
@@ -1254,18 +1384,16 @@ export const OutletDashboard: React.FC = () => {
                               <span>Restock</span>
                             </button>
 
-                            {/* Adjust Stock */}
+                            {/* Refund to Supplier */}
                             <button
                               type="button"
-                              onClick={() => {
-                                setSelectedProductForAdjust(p);
-                                setIsAdjustModalOpen(true);
-                              }}
-                              className="py-2 px-2 rounded-xl bg-[#FAF4EB] hover:bg-[#F7E6C9] text-[#433022] font-bold text-[11px] border border-[#E2C799]/60 flex items-center justify-center gap-1 transition-all cursor-pointer"
-                              title="Adjust physical inventory count"
+                              onClick={() => openOutletRefundModal(p)}
+                              disabled={isZero}
+                              className="py-2 px-2 rounded-xl bg-rose-50 hover:bg-rose-100 disabled:opacity-30 text-rose-700 font-bold text-[11px] border border-rose-200 flex items-center justify-center gap-1 transition-all cursor-pointer"
+                              title="Request product refund from Supplier"
                             >
-                              <Sliders className="w-3 h-3 text-[#6B5440]" />
-                              <span>Count</span>
+                              <RotateCcw className="w-3 h-3" />
+                              <span>Refund</span>
                             </button>
                           </div>
                         </div>
@@ -1492,19 +1620,6 @@ export const OutletDashboard: React.FC = () => {
                   </div>
                 </div>
               </div>
-            )}
-
-            {/* TAB: SPECIAL TRADE SCHEMES & OFFERS */}
-            {activeTab === 'offers' && (
-              <OutletOffersView
-                outletId={activeOutletId}
-                outletDistrictId={outlet?.district_id || 1}
-                outletName={outlet?.outlet_name || 'Retail Outlet'}
-                onOrderSuccess={() => {
-                  fetchDashboardData(true);
-                }}
-                onNavigateToDeliveries={() => handleTabChange('deliveries')}
-              />
             )}
 
             {/* TAB 3: REQUEST STOCK REQUISITION */}
@@ -2206,6 +2321,180 @@ export const OutletDashboard: React.FC = () => {
                     </div>
                   </div>
                 )}
+
+                {/* Products Purchased from PSR (with Rate, Quantity, Amount & Free Cases) */}
+                <div className="bg-white rounded-3xl border border-[#E2C799] shadow-xs overflow-hidden">
+                  <div className="p-4 sm:p-5 border-b border-[#E2C799]/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-[#FAF4EB]/60">
+                    <div>
+                      <h4 className="text-sm font-black text-[#2D2319] tracking-tight flex items-center gap-2">
+                        <Truck className="w-4 h-4 text-[#78350F]" />
+                        <span>PRODUCTS PURCHASED FROM PSR</span>
+                      </h4>
+                      <p className="text-[11px] text-[#6B5440]">
+                        Organized record of stock purchased through PSR with rate, quantity, total amount, and free cases
+                      </p>
+                    </div>
+                    {(() => {
+                      const activeReqs = requisitions.filter(
+                        (r) => !String(r.status || '').toUpperCase().includes('CANCEL') && String(r.status || '').toUpperCase() !== 'REJECTED'
+                      );
+                      const totalQty = activeReqs.reduce((sum, r) => sum + Number(r.quantity || 0), 0);
+                      const totalFree = activeReqs.reduce((sum, r) => {
+                        const claim = freeClaimsByOrderCode[String(r.requisition_code || '').trim()];
+                        return sum + Number((r as any).free_quantity || claim?.free_quantity || 0);
+                      }, 0);
+                      const totalAmt = activeReqs.reduce((sum, r) => sum + resolveReqRateAndAmount(r).totalAmt, 0);
+                      return (
+                        <div className="flex flex-wrap items-center gap-2 text-[11px] font-mono">
+                          <span className="px-2.5 py-1 rounded-lg bg-[#FDECAD] text-[#2D2319] border border-[#E2C799] font-bold">
+                            {totalQty} Cases
+                          </span>
+                          {totalFree > 0 && (
+                            <span className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-900 border border-amber-300 font-bold">
+                              +{totalFree} Free Cases
+                            </span>
+                          )}
+                          <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-black">
+                            ৳{totalAmt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                          </span>
+                        </div>
+                      );
+                    })()}
+                  </div>
+
+                  {requisitions.length === 0 ? (
+                    <div className="p-10 text-center text-xs text-[#6B5440]">
+                      No PSR purchases recorded for this outlet yet.
+                    </div>
+                  ) : (
+                    <>
+                      {/* Mobile Cards */}
+                      <div className="md:hidden divide-y divide-[#E2C799]/40">
+                        {requisitions.map((req) => {
+                          const claim = freeClaimsByOrderCode[String(req.requisition_code || '').trim()];
+                          const freeQty = Number((req as any).free_quantity || claim?.free_quantity || 0);
+                          const freeName = (req as any).free_product_name || claim?.free_product_name || '';
+                          const { qty, rate, totalAmt } = resolveReqRateAndAmount(req);
+                          return (
+                            <div key={`m-psr-pur-${req.id}`} className="p-3.5 space-y-2 text-xs">
+                              <div className="flex items-start justify-between gap-2">
+                                <div>
+                                  <div className="font-mono font-bold text-[#2D2319]">
+                                    {req.requisition_code || `REQ-${req.id}`}
+                                  </div>
+                                  <div className="font-bold text-[#78350F]">{req.product_name}</div>
+                                </div>
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#FAF4EB] text-[#433022] border border-[#E2C799]">
+                                  {req.status}
+                                </span>
+                              </div>
+                              <div className="flex items-center justify-between font-mono text-[11px]">
+                                <span className="text-[#6B5440]">
+                                  {qty} cases @ ৳{rate.toFixed(2)}
+                                </span>
+                                <span className="font-black text-[#2D2319]">
+                                  ৳{totalAmt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </span>
+                              </div>
+                              {freeQty > 0 && (
+                                <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-300 text-amber-900 font-bold text-[10px]">
+                                  <Gift className="w-3 h-3" />
+                                  <span>
+                                    +{freeQty} Free Cases {freeName ? `(${freeName})` : ''}
+                                  </span>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      {/* Desktop Table */}
+                      <div className="hidden md:block overflow-x-auto">
+                        <table className="w-full text-left text-xs">
+                          <thead className="bg-[#F7E6C9] border-b border-[#E2C799] text-[#2D2319] uppercase font-black text-[10px] tracking-wider">
+                            <tr>
+                              <th className="py-3 px-4">Order Code</th>
+                              <th className="py-3 px-4">Date</th>
+                              <th className="py-3 px-4">Product Purchased</th>
+                              <th className="py-3 px-4 text-center">Quantity</th>
+                              <th className="py-3 px-4 text-right">Rate</th>
+                              <th className="py-3 px-4 text-right">Amount</th>
+                              <th className="py-3 px-4">Free Cases</th>
+                              <th className="py-3 px-4 text-center">Status</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-[#E2C799]/40">
+                            {requisitions.map((req) => {
+                              const claim = freeClaimsByOrderCode[String(req.requisition_code || '').trim()];
+                              const freeQty = Number((req as any).free_quantity || claim?.free_quantity || 0);
+                              const freeName = (req as any).free_product_name || claim?.free_product_name || '';
+                              const { qty, rate, totalAmt } = resolveReqRateAndAmount(req);
+                              const dateVal = req.created_date || req.updated_date;
+                              return (
+                                <tr key={req.id} className="hover:bg-[#FAF4EB]/60 transition-colors">
+                                  <td className="py-3 px-4 font-mono font-bold text-[#2D2319] whitespace-nowrap">
+                                    {req.requisition_code || `REQ-${req.id}`}
+                                  </td>
+                                  <td className="py-3 px-4 text-[#6B5440] font-mono text-[11px] whitespace-nowrap">
+                                    {dateVal
+                                      ? new Date(dateVal).toLocaleDateString('en-GB')
+                                      : '—'}
+                                  </td>
+                                  <td className="py-3 px-4 font-bold text-[#2D2319]">
+                                    {req.product_name}
+                                  </td>
+                                  <td className="py-3 px-4 text-center font-black font-mono text-[#2D2319] whitespace-nowrap">
+                                    {qty} cases
+                                  </td>
+                                  <td className="py-3 px-4 text-right font-mono text-[#433022] whitespace-nowrap">
+                                    ৳{rate.toFixed(2)}
+                                  </td>
+                                  <td className="py-3 px-4 text-right font-black font-mono text-emerald-800 whitespace-nowrap">
+                                    ৳{totalAmt.toLocaleString('en-US', {
+                                      minimumFractionDigits: 2,
+                                      maximumFractionDigits: 2,
+                                    })}
+                                  </td>
+                                  <td className="py-3 px-4 whitespace-nowrap">
+                                    {freeQty > 0 ? (
+                                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-50 text-amber-900 border border-amber-300 text-[10px] font-bold font-mono">
+                                        <Gift className="w-3 h-3 text-amber-700" />
+                                        +{freeQty} FREE{freeName ? ` (${freeName})` : ''}
+                                      </span>
+                                    ) : (
+                                      <span className="text-[#A88B6E]">—</span>
+                                    )}
+                                  </td>
+                                  <td className="py-3 px-4 text-center whitespace-nowrap">
+                                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-[#FAF4EB] text-[#433022] border border-[#E2C799] text-[10px] font-bold">
+                                      {req.status}
+                                    </span>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* TAB 5b: REFUNDS */}
+            {activeTab === 'refunds' && (
+              <div className="space-y-4">
+                {refundSuccess && (
+                  <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium flex items-center justify-between">
+                    <span>{refundSuccess}</span>
+                    <button type="button" onClick={() => setRefundSuccess(null)} className="font-bold hover:underline cursor-pointer">
+                      Dismiss
+                    </button>
+                  </div>
+                )}
+                <OutletRefundsSection outletId={Number(outlet?.outlet_id || activeOutletId)} />
               </div>
             )}
 
@@ -2289,6 +2578,135 @@ export const OutletDashboard: React.FC = () => {
       />
 
       {/* MODAL 2: Adjust Stock Count Modal */}
+      {/* Small Animated Outlet Product Refund Request Modal */}
+      {refundProduct && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !refundSubmitting && setRefundProduct(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-md w-full border border-[#E2C799] shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 bg-[#2D2319] text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <RotateCcw className="w-4 h-4 text-[#FDECAD]" />
+                <div>
+                  <h3 className="text-sm font-bold">Request Product Refund</h3>
+                  <div className="text-[11px] text-[#F7E6C9]">
+                    {refundProduct.brand} {refundProduct.flavor_variant} ({refundProduct.size_volume})
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => !refundSubmitting && setRefundProduct(null)}
+                className="p-1 rounded-lg hover:bg-white/10 text-[#F7E6C9] hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitOutletRefund} className="p-5 space-y-3.5 text-xs">
+              {refundError && (
+                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-medium">
+                  {refundError}
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#6B5440] mb-1">
+                    Current Product Count
+                  </label>
+                  <input
+                    type="number"
+                    readOnly
+                    value={Number(refundProduct.stock_quantity || 0)}
+                    className="w-full px-3 py-2 rounded-xl border border-[#E2C799]/60 bg-[#FAF4EB] font-mono font-bold text-[#6B5440] cursor-not-allowed focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-[#6B5440] mb-1">
+                    Quantity to Refund *
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={Math.max(1, Number(refundProduct.stock_quantity || 0))}
+                    value={refundQtyInput}
+                    onChange={(e) => setRefundQtyInput(Math.max(1, parseInt(e.target.value, 10) || 0))}
+                    required
+                    className="w-full px-3 py-2 rounded-xl border border-[#E2C799] bg-white font-mono font-bold text-rose-700 focus:ring-2 focus:ring-rose-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between">
+                <div>
+                  <div className="text-[10px] font-bold uppercase text-emerald-700">Rate per Unit</div>
+                  <div className="font-mono font-bold text-slate-900">
+                    ৳{Number(refundProduct.outlet_price || refundProduct.base_price || 0).toFixed(2)}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-[10px] font-bold uppercase text-emerald-700">Estimated Refund Amount</div>
+                  <div className="font-mono font-black text-base text-emerald-800">
+                    ৳{(
+                      (Number(refundQtyInput) || 0) *
+                      Number(refundProduct.outlet_price || refundProduct.base_price || 0)
+                    ).toLocaleString('en-US', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-[#6B5440] mb-1">
+                  Proper Reasoning *
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={refundReasonInput}
+                  onChange={(e) => setRefundReasonInput(e.target.value)}
+                  placeholder="Explain why these products are being refunded to the supplier..."
+                  className="w-full px-3 py-2 rounded-xl border border-[#E2C799] bg-white text-xs focus:ring-2 focus:ring-rose-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="pt-2 border-t border-[#E2C799]/40 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={refundSubmitting}
+                  onClick={() => setRefundProduct(null)}
+                  className="px-3.5 py-1.5 rounded-xl border border-[#E2C799] text-[#433022] hover:bg-[#FAF4EB] font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={refundSubmitting}
+                  className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {refundSubmitting ? 'Submitting...' : 'Submit Refund Request'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      <OutletWalletModal
+        isOpen={isWalletModalOpen}
+        onClose={() => setIsWalletModalOpen(false)}
+        outletId={Number(outlet?.outlet_id || activeOutletId)}
+        outletName={outlet?.outlet_name}
+        onWalletUpdated={(bal) => setOutletWalletBalance(bal)}
+      />
+
       <OutletAdjustStockModal
         isOpen={isAdjustModalOpen}
         onClose={() => setIsAdjustModalOpen(false)}

@@ -92,6 +92,9 @@ export const SoSupplierBudgetsSection: React.FC<SoSupplierBudgetsSectionProps> =
           t === 'SUPPLIER_DISPATCHED_TO_OUTLET' ||
           t === 'STOCK_DISPATCHED' ||
           t === 'STOCK_REQUISITION_SUBMITTED' ||
+          t === 'REQUISITION_ACTION' ||
+          t === 'SUPPLIER_WALLET_UPDATED' ||
+          t === 'OUTLET_DELIVERY_CONFIRMED' ||
           t === 'WALLET_UPDATED'
         ) {
           fetchBudgets(true);

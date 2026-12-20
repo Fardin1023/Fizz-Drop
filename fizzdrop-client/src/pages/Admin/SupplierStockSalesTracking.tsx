@@ -26,7 +26,9 @@ import {
   PackagePlus,
   Tag,
   CheckCircle,
-  ArrowRight
+  ArrowRight,
+  RotateCcw,
+  X
 } from 'lucide-react';
 
 export interface SoldVsDispatchedSummary {
@@ -156,6 +158,78 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
   const [allSuppliers, setAllSuppliers] = useState<any[]>([]);
   const [selectedSupplierId, setSelectedSupplierId] = useState<number | undefined>(undefined);
 
+  // Product Refund Modal State
+  const [refundItem, setRefundItem] = useState<SuperadminPurchasedItem | null>(null);
+  const [currentCountInput, setCurrentCountInput] = useState<number>(0);
+  const [refundQuantityInput, setRefundQuantityInput] = useState<number>(1);
+  const [refundReasonInput, setRefundReasonInput] = useState<string>('');
+  const [refundSubmitting, setRefundSubmitting] = useState<boolean>(false);
+  const [refundError, setRefundError] = useState<string | null>(null);
+  const [refundSuccess, setRefundSuccess] = useState<string | null>(null);
+
+  const openRefundModal = (item: SuperadminPurchasedItem) => {
+    const stock = Number(item.current_depot_stock || 0);
+    setRefundItem(item);
+    setCurrentCountInput(stock);
+    setRefundQuantityInput(stock > 0 ? 1 : 0);
+    setRefundReasonInput('');
+    setRefundError(null);
+  };
+
+  const handleSubmitProductRefund = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!refundItem) return;
+    if (refundQuantityInput <= 0) {
+      setRefundError('Please enter at least 1 case to refund.');
+      return;
+    }
+    if (refundQuantityInput > currentCountInput) {
+      setRefundError(`Refund quantity cannot exceed current product count (${currentCountInput} cases).`);
+      return;
+    }
+    if (!refundReasonInput.trim()) {
+      setRefundError('Please provide proper reasoning for the refund request.');
+      return;
+    }
+
+    setRefundSubmitting(true);
+    setRefundError(null);
+    try {
+      const uid = userId || 4;
+      const rate = Number(refundItem.unit_price ?? (refundItem as any).unit_supplier_price ?? 0);
+      const res = await fetch(`http://localhost:8080/api/v1/supplier/product-refunds?userId=${uid}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          supplier_id: currentSupplier?.id || selectedSupplierId,
+          product_id: refundItem.product_id,
+          product_name: `${refundItem.brand} ${refundItem.flavor_variant}`.trim(),
+          product_category: refundItem.brand,
+          size_volume: refundItem.size_volume,
+          current_stock: currentCountInput,
+          refund_quantity: refundQuantityInput,
+          unit_rate: rate,
+          reason: refundReasonInput.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to submit refund request.');
+      }
+      setRefundSuccess(data.message || 'Refund request submitted to Superadmin!');
+      setRefundItem(null);
+      try {
+        const ch = new BroadcastChannel('fizzdrop_realtime_events');
+        ch.postMessage({ type: 'SUPPLIER_PRODUCT_REFUND_CREATED' });
+        ch.close();
+      } catch {}
+    } catch (err: any) {
+      setRefundError(err.message || 'Network error submitting refund request.');
+    } finally {
+      setRefundSubmitting(false);
+    }
+  };
+
   const fetchData = async (overrideSupId?: number) => {
     setLoading(true);
     try {
@@ -196,6 +270,9 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
           data &&
           (data.type === 'STOCK_DISPATCHED' ||
             data.type === 'SO_ORDER_DISPATCHED' ||
+            data.type === 'FLEET_STOP_DELIVERED' ||
+            data.type === 'OUTLET_DELIVERY_CONFIRMED' ||
+            data.type === 'SUPPLIER_WALLET_UPDATED' ||
             data.type === 'PRICE_UPDATED' ||
             data.recipientRole === 'SUPPLIER')
         ) {
@@ -324,15 +401,20 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
             </div>
           </div>
           <div className="mt-1.5">
-            <div className="font-oswald text-xl sm:text-2xl font-black text-indigo-950 tracking-tight">
-              {(summary.total_purchased_from_superadmin_cases || 0).toLocaleString()} <span className="text-[10px] font-sans text-indigo-600 font-bold uppercase">Cases</span>
+            <div className="flex flex-wrap items-baseline gap-2">
+              <div className="font-oswald text-xl sm:text-2xl font-black text-indigo-950 tracking-tight">
+                {(summary.current_total_depot_stock || 0).toLocaleString()} <span className="text-[10px] font-sans text-indigo-600 font-bold uppercase">Cases in Depot</span>
+              </div>
+              <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800">
+                Purchased: {(summary.total_purchased_from_superadmin_cases || 0).toLocaleString()}
+              </span>
             </div>
             <div className="text-xs font-semibold text-indigo-700 mt-0.5 flex items-center gap-1 font-mono">
               <BadgeDollarSign className="w-3.5 h-3.5 text-indigo-600" />
               <span>৳{Number(summary.total_purchased_from_superadmin_value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
             </div>
             <p className="text-[10px] text-indigo-800/80 mt-1 font-medium truncate">
-              {summary.categories_count || categoryBreakdown.length} Categories • {summary.current_total_depot_stock || 0} in Depot
+              {summary.categories_count || categoryBreakdown.length} Categories • {(summary.current_total_depot_stock || 0).toLocaleString()} updated stock
             </p>
           </div>
         </div>
@@ -401,39 +483,6 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
             <Warehouse className="w-3.5 h-3.5 text-indigo-600" />
             <span>Superadmin Purchased Stock ({superadminPurchased.length})</span>
           </button>
-          <button
-            onClick={() => setViewTab('products')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-              viewTab === 'products'
-                ? 'bg-white text-indigo-700 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Boxes className="w-3.5 h-3.5" />
-            <span>Wholesale Sold vs Dispatched ({products.length})</span>
-          </button>
-          <button
-            onClick={() => setViewTab('officers')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-              viewTab === 'officers'
-                ? 'bg-white text-indigo-700 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Users className="w-3.5 h-3.5" />
-            <span>Sales Officers ({officers.length})</span>
-          </button>
-          <button
-            onClick={() => setViewTab('ledger')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
-              viewTab === 'ledger'
-                ? 'bg-white text-indigo-700 shadow-sm'
-                : 'text-slate-600 hover:text-slate-900'
-            }`}
-          >
-            <Truck className="w-3.5 h-3.5" />
-            <span>Outlet Dispatches ({recentDispatches.length})</span>
-          </button>
         </div>
 
         {/* Search & Filter */}
@@ -448,21 +497,6 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
               className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 bg-slate-50/50"
             />
           </div>
-
-          {viewTab === 'ledger' && (
-            <select
-              value={selectedOfficerFilter}
-              onChange={(e) => setSelectedOfficerFilter(e.target.value)}
-              className="px-2.5 py-1.5 text-xs rounded-xl border border-slate-200 bg-slate-50/50 text-slate-700 font-medium focus:outline-none focus:ring-2 focus:ring-indigo-500/20"
-            >
-              <option value="ALL">All Sales Officers</option>
-              {officers.map((o) => (
-                <option key={o.sales_officer_id} value={String(o.sales_officer_id)}>
-                  {o.name} ({o.assigned_area})
-                </option>
-              ))}
-            </select>
-          )}
         </div>
       </div>
 
@@ -607,16 +641,15 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
                       </div>
                     </div>
 
-                    {onRequestStock && (
-                      <button
-                        type="button"
-                        onClick={() => onRequestStock(p.product_id)}
-                        className="w-full py-2 px-3 rounded-xl bg-[#1B7A6E] hover:bg-[#156358] text-white font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer shadow-2xs"
-                      >
-                        <PackagePlus className="w-3.5 h-3.5" />
-                        <span>Reorder</span>
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      onClick={() => openRefundModal(p)}
+                      disabled={Number(p.current_depot_stock || 0) <= 0}
+                      className="w-full py-2 px-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs flex items-center justify-center gap-1.5 transition cursor-pointer shadow-2xs disabled:opacity-40 disabled:cursor-not-allowed"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Refund</span>
+                    </button>
                   </div>
                 );
               })
@@ -740,152 +773,16 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
                         </td>
 
                         <td className="py-3.5 px-4 text-right">
-                          {onRequestStock && (
-                            <button
-                              onClick={() => onRequestStock(p.product_id)}
-                              className="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 font-bold text-xs inline-flex items-center gap-1 transition-all cursor-pointer"
-                              title="Reorder more cases of this product from Superadmin"
-                            >
-                              <PackagePlus className="w-3.5 h-3.5" />
-                              <span>Reorder</span>
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* VIEW TAB 1: Product-Wise Sold vs Dispatched */}
-      {viewTab === 'products' && (
-        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between">
-            <div>
-              <h2 className="text-base font-bold text-slate-900 font-oswald tracking-tight uppercase">
-                Product-Wise Sold vs Dispatched Analysis
-              </h2>
-              <p className="text-xs text-slate-500">
-                Detailed metrics of stock sold to sales officers vs quantities dispatched to outlets for each SKU.
-              </p>
-            </div>
-            <span className="text-xs font-mono font-bold text-indigo-700 bg-indigo-50 border border-indigo-200 px-2 py-0.5 rounded-lg">
-              {filteredProducts.length} Products Active
-            </span>
-          </div>
-
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200/80 text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                <tr>
-                  <th className="py-3 px-4">Product Details</th>
-                  <th className="py-3 px-3">Category</th>
-                  <th className="py-3 px-3 text-center">From Superadmin</th>
-                  <th className="py-3 px-3 text-center">Depot Stock</th>
-                  <th className="py-3 px-3 text-right">Dispatched to Outlets</th>
-                  <th className="py-3 px-3 text-right">Buffer Pending</th>
-                  <th className="py-3 px-3 text-center">Status</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredProducts.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="py-10 text-center text-slate-400">
-                      No matching products found.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredProducts.map((p) => {
-                    const isFullyDispatched = p.dispatched_quantity > 0 && p.remaining_quantity === 0;
-                    const isPartiallyDispatched = p.dispatched_quantity > 0 && p.remaining_quantity > 0;
-                    const isPending = p.dispatched_quantity === 0 && p.remaining_quantity > 0;
-
-                    return (
-                      <tr key={p.product_id} className="hover:bg-slate-50/70 transition-colors">
-                        <td className="py-3 px-4">
-                          <div className="flex items-center gap-2.5">
-                            <div className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center shrink-0 overflow-hidden">
-                              {p.image_url ? (
-                                <img src={p.image_url} alt={p.brand} className="w-full h-full object-contain" />
-                              ) : (
-                                <Boxes className="w-4 h-4 text-slate-400" />
-                              )}
-                            </div>
-                            <div>
-                              <div className="font-bold text-slate-900 leading-tight">
-                                {p.brand} <span className="font-medium text-slate-600">{p.flavor_variant}</span>
-                              </div>
-                              <div className="text-[10px] text-slate-400 font-mono mt-0.5">
-                                SKU: {p.sku || 'N/A'}
-                              </div>
-                            </div>
-                          </div>
-                        </td>
-
-                        <td className="py-3 px-3">
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200">
-                            <Tag className="w-2.5 h-2.5 text-indigo-500" />
-                            <span>{p.category || 'Beverages'}</span>
-                          </span>
-                        </td>
-
-                        <td className="py-3 px-3 text-center">
-                          <span className="font-mono font-bold text-indigo-900 bg-indigo-50/70 border border-indigo-200 px-2 py-0.5 rounded-md text-[11px]">
-                            {p.superadmin_purchased_stock ?? p.depot_stock} cases
-                          </span>
-                        </td>
-
-                        <td className="py-3 px-3 text-center">
-                          <span
-                            className={`font-mono font-bold px-2 py-0.5 rounded-md text-[11px] ${
-                              p.depot_stock <= 10
-                                ? 'bg-rose-50 text-rose-700 border border-rose-200'
-                                : 'bg-slate-100 text-slate-700'
-                            }`}
+                          <button
+                            type="button"
+                            onClick={() => openRefundModal(p)}
+                            disabled={Number(p.current_depot_stock || 0) <= 0}
+                            className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs inline-flex items-center gap-1 transition-all cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                            title="Request a refund for this product from Superadmin"
                           >
-                            {p.depot_stock} cases
-                          </span>
-                        </td>
-
-                        <td className="py-3 px-3 text-right">
-                          <div className="font-oswald text-sm font-black text-emerald-700">
-                            {p.dispatched_quantity.toLocaleString()}
-                          </div>
-                          <div className="text-[10px] font-mono text-emerald-600">
-                            ৳{Number(p.dispatched_value || 0).toLocaleString()}
-                          </div>
-                        </td>
-
-                        <td className="py-3 px-3 text-right">
-                          <div className="font-oswald text-sm font-black text-amber-700">
-                            {p.remaining_quantity.toLocaleString()}
-                          </div>
-                          <div className="text-[10px] text-slate-400">cases</div>
-                        </td>
-
-                        <td className="py-3 px-3 text-center">
-                          {isFullyDispatched ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                              <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                              <span>Delivered</span>
-                            </span>
-                          ) : isPartiallyDispatched ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
-                              <Truck className="w-3 h-3 text-blue-600" />
-                              <span>In Transit</span>
-                            </span>
-                          ) : isPending ? (
-                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                              <Clock className="w-3 h-3 text-amber-600" />
-                              <span>Pending SO</span>
-                            </span>
-                          ) : (
-                            <span className="text-[10px] text-slate-400 font-mono">No Sales</span>
-                          )}
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>Refund</span>
+                          </button>
                         </td>
                       </tr>
                     );
@@ -897,136 +794,139 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
         </div>
       )}
 
-      {/* VIEW TAB 2: Sales Officers Breakdown */}
-      {viewTab === 'officers' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {officers.map((o) => (
-            <div
-              key={o.sales_officer_id}
-              className="bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4 sm:p-5 flex flex-col justify-between hover:shadow-md transition-shadow"
-            >
-              <div>
-                <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-                  <div>
-                    <h3 className="font-bold text-slate-900 text-sm leading-tight">
-                      {o.name}
-                    </h3>
-                    <div className="text-[11px] text-indigo-600 font-semibold mt-0.5 flex items-center gap-1">
-                      <Building className="w-3 h-3" />
-                      <span>{o.assigned_area} Territory</span>
-                    </div>
-                  </div>
-                  <span className="font-mono text-[10px] font-bold px-2 py-0.5 bg-slate-100 text-slate-700 rounded-md">
-                    {o.code}
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 gap-2 mt-3.5 text-center">
-                  <div className="p-2 bg-emerald-50 rounded-xl border border-emerald-100">
-                    <span className="text-[9px] font-bold uppercase text-emerald-700 block">Dispatched</span>
-                    <span className="font-oswald text-base font-black text-emerald-800">
-                      {o.dispatched_quantity}
-                    </span>
-                  </div>
-                  <div className="p-2 bg-amber-50 rounded-xl border border-amber-100">
-                    <span className="text-[9px] font-bold uppercase text-amber-700 block">Buffer</span>
-                    <span className="font-oswald text-base font-black text-amber-800">
-                      {o.remaining_quantity}
-                    </span>
-                  </div>
-                </div>
-              </div>
-
-              <div className="pt-3 border-t border-slate-100 mt-4 flex items-center justify-between text-[11px] text-slate-500">
-                <span>Phone: {o.phone || 'N/A'}</span>
-                <span className="font-mono font-semibold text-slate-700">
-                  ৳{Number(o.dispatched_value || 0).toLocaleString()}
-                </span>
-              </div>
-            </div>
-          ))}
+      {refundSuccess && (
+        <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-medium flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            <span>{refundSuccess}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setRefundSuccess(null)}
+            className="text-emerald-700 font-bold hover:underline cursor-pointer"
+          >
+            Dismiss
+          </button>
         </div>
       )}
 
-      {/* VIEW TAB 3: Outlet Dispatches Audit Ledger */}
-      {viewTab === 'ledger' && (
-        <div className="bg-white rounded-2xl border border-slate-200/90 shadow-sm overflow-hidden">
-          <div className="p-4 sm:p-5 border-b border-slate-100 flex items-center justify-between">
-            <div>
-              <h2 className="text-base font-bold text-slate-900 font-oswald tracking-tight uppercase">
-                Outlet Dispatch Audit Log
-              </h2>
-              <p className="text-xs text-slate-500">
-                Live audit trail of product shipments released from sold depot stocks to retail outlets.
-              </p>
+      {/* Small Animated Product Refund Request Modal */}
+      {refundItem && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !refundSubmitting && setRefundItem(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-md w-full border border-slate-200 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <RotateCcw className="w-4 h-4 text-rose-400" />
+                <div>
+                  <h3 className="text-sm font-bold">Request Product Refund</h3>
+                  <div className="text-[11px] text-slate-300">
+                    {refundItem.brand} {refundItem.flavor_variant} ({refundItem.size_volume})
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => !refundSubmitting && setRefundItem(null)}
+                className="p-1 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
-            <span className="text-xs font-mono font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2 py-0.5 rounded-lg">
-              {filteredLedger.length} Dispatches Recorded
-            </span>
-          </div>
 
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200/80 text-[11px] font-bold uppercase tracking-wider text-slate-600">
-                <tr>
-                  <th className="py-3 px-4">Date / Time</th>
-                  <th className="py-3 px-3">Product</th>
-                  <th className="py-3 px-3">Destination Outlet</th>
-                  <th className="py-3 px-3">Route / Territory</th>
-                  <th className="py-3 px-3 text-right">Dispatched Qty</th>
-                  <th className="py-3 px-3 text-right">Revenue Value</th>
-                  <th className="py-3 px-4">Dispatch Notes</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredLedger.length === 0 ? (
-                  <tr>
-                    <td colSpan={7} className="py-10 text-center text-slate-400">
-                      No outlet dispatches recorded yet.
-                    </td>
-                  </tr>
-                ) : (
-                  filteredLedger.map((d) => (
-                    <tr key={d.id} className="hover:bg-slate-50/70 transition-colors">
-                      <td className="py-3 px-4 font-mono text-[11px] text-slate-500 whitespace-nowrap">
-                        {d.distribution_date ? new Date(d.distribution_date).toLocaleString() : 'Recent'}
-                      </td>
-                      <td className="py-3 px-3">
-                        <span className="font-bold text-slate-800">
-                          {d.brand} {d.flavor_variant}
-                        </span>
-                        {d.sku && (
-                          <div className="text-[10px] text-slate-400 font-mono">{d.sku}</div>
-                        )}
-                      </td>
-                      <td className="py-3 px-3">
-                        <div className="font-semibold text-slate-900">{d.outlet_name || 'Retail Outlet'}</div>
-                        <div className="text-[10px] text-slate-400">{d.branch_name || ''}</div>
-                      </td>
-                      <td className="py-3 px-3">
-                        <div className="text-slate-700 font-medium">{d.area || 'Gulshan'}</div>
-                        {d.sub_route && (
-                          <div className="text-[10px] text-slate-400 truncate max-w-[150px]">
-                            {d.sub_route}
-                          </div>
-                        )}
-                      </td>
-                      <td className="py-3 px-3 text-right">
-                        <span className="font-oswald text-sm font-black text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-                          {d.quantity} cases
-                        </span>
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono font-bold text-slate-800">
-                        ৳{Number(d.total_revenue || 0).toLocaleString()}
-                      </td>
-                      <td className="py-3 px-4 text-slate-500 text-[11px] max-w-xs truncate">
-                        {d.notes || 'Dispatched for outlet restock'}
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+            <form onSubmit={handleSubmitProductRefund} className="p-5 space-y-3.5 text-xs">
+              {refundError && (
+                <div className="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-medium">
+                  {refundError}
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Current Product Count (Cases)
+                  </label>
+                  <input
+                    type="number"
+                    readOnly
+                    value={currentCountInput}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 bg-slate-100 font-mono font-bold text-slate-700 cursor-not-allowed focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                    Cases to Refund *
+                  </label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={Math.max(1, currentCountInput)}
+                    value={refundQuantityInput}
+                    onChange={(e) => setRefundQuantityInput(Math.max(1, parseInt(e.target.value, 10) || 0))}
+                    required
+                    className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white font-mono font-bold text-rose-700 focus:ring-2 focus:ring-rose-500 focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between">
+                <div>
+                  <div className="text-[10px] font-bold uppercase text-emerald-700">Rate per Case</div>
+                  <div className="font-mono font-bold text-slate-900">
+                    ৳{Number(refundItem.unit_price ?? (refundItem as any).unit_supplier_price ?? 0).toFixed(2)}
+                  </div>
+                </div>
+                <div className="text-right">
+                  <div className="text-[10px] font-bold uppercase text-emerald-700">Estimated Refund Amount</div>
+                  <div className="font-mono font-black text-base text-emerald-800">
+                    ৳{(
+                      (Number(refundQuantityInput) || 0) *
+                      Number(refundItem.unit_price ?? (refundItem as any).unit_supplier_price ?? 0)
+                    ).toLocaleString('en-US', {
+                      minimumFractionDigits: 2,
+                      maximumFractionDigits: 2,
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1">
+                  Proper Reasoning *
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={refundReasonInput}
+                  onChange={(e) => setRefundReasonInput(e.target.value)}
+                  placeholder="Explain why these cases are being refunded (e.g., damaged packaging, near expiry, excess depot stock)..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 bg-white text-xs focus:ring-2 focus:ring-rose-500 focus:outline-none"
+                />
+              </div>
+
+              <div className="pt-2 border-t border-slate-200 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={refundSubmitting}
+                  onClick={() => setRefundItem(null)}
+                  className="px-3.5 py-1.5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-100 font-semibold cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={refundSubmitting}
+                  className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold cursor-pointer disabled:opacity-50"
+                >
+                  {refundSubmitting ? 'Submitting...' : 'Submit Refund Request'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

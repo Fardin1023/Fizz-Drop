@@ -758,13 +758,12 @@ export const SupplierAllocatedOutlets: React.FC<SupplierAllocatedOutletsProps> =
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Sales Officer Name</th>
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45]">Area &amp; City</th>
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-center whitespace-nowrap">Status</th>
-                  <th className="py-2.5 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Action</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredOfficers.length === 0 ? (
                   <tr>
-                    <td colSpan={5} className="py-8 px-4 text-center text-xs text-slate-500 border border-slate-300">
+                    <td colSpan={4} className="py-8 px-4 text-center text-xs text-slate-500 border border-slate-300">
                       No matching Sales Officers found.
                     </td>
                   </tr>
@@ -787,16 +786,6 @@ export const SupplierAllocatedOutlets: React.FC<SupplierAllocatedOutletsProps> =
                         <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-50 text-emerald-900 border border-emerald-200">
                           {so.status || 'Active'}
                         </span>
-                      </td>
-                      <td className="py-2.5 px-3 text-right border border-slate-300 whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenSupplyModal(so.id)}
-                          className="px-2.5 py-1 rounded-lg bg-[#1B4332] hover:bg-emerald-900 text-white font-bold text-[11px] inline-flex items-center gap-1 transition-colors cursor-pointer"
-                        >
-                          <Truck className="w-3 h-3" />
-                          <span>Supply Stock</span>
-                        </button>
                       </td>
                     </tr>
                   ))

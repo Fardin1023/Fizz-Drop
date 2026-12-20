@@ -332,7 +332,8 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
                   0
               ),
               stop_status: stopStatus,
-            });
+              requisition_code: String(it.requisition_code || ''),
+            } as any);
           });
         });
       }
@@ -512,6 +513,7 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
         free_items: Array<{ product_id: number; product_name: string; size_volume: string; cases: number }>;
       }
     >();
+    const seenClaimsByGroup = new Map<string, Set<string>>();
     filteredDeliveries.forEach((d) => {
       const gKey = `${d.dispatch_code || d.dispatch_id}__${d.outlet_id ?? d.outlet_name}`;
       let grp = map.get(gKey);
@@ -536,6 +538,7 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
           free_items: [],
         };
         map.set(gKey, grp);
+        seenClaimsByGroup.set(gKey, new Set<string>());
       }
       grp.items.push(d);
       grp.total_cases += Number(d.delivered_cases || 0);
@@ -548,17 +551,24 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
       const freeProdId = Number((d as any).free_product_id || claim?.free_product_id || 0);
       const freeProdName = String((d as any).free_product_name || claim?.free_product_name || '');
       if (freeQty > 0 && freeProdName) {
-        const freeSize = String((d as any).free_size_volume || claim?.free_size_volume || (freeProdId ? productSizeById[freeProdId] : '') || 'Standard');
-        const alreadyAdded = grp.free_items.some(
-          (fi) => fi.product_id === freeProdId && fi.product_name === freeProdName && fi.cases === freeQty
-        );
-        if (!alreadyAdded) {
-          grp.free_items.push({
-            product_id: freeProdId,
-            product_name: freeProdName,
-            size_volume: freeSize,
-            cases: freeQty,
-          });
+        const claimKey = String(claim?.id ?? claim?.order_code ?? `${reqCode}_${freeProdId}_${d.product_id}`);
+        const seenClaims = seenClaimsByGroup.get(gKey)!;
+        if (!seenClaims.has(claimKey)) {
+          seenClaims.add(claimKey);
+          const freeSize = String((d as any).free_size_volume || claim?.free_size_volume || (freeProdId ? productSizeById[freeProdId] : '') || 'Standard');
+          const existingFree = grp.free_items.find(
+            (fi) => fi.product_id === freeProdId && fi.product_name === freeProdName
+          );
+          if (existingFree) {
+            existingFree.cases += freeQty;
+          } else {
+            grp.free_items.push({
+              product_id: freeProdId,
+              product_name: freeProdName,
+              size_volume: freeSize,
+              cases: freeQty,
+            });
+          }
           grp.free_cases += freeQty;
           grp.total_oz += calculateTotalOunces(freeQty, freeSize);
         }
@@ -827,15 +837,12 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
               <FileText className="w-3.5 h-3.5 text-rose-700" />
               <span>Export PDF</span>
             </button>
-            <button
-              type="button"
-              onClick={() => fetchAllOrderHistory(false)}
-              disabled={loading}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-emerald-50 text-zinc-800 font-semibold text-xs border border-slate-200 transition-all cursor-pointer disabled:opacity-50"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span>Refresh</span>
-            </button>
+            {loading && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white text-zinc-800 font-semibold text-xs border border-slate-200">
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                <span>Refreshing...</span>
+              </span>
+            )}
           </div>
         </div>
 

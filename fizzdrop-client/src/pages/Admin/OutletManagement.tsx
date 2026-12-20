@@ -440,60 +440,32 @@ export const OutletManagement: React.FC<OutletManagementProps> = ({ onOutletChan
         </div>
       )}
 
-      {/* Franchise & Outlets Summary Analytics Banner */}
-      <div className="rounded-3xl bg-gradient-to-r from-slate-900 via-indigo-950 to-blue-950 text-white p-5 sm:p-6 shadow-xl border border-indigo-900/40 relative overflow-hidden">
-        <div className="absolute right-0 top-0 translate-x-8 -translate-y-8 w-64 h-64 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none" />
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-cyan-500/20 border border-cyan-400/30 text-cyan-300 font-mono text-[10px] font-bold uppercase tracking-wider mb-2">
-              <Building2 className="w-3 h-3 text-cyan-400" />
-              <span>Multi-Division Franchise & Branch Network</span>
-            </div>
-            <h2 className="text-xl sm:text-2xl font-bold font-oswald uppercase tracking-wide text-white">
-              Franchise Outlets & Regional Branches
-            </h2>
-            <p className="text-xs text-slate-300 max-w-xl mt-1 leading-relaxed">
-              Consolidated master view of major franchise brands (e.g. Shwapno, Unimart, Agora) with all their physical branches organized across municipal divisions and cities.
-            </p>
-          </div>
+      {/* Compact Single-Line Franchise & Outlets Summary Bar (hidden on mobile) */}
+      <div className="hidden md:flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-gradient-to-r from-slate-900 via-indigo-950 to-blue-950 text-white px-4 py-2.5 shadow-sm border border-indigo-900/40">
+        <div className="flex items-center gap-2">
+          <Building2 className="w-4 h-4 text-cyan-400 shrink-0" />
+          <h2 className="text-sm font-bold font-oswald uppercase tracking-wide text-white">
+            Franchise Outlets & Regional Branches
+          </h2>
+        </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3 shrink-0">
-            <div className="px-3.5 py-2.5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 text-center">
-              <span className="block font-oswald text-xl sm:text-2xl font-bold text-cyan-300">
-                {totalFranchisesCount}
-              </span>
-              <span className="text-[10px] font-mono text-slate-300 uppercase tracking-wider">
-                Franchise Chains
-              </span>
-            </div>
-
-            <div className="px-3.5 py-2.5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 text-center">
-              <span className="block font-oswald text-xl sm:text-2xl font-bold text-emerald-300">
-                {totalBranchesCount}
-              </span>
-              <span className="text-[10px] font-mono text-slate-300 uppercase tracking-wider">
-                Active Branches
-              </span>
-            </div>
-
-            <div className="px-3.5 py-2.5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 text-center">
-              <span className="block font-oswald text-xl sm:text-2xl font-bold text-amber-300">
-                {uniqueDivisionsCount}
-              </span>
-              <span className="text-[10px] font-mono text-slate-300 uppercase tracking-wider">
-                Divisions
-              </span>
-            </div>
-
-            <div className="px-3.5 py-2.5 rounded-2xl bg-white/10 backdrop-blur-md border border-white/15 text-center">
-              <span className="block font-oswald text-xl sm:text-2xl font-bold text-purple-300">
-                {uniqueCitiesCount}
-              </span>
-              <span className="text-[10px] font-mono text-slate-300 uppercase tracking-wider">
-                Cities
-              </span>
-            </div>
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="px-2.5 py-1 rounded-xl bg-white/10 border border-white/15 text-[11px] font-mono inline-flex items-center gap-1.5">
+            <span className="text-slate-300">Chains:</span>
+            <strong className="text-cyan-300 font-bold">{totalFranchisesCount}</strong>
+          </span>
+          <span className="px-2.5 py-1 rounded-xl bg-white/10 border border-white/15 text-[11px] font-mono inline-flex items-center gap-1.5">
+            <span className="text-slate-300">Branches:</span>
+            <strong className="text-emerald-300 font-bold">{totalBranchesCount}</strong>
+          </span>
+          <span className="px-2.5 py-1 rounded-xl bg-white/10 border border-white/15 text-[11px] font-mono inline-flex items-center gap-1.5">
+            <span className="text-slate-300">Divisions:</span>
+            <strong className="text-amber-300 font-bold">{uniqueDivisionsCount}</strong>
+          </span>
+          <span className="px-2.5 py-1 rounded-xl bg-white/10 border border-white/15 text-[11px] font-mono inline-flex items-center gap-1.5">
+            <span className="text-slate-300">Cities:</span>
+            <strong className="text-purple-300 font-bold">{uniqueCitiesCount}</strong>
+          </span>
         </div>
       </div>
 

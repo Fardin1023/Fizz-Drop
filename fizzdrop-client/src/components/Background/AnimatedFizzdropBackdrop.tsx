@@ -112,8 +112,8 @@ export const AnimatedFizzdropBackdrop: React.FC<AnimatedFizzdropBackdropProps> =
         </h1>
       </div>
 
-      {/* Elegant Futuristic Cyan Watermark Tagline */}
-      <div className="absolute bottom-6 sm:bottom-8 left-1/2 -translate-x-1/2 flex items-center gap-2 px-3.5 py-1 rounded-full bg-cyan-950/40 border border-cyan-400/25 backdrop-blur-md opacity-60 animate-pulse z-0">
+      {/* Elegant Futuristic Cyan Watermark Tagline (hidden on mobile to prevent card overlap) */}
+      <div className="hidden sm:flex absolute bottom-5 sm:bottom-6 left-1/2 -translate-x-1/2 items-center gap-2 px-3.5 py-1 rounded-full bg-cyan-950/40 border border-cyan-400/25 backdrop-blur-md opacity-60 animate-pulse z-0">
         <span className="w-1.5 h-1.5 rounded-full bg-cyan-300 animate-ping" />
         <span className="text-[9px] sm:text-[11px] font-mono font-bold tracking-[0.25em] text-cyan-200 uppercase whitespace-nowrap">
           {subtitle}

@@ -151,7 +151,7 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
   // Fetch delivery teams
   const fetchDeliveryTeams = async () => {
     try {
-      const res = await fetch(`http://localhost:8080/api/v1/delivery/teams?userId=${userId}&all=true`);
+      const res = await fetch(`http://localhost:8080/api/v1/delivery/teams?userId=${userId}`);
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data)) {
@@ -1942,7 +1942,7 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
                       <span>
                         {fulfillModalReq.is_so_purchase
                           ? `Confirm & Dispatch to Sales Officer (${fulfillQty} Cases)`
-                          : `Assign Delivery Team & Dispatch (${fulfillModalReq.quantity} Cases)`}
+                          : 'Assign Delivery Team & Dispatch'}
                       </span>
                     </>
                   )}

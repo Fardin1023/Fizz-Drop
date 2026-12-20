@@ -1427,6 +1427,7 @@ public class RequisitionProcessingService {
         Map<String, Object> summary = new HashMap<>();
         java.math.BigDecimal totalAllocated = java.math.BigDecimal.ZERO;
         java.math.BigDecimal totalDeducted = java.math.BigDecimal.ZERO;
+        java.math.BigDecimal totalRemaining = java.math.BigDecimal.ZERO;
         List<Map<String, Object>> rows = new ArrayList<>();
         if (supplierId != null) {
             try {
@@ -1442,23 +1443,94 @@ public class RequisitionProcessingService {
                     "ORDER BY b.allocated_budget DESC, b.id ASC",
                     supplierId
                 );
+
+                Set<Long> seenSoIds = new HashSet<>();
                 for (Map<String, Object> r : rows) {
-                    if (r.get("allocated_budget") != null) {
-                        totalAllocated = totalAllocated.add(new java.math.BigDecimal(r.get("allocated_budget").toString()));
+                    if (r.get("sales_officer_id") != null) {
+                        seenSoIds.add(((Number) r.get("sales_officer_id")).longValue());
                     }
-                    if (r.get("deducted_amount") != null) {
-                        totalDeducted = totalDeducted.add(new java.math.BigDecimal(r.get("deducted_amount").toString()));
+                }
+
+                // Also include any Sales Officers assigned to this supplier who don't yet have a budget row
+                String supWildcard = "%" + supplierId + "%";
+                List<Map<String, Object>> assignedSos = jdbcTemplate.queryForList(
+                    "SELECT id, name, officer_code, assigned_area, allocated_supplier_ids, supplier_id " +
+                    "FROM sales_officers WHERE supplier_id = ? OR allocated_supplier_ids LIKE ?",
+                    supplierId, supWildcard
+                );
+                for (Map<String, Object> soRow : assignedSos) {
+                    Long soId = ((Number) soRow.get("id")).longValue();
+                    if (seenSoIds.contains(soId)) continue;
+                    boolean matches = false;
+                    if (soRow.get("supplier_id") != null && ((Number) soRow.get("supplier_id")).longValue() == supplierId) {
+                        matches = true;
+                    } else if (soRow.get("allocated_supplier_ids") != null) {
+                        for (String part : soRow.get("allocated_supplier_ids").toString().split(",")) {
+                            if (part.trim().equals(String.valueOf(supplierId))) {
+                                matches = true;
+                                break;
+                            }
+                        }
                     }
+                    if (matches) {
+                        Map<String, Object> emptyBudgetRow = new LinkedHashMap<>();
+                        emptyBudgetRow.put("sales_officer_id", soId);
+                        emptyBudgetRow.put("so_name", soRow.get("name"));
+                        emptyBudgetRow.put("so_code", soRow.get("officer_code"));
+                        emptyBudgetRow.put("assigned_area", soRow.get("assigned_area"));
+                        emptyBudgetRow.put("allocated_budget", java.math.BigDecimal.ZERO);
+                        emptyBudgetRow.put("deducted_amount", java.math.BigDecimal.ZERO);
+                        emptyBudgetRow.put("remaining_budget", java.math.BigDecimal.ZERO);
+                        emptyBudgetRow.put("updated_at", null);
+                        rows.add(emptyBudgetRow);
+                        seenSoIds.add(soId);
+                    }
+                }
+
+                for (Map<String, Object> r : rows) {
+                    java.math.BigDecimal alloc = r.get("allocated_budget") != null ? new java.math.BigDecimal(r.get("allocated_budget").toString()) : java.math.BigDecimal.ZERO;
+                    java.math.BigDecimal ded = r.get("deducted_amount") != null ? new java.math.BigDecimal(r.get("deducted_amount").toString()) : java.math.BigDecimal.ZERO;
+                    java.math.BigDecimal rem = r.get("remaining_budget") != null ? new java.math.BigDecimal(r.get("remaining_budget").toString()) : alloc.subtract(ded).max(java.math.BigDecimal.ZERO);
+                    totalAllocated = totalAllocated.add(alloc);
+                    totalDeducted = totalDeducted.add(ded);
+                    totalRemaining = totalRemaining.add(rem);
+
+                    List<Map<String, Object>> spentDetails = new ArrayList<>();
+                    if (ded.compareTo(java.math.BigDecimal.ZERO) > 0 && r.get("sales_officer_id") != null) {
+                        Long soId = ((Number) r.get("sales_officer_id")).longValue();
+                        try {
+                            List<Map<String, Object>> logRows = jdbcTemplate.queryForList(
+                                "SELECT l.deduction_type, l.reference_code, l.product_name, l.outlet_name, l.quantity, l.unit_rate, l.amount, " +
+                                "COALESCE(sr.status, l.status) AS status, l.created_at AS tx_date " +
+                                "FROM so_budget_deduction_logs l " +
+                                "LEFT JOIN stock_requisitions sr ON sr.requisition_code = l.reference_code " +
+                                "WHERE l.sales_officer_id = ? AND l.supplier_id = ? " +
+                                "ORDER BY l.created_at DESC, l.id DESC",
+                                soId, supplierId
+                            );
+                            for (Map<String, Object> lr : logRows) {
+                                Map<String, Object> d = new LinkedHashMap<>();
+                                String prod = lr.get("product_name") != null ? lr.get("product_name").toString() : "Product";
+                                String outletNm = lr.get("outlet_name") != null ? lr.get("outlet_name").toString() : "";
+                                d.put("type", lr.get("deduction_type"));
+                                d.put("reference_code", lr.get("reference_code"));
+                                d.put("details", !outletNm.isEmpty() ? (outletNm + " — " + prod) : prod);
+                                d.put("quantity", lr.get("quantity"));
+                                d.put("unit_rate", lr.get("unit_rate"));
+                                d.put("amount", lr.get("amount"));
+                                d.put("tx_date", lr.get("tx_date"));
+                                d.put("status", lr.get("status"));
+                                spentDetails.add(d);
+                            }
+                        } catch (Exception ignored) {}
+                    }
+                    r.put("spent_details", spentDetails);
                 }
             } catch (Exception ignored) {}
         }
-        java.math.BigDecimal remaining = totalAllocated.subtract(totalDeducted);
-        if (remaining.compareTo(java.math.BigDecimal.ZERO) < 0) {
-            remaining = java.math.BigDecimal.ZERO;
-        }
         summary.put("total_allocated", totalAllocated);
         summary.put("total_deducted", totalDeducted);
-        summary.put("remaining_budget", remaining);
+        summary.put("remaining_budget", totalRemaining);
         summary.put("so_budgets", rows);
         return summary;
     }

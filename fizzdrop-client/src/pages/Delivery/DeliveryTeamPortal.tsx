@@ -104,6 +104,8 @@ export const DeliveryTeamPortal: React.FC = () => {
   const [deliveredQuantities, setDeliveredQuantities] = useState<Record<number, number>>({});
   const [productDeliveredQuantities, setProductDeliveredQuantities] = useState<Record<string, number>>({});
   const [deliveryNotes, setDeliveryNotes] = useState<Record<number, string>>({});
+  const [cancelModalOutlet, setCancelModalOutlet] = useState<any | null>(null);
+  const [cancelReason, setCancelReason] = useState('');
 
   // Expanded completed trips in the history section
   const [expandedCompletedTripIds, setExpandedCompletedTripIds] = useState<number[]>([]);
@@ -542,12 +544,64 @@ export const DeliveryTeamPortal: React.FC = () => {
       const data = await res.json();
       if (res.ok && data.success) {
         setSuccessMsg(data.message || 'Outlet delivery confirmed! Supplier has been notified in real time.');
+        try {
+          const ch = new BroadcastChannel('fizzdrop_realtime_events');
+          ch.postMessage({ type: 'FLEET_STOP_DELIVERED', tripId: targetDispatchId, outlet_id: outletId });
+          ch.postMessage({ type: 'SUPPLIER_WALLET_UPDATED' });
+          ch.close();
+        } catch {}
         fetchPortalData();
       } else {
         setErrorMsg(data.message || 'Failed to confirm outlet delivery.');
       }
     } catch {
       setErrorMsg('Network error confirming outlet delivery.');
+    } finally {
+      setActionLoading(false);
+    }
+  };
+
+  // Step 3b: Delivery Team Cancels a Particular Outlet Order (Auto-refunds to Supplier Stock & Budget)
+  const handleCancelOutletOrder = async () => {
+    if (!cancelModalOutlet || !effectiveTrip) return;
+    const targetDispatchId = cancelModalOutlet.dispatch_id || effectiveTrip.id;
+    setActionLoading(true);
+    setErrorMsg(null);
+    try {
+      const res = await fetch('http://localhost:8080/api/v1/delivery/cancel-outlet-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          outlet_id: cancelModalOutlet.outlet_id,
+          dispatch_id: targetDispatchId,
+          reason: cancelReason.trim() || 'Cancelled by Delivery Team',
+          cancelled_by: 'DELIVERY_TEAM',
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && data.success) {
+        setSuccessMsg(
+          data.message ||
+            `Order for ${cleanOutletDisplayName(cancelModalOutlet)} cancelled and refunded to supplier stock!`
+        );
+        setCancelModalOutlet(null);
+        setCancelReason('');
+        try {
+          const ch = new BroadcastChannel('fizzdrop_realtime_events');
+          ch.postMessage({
+            type: 'DELIVERY_ORDER_CANCELLED',
+            tripId: targetDispatchId,
+            outlet_id: cancelModalOutlet.outlet_id,
+          });
+          ch.postMessage({ type: 'SUPPLIER_WALLET_UPDATED' });
+          ch.close();
+        } catch {}
+        fetchPortalData();
+      } else {
+        setErrorMsg(data.message || 'Failed to cancel outlet order.');
+      }
+    } catch {
+      setErrorMsg('Network error cancelling outlet order.');
     } finally {
       setActionLoading(false);
     }
@@ -1352,6 +1406,23 @@ export const DeliveryTeamPortal: React.FC = () => {
                                 return freeSum > 0 ? <span className="ml-1 text-xs text-amber-800">(+{freeSum} Free)</span> : null;
                               })()}
                             </span>
+                            {!isCancelled && !isConfirmedByOutlet && !isOfferDenied && (
+                              <div className="mt-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setCancelModalOutlet(outlet);
+                                    setCancelReason('Outlet is Closed');
+                                  }}
+                                  disabled={actionLoading}
+                                  className="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-[11px] font-bold inline-flex items-center gap-1 transition-all cursor-pointer disabled:opacity-50"
+                                  title="Cancel this outlet's order and refund to supplier stock"
+                                >
+                                  <XCircle className="w-3.5 h-3.5" />
+                                  <span>Cancel Order</span>
+                                </button>
+                              </div>
+                            )}
                           </div>
                         </div>
 
@@ -1414,17 +1485,27 @@ export const DeliveryTeamPortal: React.FC = () => {
                                 <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />
                                 <div>
                                   <p className="font-bold text-rose-950">
-                                    {isOfferDenied ? 'Stock Offer Declined by Outlet' : 'Stop Cancelled & Refunded by Store'}
+                                    {isOfferDenied
+                                      ? 'Stock Offer Declined by Outlet'
+                                      : outlet.items?.[0]?.cancelled_by === 'DELIVERY_TEAM' || outlet.items?.[0]?.returned_to_supplier
+                                      ? 'Order Cancelled by Delivery Team — Returned to Supplier'
+                                      : 'Stop Cancelled & Refunded by Store'}
                                   </p>
                                   <p className="text-[11px] text-rose-800 font-medium">
-                                    {isOfferDenied 
+                                    {isOfferDenied
                                       ? 'Outlet declined this stock offer. The cargo remains onboard your vehicle and can be reallocated to another store!'
+                                      : outlet.items?.[0]?.cancelled_by === 'DELIVERY_TEAM' || outlet.items?.[0]?.returned_to_supplier
+                                      ? `Reason: ${outlet.items?.[0]?.cancellation_reason || 'Outlet is Closed'}. Cancelled products are automatically returned to the supplier's stock.`
                                       : 'Order was cancelled and refunded while in transit. Do NOT unload cargo here. Reallocate this stock to nearby stores below.'}
                                   </p>
                                 </div>
                               </div>
                               <div className="flex items-center gap-2 shrink-0">
-                                {isReallocated ? (
+                                {outlet.items?.[0]?.cancelled_by === 'DELIVERY_TEAM' || outlet.items?.[0]?.returned_to_supplier ? (
+                                  <span className="px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-900 font-bold text-[11px] border border-emerald-300">
+                                    ✓ Returned to Supplier Stock
+                                  </span>
+                                ) : isReallocated ? (
                                   <span className="px-3 py-1.5 rounded-xl bg-emerald-100 text-emerald-900 font-bold text-[11px] border border-emerald-300">
                                     ✓ Offered to {outlet.items?.[0]?.reallocated_to_outlet_name || 'Nearby Outlet'}
                                   </span>
@@ -2086,6 +2167,92 @@ export const DeliveryTeamPortal: React.FC = () => {
               >
                 <RefreshCw className="w-3.5 h-3.5" />
                 <span>Sync &amp; Refresh Manifest</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Cancel Outlet Order Confirmation Modal */}
+      {cancelModalOutlet && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => !actionLoading && setCancelModalOutlet(null)}
+        >
+          <div
+            className="bg-white rounded-2xl max-w-md w-full border border-rose-200 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 bg-rose-600 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <XCircle className="w-4 h-4" />
+                <h3 className="text-sm font-bold">Cancel Outlet Order</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => !actionLoading && setCancelModalOutlet(null)}
+                className="p-1 rounded-lg hover:bg-white/10 text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-5 space-y-3 text-xs">
+              <p className="text-slate-700">
+                Cancel delivery order for{' '}
+                <strong className="text-slate-900">{cleanOutletDisplayName(cancelModalOutlet)}</strong> (
+                <span className="font-mono font-bold text-rose-700">
+                  {cancelModalOutlet.total_assigned_cases} cases
+                </span>
+                )?
+              </p>
+              <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-[11px]">
+                The cancelled outlet order will be automatically refunded back to the supplier&apos;s stock and budget.
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-600 mb-1.5">
+                  Cancellation Reason
+                </label>
+                <div className="flex flex-wrap gap-1.5 mb-2">
+                  {['Outlet is Closed', 'Outlet Refused Delivery', 'Shop Unavailable'].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setCancelReason(preset)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border cursor-pointer transition-colors ${
+                        cancelReason === preset
+                          ? 'bg-rose-600 text-white border-rose-600'
+                          : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+                <input
+                  type="text"
+                  value={cancelReason}
+                  onChange={(e) => setCancelReason(e.target.value)}
+                  placeholder="e.g. Outlet is Closed"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-rose-500 focus:outline-none"
+                />
+              </div>
+            </div>
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+              <button
+                type="button"
+                disabled={actionLoading}
+                onClick={() => setCancelModalOutlet(null)}
+                className="px-3.5 py-1.5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-semibold cursor-pointer"
+              >
+                Keep Order
+              </button>
+              <button
+                type="button"
+                disabled={actionLoading}
+                onClick={handleCancelOutletOrder}
+                className="px-4 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              >
+                {actionLoading ? 'Cancelling...' : 'Confirm Cancel & Refund'}
               </button>
             </div>
           </div>

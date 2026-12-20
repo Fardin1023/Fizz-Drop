@@ -96,6 +96,11 @@ export const SuperadminSupplierManagement: React.FC = () => {
   const { token } = useAuth();
   const [suppliers, setSuppliers] = useState<SupplierRecord[]>([]);
   const [districts, setDistricts] = useState<DistrictItem[]>([]);
+  const [rsmsList, setRsmsList] = useState<Array<{ id: number; code: string; name: string; division: string; phone?: string; email?: string }>>([]);
+  const [asmsList, setAsmsList] = useState<Array<{ id: number; code: string; name: string; district_id: number; district_name: string; division: string; rsm_id: number; rsm_name: string; rsm_code: string }>>([]);
+  const [asmByDistrictId, setAsmByDistrictId] = useState<Record<number, { name: string; code: string; rsm_name?: string; rsm_code?: string }>>({});
+  const [rsmByDivision, setRsmByDivision] = useState<Record<string, { name: string; code: string }>>({});
+  const [detailSupplier, setDetailSupplier] = useState<SupplierRecord | null>(null);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [divisionFilter, setDivisionFilter] = useState('ALL');
@@ -123,6 +128,8 @@ export const SuperadminSupplierManagement: React.FC = () => {
   const [depotAddress, setDepotAddress] = useState('');
   const [phoneNumber, setPhoneNumber] = useState('');
   const [selectedDivision, setSelectedDivision] = useState('Dhaka');
+  const [selectedRsmId, setSelectedRsmId] = useState<number | ''>('');
+  const [selectedAsmId, setSelectedAsmId] = useState<number | ''>('');
   const [coveredDistrictIds, setCoveredDistrictIds] = useState<number[]>([]);
   const [primaryDistrictId, setPrimaryDistrictId] = useState<number>(1);
   const [defaultPaymentMethod, setDefaultPaymentMethod] = useState('CORPORATE_BANK_TRANSFER');
@@ -234,9 +241,10 @@ export const SuperadminSupplierManagement: React.FC = () => {
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [distRes, suppRes] = await Promise.all([
+      const [distRes, suppRes, hierarchyRes] = await Promise.all([
         fetch('http://localhost:8080/api/v1/districts'),
         fetch('http://localhost:8080/api/v1/suppliers'),
+        fetch('http://localhost:8080/api/v1/access-rights/overview').catch(() => null),
       ]);
 
       if (distRes.ok) {
@@ -246,6 +254,35 @@ export const SuperadminSupplierManagement: React.FC = () => {
       if (suppRes.ok) {
         const suppData = await suppRes.json();
         setSuppliers(Array.isArray(suppData) ? suppData : []);
+      }
+      if (hierarchyRes && hierarchyRes.ok) {
+        const hData = await hierarchyRes.json();
+        const rList = Array.isArray(hData?.rsms) ? hData.rsms : [];
+        const aList = Array.isArray(hData?.asms) ? hData.asms : [];
+        setRsmsList(rList);
+        setAsmsList(aList);
+        const aMap: Record<number, { name: string; code: string; rsm_name?: string; rsm_code?: string }> = {};
+        aList.forEach((a: any) => {
+          if (a.district_id != null) {
+            aMap[Number(a.district_id)] = {
+              name: a.name || '',
+              code: a.code || '',
+              rsm_name: a.rsm_name || '',
+              rsm_code: a.rsm_code || '',
+            };
+          }
+        });
+        setAsmByDistrictId(aMap);
+        const rMap: Record<string, { name: string; code: string }> = {};
+        rList.forEach((r: any) => {
+          if (r.division) {
+            rMap[String(r.division).toLowerCase().trim()] = {
+              name: r.name || '',
+              code: r.code || '',
+            };
+          }
+        });
+        setRsmByDivision(rMap);
       }
     } catch (e) {
       console.error('Error fetching suppliers data:', e);
@@ -293,15 +330,86 @@ export const SuperadminSupplierManagement: React.FC = () => {
 
   const handleDivisionChange = (newDiv: string) => {
     setSelectedDivision(newDiv);
+    const matchedRsm = rsmsList.find(
+      (r) => (r.division || '').toLowerCase().trim() === newDiv.toLowerCase().trim()
+    );
+    if (matchedRsm) {
+      setSelectedRsmId(matchedRsm.id);
+    }
     const citiesInDiv = groupedDistricts[newDiv] || [];
     const firstCity = citiesInDiv.length > 0 ? citiesInDiv[0] : null;
     const firstCityId = firstCity ? firstCity.id : 1;
     setCoveredDistrictIds([firstCityId]);
     setPrimaryDistrictId(firstCityId);
+    const matchingAsm = asmsList.find(
+      (a) =>
+        (matchedRsm ? a.rsm_id === matchedRsm.id : true) &&
+        Number(a.district_id) === Number(firstCityId)
+    ) || (matchedRsm ? asmsList.find((a) => a.rsm_id === matchedRsm.id) : undefined);
+    setSelectedAsmId(matchingAsm ? matchingAsm.id : '');
     if (firstCity) {
       setAllocatedAreasMap({
         [firstCity.name]: getAvailableAreasForCity(firstCity.name).slice(0, 5),
       });
+    }
+  };
+
+  const handleRsmChange = (rsmIdVal: number | '') => {
+    setSelectedRsmId(rsmIdVal);
+    if (rsmIdVal === '') {
+      setSelectedAsmId('');
+      return;
+    }
+    const rsm = rsmsList.find((r) => r.id === Number(rsmIdVal));
+    if (!rsm) return;
+    const matchedDiv =
+      divisionsList.find(
+        (d) => d.toLowerCase().trim() === (rsm.division || '').toLowerCase().trim()
+      ) || rsm.division || 'Dhaka';
+    setSelectedDivision(matchedDiv);
+
+    const rsmAsms = asmsList.filter((a) => Number(a.rsm_id) === Number(rsm.id));
+    const defaultAsm = rsmAsms[0];
+    setSelectedAsmId(defaultAsm ? defaultAsm.id : '');
+
+    if (defaultAsm && defaultAsm.district_id != null) {
+      const distId = Number(defaultAsm.district_id);
+      setCoveredDistrictIds([distId]);
+      setPrimaryDistrictId(distId);
+      const cityObj = districts.find((d) => Number(d.id) === distId);
+      if (cityObj) {
+        setAllocatedAreasMap({
+          [cityObj.name]: getAvailableAreasForCity(cityObj.name).slice(0, 5),
+        });
+      }
+    } else {
+      const citiesInDiv = groupedDistricts[matchedDiv] || [];
+      const firstCity = citiesInDiv[0];
+      if (firstCity) {
+        setCoveredDistrictIds([firstCity.id]);
+        setPrimaryDistrictId(firstCity.id);
+        setAllocatedAreasMap({
+          [firstCity.name]: getAvailableAreasForCity(firstCity.name).slice(0, 5),
+        });
+      }
+    }
+  };
+
+  const handleAsmChange = (asmIdVal: number | '') => {
+    setSelectedAsmId(asmIdVal);
+    if (asmIdVal === '') return;
+    const asm = asmsList.find((a) => a.id === Number(asmIdVal));
+    if (!asm || asm.district_id == null) return;
+    const distId = Number(asm.district_id);
+    setPrimaryDistrictId(distId);
+    setCoveredDistrictIds((prev) => (prev.includes(distId) ? prev : [...prev, distId]));
+    const cityObj = districts.find((d) => Number(d.id) === distId);
+    if (cityObj) {
+      setAllocatedAreasMap((prev) =>
+        prev[cityObj.name] && prev[cityObj.name].length > 0
+          ? prev
+          : { ...prev, [cityObj.name]: getAvailableAreasForCity(cityObj.name).slice(0, 5) }
+      );
     }
   };
 
@@ -366,6 +474,13 @@ export const SuperadminSupplierManagement: React.FC = () => {
     const firstDhakaId = firstDhaka ? firstDhaka.id : 1;
     setCoveredDistrictIds([firstDhakaId]);
     setPrimaryDistrictId(firstDhakaId);
+    const defaultRsm = rsmsList.find((r) => (r.division || '').toLowerCase() === 'dhaka') || rsmsList[0];
+    setSelectedRsmId(defaultRsm ? defaultRsm.id : '');
+    const defaultAsm = defaultRsm
+      ? asmsList.find((a) => Number(a.rsm_id) === Number(defaultRsm.id) && Number(a.district_id) === Number(firstDhakaId)) ||
+        asmsList.find((a) => Number(a.rsm_id) === Number(defaultRsm.id))
+      : undefined;
+    setSelectedAsmId(defaultAsm ? defaultAsm.id : '');
     setAllocatedAreasMap({
       'Dhaka': ['Gulshan', 'Banani', 'Uttara', 'Dhanmondi', 'Mirpur'],
     });
@@ -415,9 +530,18 @@ export const SuperadminSupplierManagement: React.FC = () => {
     const covered = s.covered_district_ids_list && s.covered_district_ids_list.length > 0
       ? s.covered_district_ids_list
       : (s.primary_district_id ? [s.primary_district_id] : [1]);
-    
+    const primId = s.primary_district_id || covered[0];
     setCoveredDistrictIds(covered);
-    setPrimaryDistrictId(s.primary_district_id || covered[0]);
+    setPrimaryDistrictId(primId);
+
+    const matchedRsm =
+      rsmsList.find((r) => (r.division || '').toLowerCase().trim() === div.toLowerCase().trim()) ||
+      rsmsList.find((r) => r.code === getSupplierRsmAsm(s).rsmCode);
+    setSelectedRsmId(matchedRsm ? matchedRsm.id : '');
+    const matchedAsm =
+      asmsList.find((a) => Number(a.district_id) === Number(primId)) ||
+      (matchedRsm ? asmsList.find((a) => Number(a.rsm_id) === Number(matchedRsm.id)) : undefined);
+    setSelectedAsmId(matchedAsm ? matchedAsm.id : '');
     setAllocatedAreasMap(parseAllocatedAreas(s.allocated_areas));
     setNewAreaInput({});
     setDefaultPaymentMethod(s.default_payment_method || 'CORPORATE_BANK_TRANSFER');
@@ -567,12 +691,30 @@ export const SuperadminSupplierManagement: React.FC = () => {
     }
   };
 
+  const getSupplierRsmAsm = (sup: SupplierRecord) => {
+    const primaryAsm = asmByDistrictId[Number(sup.primary_district_id)] ||
+      (sup.covered_district_ids_list || []).map((id) => asmByDistrictId[Number(id)]).find(Boolean);
+    const divKey = (sup.division_name || '').toLowerCase().trim();
+    const divRsm = rsmByDivision[divKey];
+    return {
+      asmName: primaryAsm?.name || '—',
+      asmCode: primaryAsm?.code || '',
+      rsmName: primaryAsm?.rsm_name || divRsm?.name || '—',
+      rsmCode: primaryAsm?.rsm_code || divRsm?.code || '',
+    };
+  };
+
   const filteredSuppliers = suppliers.filter((s) => {
+    const { asmName, asmCode, rsmName, rsmCode } = getSupplierRsmAsm(s);
     const matchesSearch =
       (s.business_name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
       (s.user_email || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
       (s.depot_address || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
-      (s.division_name || '').toLowerCase().includes(searchQuery.toLowerCase());
+      (s.division_name || '').toLowerCase().includes(searchQuery.toLowerCase()) ||
+      asmName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      asmCode.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      rsmName.toLowerCase().includes(searchQuery.toLowerCase()) ||
+      rsmCode.toLowerCase().includes(searchQuery.toLowerCase());
 
     const matchesDivision =
       divisionFilter === 'ALL' || (s.division_name || '').toLowerCase() === divisionFilter.toLowerCase();
@@ -582,28 +724,39 @@ export const SuperadminSupplierManagement: React.FC = () => {
 
   return (
     <div className="space-y-6">
-      {/* Top Banner / Control Bar */}
-      <div className="bg-white rounded-2xl p-6 border border-slate-200/90 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-50 text-indigo-700 border border-indigo-200 uppercase tracking-wider">
-              Central Superadmin Authority
-            </span>
-            <span className="text-xs text-slate-400 font-medium">Physical Application Verification</span>
-          </div>
-          <h2 className="text-xl font-bold font-oswald text-slate-900 tracking-tight uppercase">
-            Supplier Accounts & Regional City Allotment
-          </h2>
-          <p className="text-xs text-slate-500 max-w-2xl mt-0.5">
-            Superadmin registers regional suppliers from physical contract dossiers. Allot operational divisions, multiple cities, payment credentials, and system login emails.
-          </p>
+      {/* Compact Single-Line Supplier Control Bar (KPIs & title hidden on mobile) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 md:bg-white md:rounded-2xl md:px-4 md:py-2.5 md:border md:border-slate-200/90 md:shadow-xs">
+        <div className="hidden md:flex flex-wrap items-center gap-2">
+          <span className="font-oswald text-sm font-bold text-slate-900 uppercase tracking-wide mr-1">
+            Supplier Accounts
+          </span>
+          <span className="px-2.5 py-1 rounded-xl bg-slate-50 border border-slate-200 text-[11px] font-mono inline-flex items-center gap-1.5">
+            <span className="text-slate-500">Suppliers:</span>
+            <strong className="text-slate-900 font-bold">{suppliers.length}</strong>
+          </span>
+          <span className="px-2.5 py-1 rounded-xl bg-slate-50 border border-slate-200 text-[11px] font-mono inline-flex items-center gap-1.5">
+            <span className="text-slate-500">Divisions:</span>
+            <strong className="text-slate-900 font-bold">
+              {new Set(suppliers.map(s => s.division_name).filter(Boolean)).size}
+            </strong>
+          </span>
+          <span className="px-2.5 py-1 rounded-xl bg-slate-50 border border-slate-200 text-[11px] font-mono inline-flex items-center gap-1.5">
+            <span className="text-slate-500">Cities:</span>
+            <strong className="text-slate-900 font-bold">
+              {suppliers.reduce((acc, s) => acc + (s.covered_district_ids_list?.length || 1), 0)}
+            </strong>
+          </span>
+          <span className="px-2.5 py-1 rounded-xl bg-slate-50 border border-slate-200 text-[11px] font-mono inline-flex items-center gap-1.5">
+            <span className="text-slate-500">Verified:</span>
+            <strong className="text-emerald-700 font-bold">{suppliers.filter(s => s.is_verified).length}</strong>
+          </span>
         </div>
 
         <button
           onClick={handleOpenCreateModal}
-          className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 hover:from-blue-700 hover:to-cyan-700 text-white font-semibold text-xs shadow-md shadow-indigo-500/20 transition-all cursor-pointer shrink-0"
+          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 hover:from-blue-700 hover:to-cyan-700 text-white font-semibold text-xs shadow-sm transition-all cursor-pointer shrink-0 ml-auto"
         >
-          <Plus className="w-4 h-4" />
+          <Plus className="w-3.5 h-3.5" />
           <span>Create Supplier Account</span>
         </button>
       </div>
@@ -632,36 +785,6 @@ export const SuperadminSupplierManagement: React.FC = () => {
           </button>
         </div>
       )}
-
-      {/* Metrics Row */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">Registered Suppliers</span>
-          <span className="text-2xl font-bold font-oswald text-slate-900 mt-1 block">{suppliers.length}</span>
-          <span className="text-[10px] text-indigo-600 font-medium">Authorized Distributors</span>
-        </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">Covered Divisions</span>
-          <span className="text-2xl font-bold font-oswald text-slate-900 mt-1 block">
-            {new Set(suppliers.map(s => s.division_name).filter(Boolean)).size}
-          </span>
-          <span className="text-[10px] text-cyan-600 font-medium">Administrative Hubs</span>
-        </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">Allotted Cities</span>
-          <span className="text-2xl font-bold font-oswald text-slate-900 mt-1 block">
-            {suppliers.reduce((acc, s) => acc + (s.covered_district_ids_list?.length || 1), 0)}
-          </span>
-          <span className="text-[10px] text-emerald-600 font-medium">Total Franchise City Links</span>
-        </div>
-        <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
-          <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">Verified Profiles</span>
-          <span className="text-2xl font-bold font-oswald text-slate-900 mt-1 block">
-            {suppliers.filter(s => s.is_verified).length}
-          </span>
-          <span className="text-[10px] text-emerald-600 font-medium">Ready for Stock Dispatch</span>
-        </div>
-      </div>
 
       {/* Filter and Search Bar */}
       <div className="bg-white p-3 rounded-xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row items-center justify-between gap-3">
@@ -708,284 +831,101 @@ export const SuperadminSupplierManagement: React.FC = () => {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-          {filteredSuppliers.map((s) => {
-            const assignedCities = s.assigned_districts || [];
-            return (
-              <div
-                key={s.id}
-                className="bg-white rounded-2xl border border-slate-200 shadow-2xs hover:shadow-md transition-all p-5 flex flex-col justify-between"
-              >
-                <div>
-                  {/* Card Header */}
-                  <div className="flex items-start justify-between gap-2 mb-3">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider bg-indigo-50 text-indigo-700 border border-indigo-200">
-                          {s.division_name || 'Dhaka'} Division
+        <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="bg-slate-900 text-white">
+                  <th className="py-2.5 px-3 font-bold border border-slate-700 whitespace-nowrap">ID</th>
+                  <th className="py-2.5 px-3 font-bold border border-slate-700">Supplier Name &amp; Email</th>
+                  <th className="py-2.5 px-3 font-bold border border-slate-700">Division</th>
+                  <th className="py-2.5 px-3 font-bold border border-slate-700">RSM</th>
+                  <th className="py-2.5 px-3 font-bold border border-slate-700">ASM</th>
+                  <th className="py-2.5 px-3 font-bold border border-slate-700 text-center">Status</th>
+                  <th className="py-2.5 px-3 font-bold border border-slate-700 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredSuppliers.map((s) => {
+                  const assignedCities = s.assigned_districts || [];
+                  const { asmName, asmCode, rsmName, rsmCode } = getSupplierRsmAsm(s);
+                  const docsCount = [s.application_document, s.trade_license_document, s.tin_document, s.bin_document, s.tds_vds_document].filter(Boolean).length;
+                  return (
+                    <tr key={s.id} className="hover:bg-slate-50/80 transition-colors">
+                      <td className="py-2.5 px-3 font-mono font-bold text-slate-700 border border-slate-200 whitespace-nowrap align-top">
+                        <div>#{s.id}</div>
+                        <div className="text-[10px] text-slate-400">UID:{s.user_id}</div>
+                      </td>
+                      <td className="py-2.5 px-3 border border-slate-200 align-top">
+                        <button
+                          type="button"
+                          onClick={() => setDetailSupplier(s)}
+                          className="font-bold text-indigo-700 hover:text-indigo-900 hover:underline text-left cursor-pointer transition-colors"
+                          title="Click to view supplier details"
+                        >
+                          {s.business_name}
+                        </button>
+                        <div className="text-[11px] font-mono text-slate-500">{s.user_email || '—'}</div>
+                        <div className="text-[10px] text-slate-400 mt-0.5 truncate max-w-xs" title={s.depot_address}>
+                          {s.depot_address || '—'}
+                        </div>
+                      </td>
+                      <td className="py-2.5 px-3 border border-slate-200 align-top whitespace-nowrap">
+                        <span className="inline-block px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200 text-[10px] font-bold uppercase">
+                          {s.division_name || 'Dhaka'}
                         </span>
-                        {s.is_verified ? (
-                          <span className="px-1.5 py-0.2 rounded-md text-[9px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
-                            <CheckCircle2 className="w-2.5 h-2.5 text-emerald-600" />
-                            VERIFIED
-                          </span>
-                        ) : (
-                          <span className="px-1.5 py-0.2 rounded-md text-[9px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
-                            PENDING
-                          </span>
-                        )}
-                      </div>
-                      <h3 className="text-sm font-bold text-slate-900 mt-1 truncate" title={s.business_name}>
-                        {s.business_name}
-                      </h3>
-                      <div className="flex items-center gap-1 text-[11px] text-slate-500 font-mono mt-0.5 truncate">
-                        <Mail className="w-3 h-3 text-slate-400 shrink-0" />
-                        <span className="truncate">{s.user_email || `supplier_${s.user_id}@fizzdrop.com`}</span>
-                      </div>
-                    </div>
-
-                    <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center shrink-0">
-                      <Building className="w-4 h-4" />
-                    </div>
-                  </div>
-
-                  {/* Allotted Cities & Municipal Areas by Superadmin */}
-                  <div className="mb-3.5 p-2.5 rounded-xl bg-slate-50 border border-slate-100 space-y-2">
-                    <div className="flex items-center justify-between text-[11px] font-semibold text-slate-700">
-                      <span className="flex items-center gap-1">
-                        <MapPin className="w-3 h-3 text-rose-500" />
-                        Allotted Cities & Areas ({assignedCities.length || s.covered_district_ids_list?.length || 1})
-                      </span>
-                      <span className="text-[10px] font-mono text-slate-400">Hub: {s.district_name || 'Dhaka'}</span>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      {(assignedCities.length > 0 ? assignedCities : [{ id: s.primary_district_id, name: s.district_name || 'Dhaka', division: s.division_name || 'Dhaka' }]).map((c) => {
-                        const parsedAreas = parseAllocatedAreas(s.allocated_areas);
-                        const cityAreas = parsedAreas[c.name] || [];
-                        return (
-                          <div key={c.id} className="p-2 rounded-lg bg-white border border-slate-200/90 shadow-2xs">
-                            <div className="flex items-center justify-between gap-1 mb-1">
-                              <span
-                                className={`px-1.5 py-0.5 rounded text-[10px] font-bold border ${
-                                  c.id === s.primary_district_id
-                                    ? 'bg-indigo-600 text-white border-indigo-700'
-                                    : 'bg-slate-100 text-slate-800 border-slate-200'
-                                }`}
-                              >
-                                {c.name} {c.id === s.primary_district_id && '★'}
-                              </span>
-                              <span className="text-[9px] text-slate-400 font-medium">
-                                {cityAreas.length > 0 ? `${cityAreas.length} zones` : 'All municipal areas'}
-                              </span>
-                            </div>
-
-                            <div className="flex flex-wrap gap-1">
-                              {cityAreas.length > 0 ? (
-                                cityAreas.map((area, idx) => (
-                                  <span
-                                    key={idx}
-                                    className="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-100 text-[9px] font-medium"
-                                  >
-                                    {area}
-                                  </span>
-                                ))
-                              ) : (
-                                <span className="text-[9px] text-slate-400 italic">Entire municipal district</span>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Depot & Payment Meta */}
-                  <div className="space-y-1.5 text-[11px] text-slate-600 mb-4">
-                    <div className="flex items-center gap-1.5 truncate">
-                      <span className="font-semibold text-slate-500 shrink-0">License:</span>
-                      <span className="font-mono text-slate-800 truncate">{s.trade_license_number || 'N/A'}</span>
-                    </div>
-                    {s.vat_registration_no && (
-                      <div className="flex items-center gap-1.5 truncate">
-                        <span className="font-bold text-red-600 shrink-0">VAT:</span>
-                        <span className="font-mono text-slate-800 truncate">{s.vat_registration_no}</span>
-                      </div>
-                    )}
-                    <div className="flex items-center gap-1.5 truncate">
-                      <Phone className="w-3 h-3 text-slate-400 shrink-0" />
-                      <span className="font-mono text-slate-800">{s.phone_number || 'N/A'}</span>
-                    </div>
-                    <div className="flex items-center gap-1.5 truncate">
-                      <CreditCard className="w-3 h-3 text-slate-400 shrink-0" />
-                      <span className="text-slate-800 truncate">
-                        {s.default_payment_method ? s.default_payment_method.replace(/_/g, ' ') : 'Corporate Transfer'}
-                      </span>
-                    </div>
-                    {s.bank_name && (
-                      <div className="text-[10px] text-slate-500 font-mono truncate pl-4">
-                        {s.bank_name} {s.bank_account_number ? `(${s.bank_account_number})` : ''}
-                      </div>
-                    )}
-
-                    {/* Attached Compliance Documents Badges */}
-                    <div className="pt-2 border-t border-slate-100">
-                      <span className="text-[10px] font-semibold text-slate-400 block mb-1">
-                        Documents ({[s.application_document, s.trade_license_document, s.tin_document, s.bin_document, s.tds_vds_document].filter(Boolean).length}/5 Verified):
-                      </span>
-                      <div className="flex flex-wrap gap-1">
-                        {s.application_document ? (
+                      </td>
+                      <td className="py-2.5 px-3 border border-slate-200 align-top whitespace-nowrap">
+                        <div className="font-semibold text-slate-900">{rsmName}</div>
+                        {rsmCode && <div className="text-[10px] font-mono text-indigo-600">{rsmCode}</div>}
+                      </td>
+                      <td className="py-2.5 px-3 border border-slate-200 align-top whitespace-nowrap">
+                        <div className="font-semibold text-slate-900">{asmName}</div>
+                        {asmCode && <div className="text-[10px] font-mono text-emerald-700">{asmCode}</div>}
+                      </td>
+                      <td className="py-2.5 px-3 text-center border border-slate-200 align-top whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                            s.is_verified
+                              ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                              : 'bg-amber-50 text-amber-700 border-amber-200'
+                          }`}
+                        >
+                          {s.is_verified ? 'Verified' : 'Pending'}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-3 text-right border border-slate-200 align-top whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1">
                           <button
-                            type="button"
-                            onClick={() =>
-                              setViewerModal({
-                                isOpen: true,
-                                title: 'Application Document',
-                                fileName: s.application_doc_name,
-                                fileType: s.application_doc_type,
-                                fileData: s.application_document,
-                              })
-                            }
-                            className="px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 flex items-center gap-1 cursor-pointer transition-colors"
+                            onClick={() => handleOpenSalesOfficers(s)}
+                            className="px-2 py-1 rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 font-semibold text-[11px] inline-flex items-center gap-1 cursor-pointer"
+                            title="Manage Assigned Sales Officers"
                           >
-                            <FileText className="w-2.5 h-2.5" />
-                            <span>Application</span>
+                            <Users className="w-3 h-3" />
+                            <span>SOs</span>
                           </button>
-                        ) : (
-                          <span className="px-1.5 py-0.5 rounded text-[9px] text-slate-400 bg-slate-100 border border-slate-200">
-                            No App
-                          </span>
-                        )}
-
-                        {s.trade_license_document ? (
                           <button
-                            type="button"
-                            onClick={() =>
-                              setViewerModal({
-                                isOpen: true,
-                                title: 'Trade License Document',
-                                fileName: s.trade_license_doc_name,
-                                fileType: s.trade_license_doc_type,
-                                fileData: s.trade_license_document,
-                              })
-                            }
-                            className="px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 flex items-center gap-1 cursor-pointer transition-colors"
+                            onClick={() => handleOpenEditModal(s)}
+                            className="px-2 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 font-medium text-[11px] inline-flex items-center gap-1 cursor-pointer"
                           >
-                            <FileCheck2 className="w-2.5 h-2.5" />
-                            <span>Trade Lic</span>
+                            <Edit2 className="w-3 h-3 text-indigo-600" />
+                            <span>Edit</span>
                           </button>
-                        ) : (
-                          <span className="px-1.5 py-0.5 rounded text-[9px] text-slate-400 bg-slate-100 border border-slate-200">
-                            No Lic
-                          </span>
-                        )}
-
-                        {s.tin_document ? (
                           <button
-                            type="button"
-                            onClick={() =>
-                              setViewerModal({
-                                isOpen: true,
-                                title: 'TIN Certificate',
-                                fileName: s.tin_doc_name,
-                                fileType: s.tin_doc_type,
-                                fileData: s.tin_document,
-                              })
-                            }
-                            className="px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 flex items-center gap-1 cursor-pointer transition-colors"
+                            onClick={() => handleDelete(s)}
+                            className="p-1 rounded-lg border border-slate-200 hover:bg-rose-50 hover:border-rose-200 text-slate-400 hover:text-rose-600 cursor-pointer"
+                            title="Deactivate Supplier"
                           >
-                            <FileSpreadsheet className="w-2.5 h-2.5 text-emerald-600" />
-                            <span>TIN</span>
+                            <Trash2 className="w-3.5 h-3.5" />
                           </button>
-                        ) : (
-                          <span className="px-1.5 py-0.5 rounded text-[9px] text-slate-400 bg-slate-100 border border-slate-200">
-                            No TIN
-                          </span>
-                        )}
-
-                        {s.bin_document ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setViewerModal({
-                                isOpen: true,
-                                title: 'BIN Certificate',
-                                fileName: s.bin_doc_name,
-                                fileType: s.bin_doc_type,
-                                fileData: s.bin_document,
-                              })
-                            }
-                            className="px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 flex items-center gap-1 cursor-pointer transition-colors"
-                          >
-                            <FileText className="w-2.5 h-2.5 text-rose-600" />
-                            <span>BIN</span>
-                          </button>
-                        ) : (
-                          <span className="px-1.5 py-0.5 rounded text-[9px] text-slate-400 bg-slate-100 border border-slate-200">
-                            No BIN
-                          </span>
-                        )}
-
-                        {s.tds_vds_document ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setViewerModal({
-                                isOpen: true,
-                                title: 'TDS/VDS Document',
-                                fileName: s.tds_vds_doc_name,
-                                fileType: s.tds_vds_doc_type,
-                                fileData: s.tds_vds_document,
-                              })
-                            }
-                            className="px-2 py-0.5 rounded text-[10px] font-semibold bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200 flex items-center gap-1 cursor-pointer transition-colors"
-                          >
-                            <FileText className="w-2.5 h-2.5 text-blue-600" />
-                            <span>TDS/VDS</span>
-                          </button>
-                        ) : (
-                          <span className="px-1.5 py-0.5 rounded text-[9px] text-slate-400 bg-slate-100 border border-slate-200">
-                            No TDS/VDS
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Action Buttons */}
-                <div className="pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-                  <span className="text-[10px] font-mono text-slate-400">
-                    ID: #{s.id} (UID: {s.user_id})
-                  </span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      onClick={() => handleOpenSalesOfficers(s)}
-                      className="px-2.5 py-1 rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 font-semibold text-xs flex items-center gap-1 transition-colors cursor-pointer"
-                      title="Manage Assigned Sales Officers"
-                    >
-                      <Users className="w-3 h-3 text-indigo-600" />
-                      <span>Sales Officers</span>
-                    </button>
-                    <button
-                      onClick={() => handleOpenEditModal(s)}
-                      className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 text-slate-700 font-medium text-xs flex items-center gap-1 transition-colors cursor-pointer"
-                    >
-                      <Edit2 className="w-3 h-3 text-indigo-600" />
-                      <span>Edit Allotment</span>
-                    </button>
-                    <button
-                      onClick={() => handleDelete(s)}
-                      className="p-1 rounded-lg border border-slate-200 hover:bg-rose-50 hover:border-rose-200 text-slate-400 hover:text-rose-600 transition-colors cursor-pointer"
-                      title="Deactivate Supplier"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                </div>
-              </div>
-            );
-          })}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 
@@ -1150,6 +1090,57 @@ export const SuperadminSupplierManagement: React.FC = () => {
                   </button>
                 </div>
 
+                {/* RSM & Auto-Selected ASM Allotment */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-white border border-indigo-200/80">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Allot RSM (Regional Sales Manager) *
+                    </label>
+                    <select
+                      value={selectedRsmId}
+                      onChange={(e) => handleRsmChange(e.target.value ? Number(e.target.value) : '')}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white font-semibold text-slate-800 focus:ring-2 focus:ring-indigo-500 focus:outline-none"
+                    >
+                      <option value="">-- Select RSM --</option>
+                      {rsmsList.map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name} ({r.code}) — {r.division}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="text-[10px] text-slate-500 mt-1 block">
+                      Selecting an RSM automatically sets the division and its ASM.
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700 mb-1">
+                      Assigned ASM (Auto-Selected from RSM)
+                    </label>
+                    <select
+                      value={selectedAsmId}
+                      onChange={(e) => handleAsmChange(e.target.value ? Number(e.target.value) : '')}
+                      disabled={!selectedRsmId}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-slate-50 font-semibold text-emerald-800 focus:ring-2 focus:ring-indigo-500 focus:outline-none disabled:opacity-60"
+                    >
+                      {selectedRsmId === '' ? (
+                        <option value="">Select an RSM first</option>
+                      ) : (
+                        asmsList
+                          .filter((a) => Number(a.rsm_id) === Number(selectedRsmId))
+                          .map((a) => (
+                            <option key={a.id} value={a.id}>
+                              {a.name} ({a.code}) — {a.district_name}
+                            </option>
+                          ))
+                      )}
+                    </select>
+                    <span className="text-[10px] text-emerald-700 mt-1 block">
+                      Automatically linked to the selected RSM&apos;s territory.
+                    </span>
+                  </div>
+                </div>
+
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Operating Division *
@@ -1204,7 +1195,16 @@ export const SuperadminSupplierManagement: React.FC = () => {
                   </label>
                   <select
                     value={primaryDistrictId}
-                    onChange={(e) => setPrimaryDistrictId(Number(e.target.value))}
+                    onChange={(e) => {
+                      const nextId = Number(e.target.value);
+                      setPrimaryDistrictId(nextId);
+                      const matchingAsm = asmsList.find(
+                        (a) =>
+                          Number(a.district_id) === nextId &&
+                          (selectedRsmId ? Number(a.rsm_id) === Number(selectedRsmId) : true)
+                      );
+                      if (matchingAsm) setSelectedAsmId(matchingAsm.id);
+                    }}
                     className="w-full px-3 py-2 rounded-xl border border-slate-300 text-xs bg-white font-medium focus:ring-2 focus:ring-indigo-500 focus:outline-none"
                   >
                     {districts
@@ -1742,6 +1742,186 @@ export const SuperadminSupplierManagement: React.FC = () => {
           </div>
         </div>
       )}
+      {/* Small Animated Supplier Relevant Details Modal */}
+      {detailSupplier && (() => {
+        const { asmName, asmCode, rsmName, rsmCode } = getSupplierRsmAsm(detailSupplier);
+        const cities = detailSupplier.assigned_districts || [];
+        const docItems = [
+          { label: 'Application', data: detailSupplier.application_document, name: detailSupplier.application_doc_name, type: detailSupplier.application_doc_type },
+          { label: 'Trade License', data: detailSupplier.trade_license_document, name: detailSupplier.trade_license_doc_name, type: detailSupplier.trade_license_doc_type },
+          { label: 'TIN Cert', data: detailSupplier.tin_document, name: detailSupplier.tin_doc_name, type: detailSupplier.tin_doc_type },
+          { label: 'BIN Cert', data: detailSupplier.bin_document, name: detailSupplier.bin_doc_name, type: detailSupplier.bin_doc_type },
+          { label: 'TDS / VDS', data: detailSupplier.tds_vds_document, name: detailSupplier.tds_vds_doc_name, type: detailSupplier.tds_vds_doc_type },
+        ].filter((d) => Boolean(d.data));
+
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setDetailSupplier(null)}
+          >
+            <div
+              className="bg-white rounded-2xl max-w-lg w-full border border-slate-200 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-5 py-3.5 bg-slate-900 text-white flex items-center justify-between">
+                <div>
+                  <div className="text-[10px] font-mono text-indigo-300 uppercase">
+                    Supplier #{detailSupplier.id} • UID:{detailSupplier.user_id}
+                  </div>
+                  <h3 className="text-sm font-bold">{detailSupplier.business_name}</h3>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                      detailSupplier.is_verified
+                        ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
+                        : 'bg-amber-500/20 text-amber-200 border-amber-400/40'
+                    }`}
+                  >
+                    {detailSupplier.is_verified ? 'Verified' : 'Pending'}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setDetailSupplier(null)}
+                    className="p-1 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="p-5 space-y-3.5 text-xs max-h-[75vh] overflow-y-auto">
+                <div className="grid grid-cols-2 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200/80">
+                  <div>
+                    <div className="text-[10px] font-semibold text-slate-400 uppercase">Email</div>
+                    <div className="font-mono text-slate-800 break-all">{detailSupplier.user_email || '—'}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-semibold text-slate-400 uppercase">Phone</div>
+                    <div className="font-mono text-slate-800">{detailSupplier.phone_number || 'N/A'}</div>
+                  </div>
+                  <div className="col-span-2">
+                    <div className="text-[10px] font-semibold text-slate-400 uppercase">Depot Address</div>
+                    <div className="text-slate-800">{detailSupplier.depot_address || '—'}</div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 bg-indigo-50/50 p-3 rounded-xl border border-indigo-100">
+                  <div>
+                    <div className="text-[10px] font-semibold text-slate-400 uppercase">RSM</div>
+                    <div className="font-bold text-slate-900">{rsmName}</div>
+                    {rsmCode && <div className="text-[10px] font-mono text-indigo-600">{rsmCode}</div>}
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-semibold text-slate-400 uppercase">ASM</div>
+                    <div className="font-bold text-slate-900">{asmName}</div>
+                    {asmCode && <div className="text-[10px] font-mono text-emerald-700">{asmCode}</div>}
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-semibold text-slate-400 uppercase">Division</div>
+                    <div className="font-bold text-indigo-700 uppercase">{detailSupplier.division_name || 'Dhaka'}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-semibold text-slate-400 uppercase">Primary Hub</div>
+                    <div className="font-semibold text-slate-800">{detailSupplier.district_name || '—'}</div>
+                  </div>
+                  <div className="col-span-2">
+                    <div className="text-[10px] font-semibold text-slate-400 uppercase mb-1">Allotted Cities</div>
+                    <div className="flex flex-wrap gap-1">
+                      {cities.length > 0 ? (
+                        cities.map((c) => (
+                          <span
+                            key={c.id}
+                            className={`px-2 py-0.5 rounded text-[10px] font-medium border ${
+                              c.id === detailSupplier.primary_district_id
+                                ? 'bg-emerald-50 text-emerald-800 border-emerald-200 font-bold'
+                                : 'bg-white text-slate-700 border-slate-200'
+                            }`}
+                          >
+                            {c.name}
+                          </span>
+                        ))
+                      ) : (
+                        <span className="text-slate-500">{detailSupplier.district_name || '—'}</span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3 bg-slate-50 p-3 rounded-xl border border-slate-200/80">
+                  <div>
+                    <div className="text-[10px] font-semibold text-slate-400 uppercase">Trade License</div>
+                    <div className="font-mono text-slate-800">{detailSupplier.trade_license_number || 'N/A'}</div>
+                  </div>
+                  <div>
+                    <div className="text-[10px] font-semibold text-slate-400 uppercase">VAT Reg No</div>
+                    <div className="font-mono text-red-600 font-semibold">{detailSupplier.vat_registration_no || '—'}</div>
+                  </div>
+                  {detailSupplier.tds_vds_number && (
+                    <div className="col-span-2">
+                      <div className="text-[10px] font-semibold text-slate-400 uppercase">TDS / VDS No</div>
+                      <div className="font-mono text-slate-800">{detailSupplier.tds_vds_number}</div>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <div className="text-[10px] font-semibold text-slate-400 uppercase mb-1.5">
+                    Compliance Documents ({docItems.length}/5)
+                  </div>
+                  {docItems.length > 0 ? (
+                    <div className="flex flex-wrap gap-1.5">
+                      {docItems.map((doc) => (
+                        <button
+                          key={doc.label}
+                          type="button"
+                          onClick={() =>
+                            setViewerModal({
+                              isOpen: true,
+                              title: doc.label,
+                              fileName: doc.name,
+                              fileType: doc.type,
+                              fileData: doc.data!,
+                            })
+                          }
+                          className="px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 cursor-pointer"
+                        >
+                          {doc.label}
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="text-[11px] text-slate-400">No documents uploaded.</div>
+                  )}
+                </div>
+              </div>
+
+              <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDetailSupplier(null)}
+                  className="px-3.5 py-1.5 rounded-xl border border-slate-300 text-slate-700 hover:bg-slate-100 text-xs font-semibold cursor-pointer"
+                >
+                  Close
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = detailSupplier;
+                    setDetailSupplier(null);
+                    handleOpenEditModal(target);
+                  }}
+                  className="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold cursor-pointer inline-flex items-center gap-1"
+                >
+                  <Edit2 className="w-3 h-3" />
+                  <span>Edit Supplier</span>
+                </button>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Superadmin Manage Sales Officers Modal */}
       <SuperadminSalesOfficerModal
         isOpen={isSalesOfficerModalOpen}

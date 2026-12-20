@@ -382,41 +382,24 @@ export const SuperadminPsrManagement: React.FC = () => {
   return (
     <div className="space-y-6 animate-fade-in">
       {/* 1. Header & Overview Card (Current PSR Theme: Soft Sky Blue / Slate) */}
-      <div className="rounded-3xl bg-gradient-to-r from-[#d6ecff] via-[#e8f4ff] to-[#f7fbff] p-5 sm:p-6 shadow-sm border border-[#c4dde9] flex flex-col xl:flex-row xl:items-center justify-between gap-4 text-[#0F172A]">
-        <div className="space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[10px] uppercase font-bold tracking-wider bg-[#f7fbff] text-[#0F172A] border border-[#c4dde9] px-2.5 py-0.5 rounded-full">
-              Superadmin Field Management
-            </span>
-            <span className="text-xs bg-[#d6ecff] text-[#0F172A] border border-[#c4dde9] font-semibold px-2 py-0.5 rounded-full flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-[#0284c7] animate-pulse" />
-              Multi-Route Retail Beat
-            </span>
-          </div>
-          <h2 className="text-2xl font-black tracking-tight text-[#0F172A]">
-            Pre-Sales Officers (PSR) & Territory Assignment
-          </h2>
-          <p className="text-xs text-[#334155] max-w-2xl leading-relaxed">
-            Create field Pre-Sales Representative accounts, assign each representative to a designated Territory Sales Officer, and define dedicated sub-route beats for shop order booking and refund inspections.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2.5 shrink-0">
-          <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
-
-          {/* Top-Right Total PSR Count with Active / Inactive Hover Popover */}
+      {/* Compact Single-Line PSR Header Bar (banner hidden on mobile) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 md:rounded-2xl md:bg-gradient-to-r md:from-[#d6ecff] md:via-[#e8f4ff] md:to-[#f7fbff] md:px-4 md:py-2.5 md:shadow-xs md:border md:border-[#c4dde9] text-[#0F172A]">
+        <div className="hidden md:flex flex-wrap items-center gap-2">
+          <span className="font-oswald text-sm font-black uppercase tracking-wide text-[#0F172A] mr-1">
+            Pre-Sales Officers (PSR)
+          </span>
           <div className="relative group">
             <div
-              className="px-3.5 py-2 rounded-2xl bg-white/95 border border-[#c4dde9] shadow-2xs flex items-center gap-2 text-xs font-bold text-[#0F172A] cursor-default"
+              className="px-2.5 py-1 rounded-xl bg-white/95 border border-[#c4dde9] text-[11px] font-mono inline-flex items-center gap-1.5 cursor-default"
               title={`Active: ${psrs.filter((p) => p.status === 'ACTIVE').length} | Inactive: ${psrs.filter((p) => p.status !== 'ACTIVE').length}`}
             >
-              <Store className="w-4 h-4 text-[#0284c7]" />
-              <span>Total PSRs:</span>
-              <span className="font-mono font-black text-sm text-[#0284c7]">{psrs.length}</span>
+              <Store className="w-3.5 h-3.5 text-[#0284c7]" />
+              <span className="text-[#334155]">Total PSRs:</span>
+              <strong className="text-[#0284c7] font-bold">{psrs.length}</strong>
             </div>
 
             <div
-              className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-200 absolute right-0 top-full mt-2 z-30 rounded-xl px-3 py-2 shadow-xl border border-slate-700 whitespace-nowrap text-[11px] flex items-center gap-3"
+              className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-200 absolute left-0 top-full mt-2 z-30 rounded-xl px-3 py-2 shadow-xl border border-slate-700 whitespace-nowrap text-[11px] flex items-center gap-3"
               style={{ backgroundColor: '#0F172A', color: '#F8FAFC' }}
             >
               <span className="flex items-center gap-1.5 font-semibold" style={{ color: '#6EE7B7' }}>
@@ -434,12 +417,15 @@ export const SuperadminPsrManagement: React.FC = () => {
               </span>
             </div>
           </div>
+        </div>
 
+        <div className="flex items-center gap-2 shrink-0 ml-auto">
+          <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
           <button
             onClick={openCreateModal}
-            className="px-4 py-2.5 rounded-2xl bg-[#0284c7] hover:bg-[#0369a1] text-white font-bold text-xs shadow-md transition-all flex items-center gap-2 cursor-pointer active:scale-95 shrink-0"
+            className="px-3.5 py-1.5 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white font-bold text-xs shadow-sm transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 shrink-0"
           >
-            <Plus className="w-4 h-4 text-white" />
+            <Plus className="w-3.5 h-3.5 text-white" />
             <span>Create New PSR Account</span>
           </button>
         </div>
@@ -479,24 +465,15 @@ export const SuperadminPsrManagement: React.FC = () => {
       {/* 3. Dedicated Subsection: PSR Status, Incremental ID Filter & Live Activation Console */}
       <div className="rounded-3xl bg-white border border-[#c4dde9] p-5 shadow-xs space-y-4">
         {/* Subsection Header with Live Stats & Active/Inactive Toggle Filters */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-3 border-b border-slate-100">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-[#e8f4ff] border border-[#c4dde9] flex items-center justify-center text-[#0284c7] shrink-0 shadow-2xs">
-              <ShieldCheck className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <h3 className="font-oswald text-base font-bold uppercase tracking-wide text-[#0F172A]">
-                  PSR Registry Status & Incremental Directory
-                </h3>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full font-bold bg-[#d6ecff] text-[#0284c7] border border-[#c4dde9]">
-                  PSR-4001+
-                </span>
-              </div>
-              <p className="text-xs text-[#334155]">
-                Filter by active/inactive status, select by incremental ID, and quickly activate or deactivate accounts in Oracle DB.
-              </p>
-            </div>
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+          <div className="hidden md:flex items-center gap-2">
+            <ShieldCheck className="w-4 h-4 text-[#0284c7] shrink-0" />
+            <h3 className="font-oswald text-sm font-bold uppercase tracking-wide text-[#0F172A]">
+              PSR Registry Status & Incremental Directory
+            </h3>
+            <span className="text-[10px] font-mono px-2 py-0.5 rounded-full font-bold bg-[#d6ecff] text-[#0284c7] border border-[#c4dde9]">
+              PSR-4001+
+            </span>
           </div>
 
           {/* Metric Badges & Status Filter Buttons */}

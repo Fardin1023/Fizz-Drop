@@ -2061,6 +2061,150 @@ public class PsrController {
         }
     }
 
+    @PostMapping("/free-stock-claims/compensate-bulk")
+    public ResponseEntity<?> compensateFreeStockClaimsBulk(@RequestBody Map<String, Object> body) {
+        try {
+            Object rawIds = body != null ? body.get("claim_ids") : null;
+            if (!(rawIds instanceof List) || ((List<?>) rawIds).isEmpty()) {
+                return ResponseEntity.badRequest().body(ApiResponse.fail("claim_ids list is required."));
+            }
+            List<Long> claimIds = new ArrayList<>();
+            for (Object o : (List<?>) rawIds) {
+                if (o != null) {
+                    try { claimIds.add(Long.parseLong(o.toString())); } catch (Exception ignored) {}
+                }
+            }
+            if (claimIds.isEmpty()) {
+                return ResponseEntity.badRequest().body(ApiResponse.fail("No valid claim_ids provided."));
+            }
+
+            String placeholders = String.join(",", Collections.nCopies(claimIds.size(), "?"));
+            List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT id, supplier_id, district_id, free_product_id, free_product_name, free_quantity, status " +
+                "FROM psr_free_stock_claims WHERE id IN (" + placeholders + ") AND UPPER(COALESCE(status, '')) != 'COMPENSATED'",
+                claimIds.toArray()
+            );
+            if (rows.isEmpty()) {
+                return ResponseEntity.ok(Map.of("success", true, "message", "All selected claims are already compensated."));
+            }
+
+            // Group pending claims by supplier_id
+            Map<Long, List<Map<String, Object>>> bySupplier = new LinkedHashMap<>();
+            for (Map<String, Object> r : rows) {
+                Long sid = ((Number) r.get("supplier_id")).longValue();
+                bySupplier.computeIfAbsent(sid, k -> new ArrayList<>()).add(r);
+            }
+
+            List<String> compCodes = new ArrayList<>();
+            int grandTotalQty = 0;
+
+            for (Map.Entry<Long, List<Map<String, Object>>> supEntry : bySupplier.entrySet()) {
+                Long supplierId = supEntry.getKey();
+                List<Map<String, Object>> supClaims = supEntry.getValue();
+                SupplierProfile sp = supplierProfileRepository.findById(supplierId).orElse(null);
+                Long fallbackDistId = supClaims.get(0).get("district_id") != null
+                        ? ((Number) supClaims.get(0).get("district_id")).longValue()
+                        : 1L;
+                Long targetDistrictId = (sp != null && sp.getPrimaryDistrictId() != null) ? sp.getPrimaryDistrictId() : fallbackDistId;
+
+                // Aggregate total free quantity per product for this supplier
+                Map<Long, Integer> qtyByProd = new LinkedHashMap<>();
+                Map<Long, String> nameByProd = new LinkedHashMap<>();
+                List<Long> supClaimIds = new ArrayList<>();
+                int supTotalQty = 0;
+
+                for (Map<String, Object> c : supClaims) {
+                    Long cid = ((Number) c.get("id")).longValue();
+                    Long fpid = ((Number) c.get("free_product_id")).longValue();
+                    int fqty = ((Number) c.get("free_quantity")).intValue();
+                    String fname = c.get("free_product_name") != null ? c.get("free_product_name").toString() : ("Product #" + fpid);
+                    supClaimIds.add(cid);
+                    qtyByProd.put(fpid, qtyByProd.getOrDefault(fpid, 0) + fqty);
+                    nameByProd.putIfAbsent(fpid, fname);
+                    supTotalQty += fqty;
+                }
+
+                // 1. Deduct Superadmin central stock & credit Supplier depot stock per product
+                List<String> summaryParts = new ArrayList<>();
+                for (Map.Entry<Long, Integer> pe : qtyByProd.entrySet()) {
+                    Long fpid = pe.getKey();
+                    int qty = pe.getValue();
+                    String fname = nameByProd.getOrDefault(fpid, "Product #" + fpid);
+                    summaryParts.add("+" + qty + " cs " + fname);
+
+                    jdbcTemplate.update(
+                        "UPDATE central_inventory SET available_stock = GREATEST(COALESCE(available_stock, 0) - ?, 0), updated_at = CURRENT_TIMESTAMP WHERE product_id = ?",
+                        qty, fpid
+                    );
+
+                    DistrictInventory inv = districtInventoryRepository
+                            .findByDistrictIdAndProductId(targetDistrictId, fpid)
+                            .orElseGet(() -> {
+                                DistrictInventory di = new DistrictInventory();
+                                di.setDistrictId(targetDistrictId);
+                                di.setProductId(fpid);
+                                di.setCurrentStock(0);
+                                di.setReservedStock(0);
+                                return di;
+                            });
+                    inv.setCurrentStock((inv.getCurrentStock() != null ? inv.getCurrentStock() : 0) + qty);
+                    districtInventoryRepository.save(inv);
+                }
+                ProductController.invalidateCatalogCache();
+
+                // 2. Mark all claims for this supplier COMPENSATED under one bulk code
+                String compCode = "ALLOT-FREE-BLK-" + (1000 + new Random().nextInt(9000)) + "-" + supClaimIds.get(0);
+                compCodes.add(compCode);
+                grandTotalQty += supTotalQty;
+
+                String supPh = String.join(",", Collections.nCopies(supClaimIds.size(), "?"));
+                List<Object> updParams = new ArrayList<>();
+                updParams.add(compCode);
+                updParams.addAll(supClaimIds);
+                jdbcTemplate.update(
+                    "UPDATE psr_free_stock_claims SET status = 'COMPENSATED', compensated_requisition_code = ?, " +
+                    "compensated_by = 'Superadmin', compensated_at = CURRENT_TIMESTAMP WHERE id IN (" + supPh + ")",
+                    updParams.toArray()
+                );
+
+                String prodSummary = String.join(", ", summaryParts);
+
+                // 3. Send one consolidated notification to Supplier
+                try {
+                    AppNotification notif = new AppNotification();
+                    notif.setRecipientRole("SUPPLIER");
+                    notif.setRecipientUserId(sp != null && sp.getUserId() != null ? sp.getUserId() : 4L);
+                    notif.setTitle("Bulk Free Stock Compensated & Depot Updated");
+                    notif.setMessage("Superadmin compensated " + supTotalQty + " free cases (" + prodSummary + ") across " + supClaimIds.size() + " order(s) [" + compCode + "]. Your depot stock has been updated in Sales Insights.");
+                    notif.setType("FREE_STOCK_COMPENSATED");
+                    notif.setReferenceCode(compCode);
+                    notif.setReferenceId(supClaimIds.get(0));
+                    notificationRepository.save(notif);
+                } catch (Exception ignored) {}
+
+                // 4. Record one consolidated receipt in Supplier's Commercial Ledger
+                try {
+                    String txCode = "TXN-FREE-" + System.currentTimeMillis() + "-" + (100 + new Random().nextInt(900));
+                    jdbcTemplate.update(
+                        "INSERT INTO supplier_transactions (transaction_code, supplier_id, reference_code, type, entry_type, amount, payment_method, description, status, created_at) " +
+                        "VALUES (?, ?, ?, 'FREE_STOCK_COMPENSATION', 'CREDIT', 0.00, 'FREE_STOCK_ALLOTMENT', ?, 'COMPLETED', NOW())",
+                        txCode, supplierId, compCode,
+                        "Bulk free stock compensation receipt: +" + supTotalQty + " cases (" + prodSummary + ") across " + supClaimIds.size() + " order(s) allotted by Superadmin (" + compCode + ") to depot stock (৳0.00)."
+                    );
+                } catch (Exception ignored) {}
+            }
+
+            return ResponseEntity.ok(Map.of(
+                "success", true,
+                "compensated_codes", compCodes,
+                "total_compensated_cases", grandTotalQty,
+                "claims_updated", rows.size()
+            ));
+        } catch (Exception e) {
+            return ResponseEntity.badRequest().body(ApiResponse.fail("Failed to allot bulk free stock: " + e.getMessage()));
+        }
+    }
+
     @GetMapping("/subroute-shops")
     public ResponseEntity<?> getSubrouteShops(
             @RequestParam(required = false) Long salesOfficerId,

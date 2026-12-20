@@ -2271,7 +2271,7 @@ export const DeliveryFleetMap: React.FC<DeliveryFleetMapProps> = ({
           <button
             type="button"
             onClick={() => setIsTopLeftMinimized(false)}
-            className="map-telemetry-hud-minimized absolute top-4 left-4 z-10 px-3 py-2 rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-xl flex items-center gap-2 text-xs font-bold text-slate-800 hover:bg-slate-50 transition-all cursor-pointer pointer-events-auto active:scale-95 group"
+            className="map-telemetry-hud-minimized absolute top-3 left-3 right-14 sm:right-auto sm:top-4 sm:left-4 z-10 px-3 py-2 rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-xl flex items-center justify-between sm:justify-start gap-2 text-xs font-bold text-slate-800 hover:bg-slate-50 transition-all cursor-pointer pointer-events-auto active:scale-95 group"
             title="Expand Section"
           >
             <span className="p-1 rounded-lg bg-indigo-50 text-indigo-700 text-xs">
@@ -2290,7 +2290,7 @@ export const DeliveryFleetMap: React.FC<DeliveryFleetMapProps> = ({
             </span>
           </button>
         ) : (
-          <div className="map-telemetry-hud-card absolute top-4 left-4 z-10 max-w-xs sm:max-w-sm p-3.5 rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-xl space-y-2 pointer-events-auto">
+          <div className="map-telemetry-hud-card absolute top-3 left-3 right-14 sm:right-auto sm:top-4 sm:left-4 z-10 sm:max-w-sm p-3 sm:p-3.5 rounded-2xl bg-white/95 backdrop-blur-md border border-slate-200/90 shadow-xl space-y-2 pointer-events-auto">
             {!hasActiveOrders ? (
               <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
@@ -2445,7 +2445,7 @@ export const DeliveryFleetMap: React.FC<DeliveryFleetMapProps> = ({
         {/* HUD Top Right Overlay: Selected District Supplier Depot Card */}
         {selectedDepot && (
           isDepotCardMinimized ? (
-            <div className="map-district-depot-hud-minimized absolute top-4 right-16 z-20 flex items-center gap-1.5 p-1.5 rounded-2xl backdrop-blur-md border border-amber-500/70 shadow-2xl pointer-events-auto" style={{ backgroundColor: 'rgba(15, 23, 42, 0.96)', borderColor: 'rgba(245, 158, 11, 0.7)', color: '#ffffff' }}>
+            <div className="map-district-depot-hud-minimized absolute bottom-3 left-3 right-3 sm:bottom-auto sm:left-auto sm:top-4 sm:right-16 z-20 flex items-center justify-between sm:justify-start gap-1.5 p-1.5 rounded-2xl backdrop-blur-md border border-amber-500/70 shadow-2xl pointer-events-auto" style={{ backgroundColor: 'rgba(15, 23, 42, 0.96)', borderColor: 'rgba(245, 158, 11, 0.7)', color: '#ffffff' }}>
               <button
                 type="button"
                 onClick={() => setIsDepotCardMinimized(false)}
@@ -2473,7 +2473,7 @@ export const DeliveryFleetMap: React.FC<DeliveryFleetMapProps> = ({
               </button>
             </div>
           ) : (
-            <div className="map-district-depot-hud-card absolute top-4 right-16 z-20 max-w-xs sm:max-w-sm p-3.5 rounded-2xl backdrop-blur-md border border-amber-500/70 shadow-2xl space-y-2 pointer-events-auto" style={{ backgroundColor: 'rgba(15, 23, 42, 0.96)', borderColor: 'rgba(245, 158, 11, 0.7)', color: '#ffffff' }}>
+            <div className="map-district-depot-hud-card absolute bottom-3 left-3 right-3 sm:bottom-auto sm:left-auto sm:top-4 sm:right-16 z-20 sm:max-w-sm p-3.5 rounded-2xl backdrop-blur-md border border-amber-500/70 shadow-2xl space-y-2 pointer-events-auto max-h-[55vh] overflow-y-auto" style={{ backgroundColor: 'rgba(15, 23, 42, 0.96)', borderColor: 'rgba(245, 158, 11, 0.7)', color: '#ffffff' }}>
               <div className="flex items-center justify-between gap-2 border-b border-slate-800 pb-2">
                 <div className="flex items-center gap-2">
                   <span className="p-1.5 rounded-xl bg-amber-500 text-slate-950 font-black text-sm" style={{ backgroundColor: '#f59e0b', color: '#020617' }}>🏭</span>
@@ -2554,7 +2554,7 @@ export const DeliveryFleetMap: React.FC<DeliveryFleetMapProps> = ({
         )}
 
         {/* HUD Top Right: Action Buttons & Testing Motion Controls */}
-        <div className="absolute top-4 right-4 z-10 flex flex-col gap-2 pointer-events-auto">
+        <div className="absolute top-3 right-3 sm:top-4 sm:right-4 z-10 flex flex-col gap-2 pointer-events-auto">
           {/* Test Motion Simulation Toggle (Only active when dispatches are in transit) */}
           {hasActiveOrders && (
             <button

@@ -218,84 +218,46 @@ export const SuperadminMerchandiseCatalog: React.FC = () => {
         </div>
       )}
 
-      {/* 1. Header Section */}
-      <div className="p-6 rounded-3xl bg-[#F2E6D5] text-[#101B14] shadow-xs border border-[#D9CBB8] flex flex-col md:flex-row md:items-center justify-between gap-6">
-        <div>
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#CFE0D2] border border-[#B8CBBE] text-[#122018] text-xs font-bold uppercase tracking-wider mb-2">
-            <Sparkles className="w-3.5 h-3.5 text-[#122018]" />
-            Superadmin Merchandise Control Center
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-[#101B14]">
-            Official Merchandise & Lifestyle Products
-          </h1>
-          <p className="text-sm text-[#535E56] mt-1 max-w-2xl">
-            Manage co-branded apparel, biker jackets, aerodynamic helmets, racing sport bikes, and collectibles with dedicated stock & spec tables.
-          </p>
+      {/* 1. Compact Single-Line Merchandise Bar (KPIs & title hidden on mobile) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 md:px-4 md:py-2.5 md:rounded-2xl md:bg-[#F2E6D5] md:border md:border-[#D9CBB8] md:shadow-xs">
+        <div className="hidden md:flex flex-wrap items-center gap-2">
+          <span className="font-oswald text-sm font-black text-[#101B14] uppercase tracking-wide mr-1">
+            Official Merchandise
+          </span>
+          <span className="px-2.5 py-1 rounded-xl bg-[#FFF9F0] border border-[#D9CBB8] text-[11px] font-mono inline-flex items-center gap-1.5">
+            <Package className="w-3.5 h-3.5 text-[#16241C]" />
+            <span className="text-[#535E56]">Models:</span>
+            <strong className="text-[#101B14] font-bold">{totalItems}</strong>
+          </span>
+          <span className="px-2.5 py-1 rounded-xl bg-[#FFF9F0] border border-[#D9CBB8] text-[11px] font-mono inline-flex items-center gap-1.5">
+            <Boxes className="w-3.5 h-3.5 text-[#16241C]" />
+            <span className="text-[#535E56]">Stock:</span>
+            <strong className="text-[#101B14] font-bold">{totalStock.toLocaleString()}</strong>
+          </span>
+          <span className="px-2.5 py-1 rounded-xl bg-[#FFF9F0] border border-[#D9CBB8] text-[11px] font-mono inline-flex items-center gap-1.5">
+            <DollarSign className="w-3.5 h-3.5 text-[#16241C]" />
+            <span className="text-[#535E56]">Value:</span>
+            <strong className="text-[#101B14] font-bold">৳{totalValuation.toLocaleString()}</strong>
+          </span>
+          <span className="px-2.5 py-1 rounded-xl bg-[#FFF9F0] border border-[#D9CBB8] text-[11px] font-mono inline-flex items-center gap-1.5">
+            <Layers className="w-3.5 h-3.5 text-[#16241C]" />
+            <span className="text-[#535E56]">Brands:</span>
+            <strong className="text-[#101B14] font-bold">{activeBrandCount}</strong>
+          </span>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2 ml-auto">
           <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
           <button
             onClick={() => {
               setEditingItem(null);
               setIsModalOpen(true);
             }}
-            className="px-5 py-3 rounded-2xl bg-[#B8CBBE] hover:bg-[#CFE0D2] text-[#122018] font-bold text-xs shadow-xs border border-[#A2B8AA] transition-all flex items-center gap-2 cursor-pointer shrink-0"
+            className="px-3.5 py-1.5 rounded-xl bg-[#B8CBBE] hover:bg-[#CFE0D2] text-[#122018] font-bold text-xs shadow-xs border border-[#A2B8AA] transition-all flex items-center gap-1.5 cursor-pointer shrink-0"
           >
-            <Plus className="w-4 h-4 stroke-[3] text-[#122018]" />
-            Add Merchandise Product
+            <Plus className="w-3.5 h-3.5 stroke-[3] text-[#122018]" />
+            <span>Add Merchandise Product</span>
           </button>
-        </div>
-      </div>
-
-      {/* 2. Analytical Metric Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-4 rounded-2xl bg-[#FFF9F0] border border-[#D9CBB8] shadow-xs flex items-center gap-3.5">
-          <div className="p-3 rounded-xl bg-[#CFE0D2] text-[#16241C] border border-[#B8CBBE]">
-            <Package className="w-5 h-5 text-[#16241C]" />
-          </div>
-          <div>
-            <span className="block text-[11px] font-bold text-[#535E56] uppercase tracking-wider">
-              Total Merchandise
-            </span>
-            <span className="text-xl font-black text-[#101B14]">{totalItems} Models</span>
-          </div>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-[#FFF9F0] border border-[#D9CBB8] shadow-xs flex items-center gap-3.5">
-          <div className="p-3 rounded-xl bg-[#CFE0D2] text-[#16241C] border border-[#B8CBBE]">
-            <Boxes className="w-5 h-5 text-[#16241C]" />
-          </div>
-          <div>
-            <span className="block text-[11px] font-bold text-[#535E56] uppercase tracking-wider">
-              Stock In Hand
-            </span>
-            <span className="text-xl font-black text-[#101B14]">{totalStock.toLocaleString()} Units</span>
-          </div>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-[#FFF9F0] border border-[#D9CBB8] shadow-xs flex items-center gap-3.5">
-          <div className="p-3 rounded-xl bg-[#CFE0D2] text-[#16241C] border border-[#B8CBBE]">
-            <DollarSign className="w-5 h-5 text-[#16241C]" />
-          </div>
-          <div>
-            <span className="block text-[11px] font-bold text-[#535E56] uppercase tracking-wider">
-              Inventory Valuation
-            </span>
-            <span className="text-xl font-black text-[#101B14]">৳{totalValuation.toLocaleString()}</span>
-          </div>
-        </div>
-
-        <div className="p-4 rounded-2xl bg-[#FFF9F0] border border-[#D9CBB8] shadow-xs flex items-center gap-3.5">
-          <div className="p-3 rounded-xl bg-[#CFE0D2] text-[#16241C] border border-[#B8CBBE]">
-            <Layers className="w-5 h-5 text-[#16241C]" />
-          </div>
-          <div>
-            <span className="block text-[11px] font-bold text-[#535E56] uppercase tracking-wider">
-              Active Brands
-            </span>
-            <span className="text-xl font-black text-[#101B14]">{activeBrandCount} Brands</span>
-          </div>
         </div>
       </div>
 

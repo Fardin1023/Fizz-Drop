@@ -419,95 +419,44 @@ export const SuperadminProductCatalog: React.FC = () => {
         <DistrictPricingStudio initialDistrictId={studioDistrictId} />
       ) : (
         <>
-          {/* Top Header Card */}
-          <div className="px-4 py-3 rounded-2xl bg-[#FFF9F0] border border-[#D9CBB8] shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-3">
-            <div className="min-w-0 w-full md:w-auto">
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                <span className="text-[9px] font-mono uppercase tracking-wider font-bold text-[#101B14] bg-[#CFE0D2] px-2 py-0.5 rounded border border-[#B8CBBE]">
-                  CENTRAL PRODUCT MASTER
-                </span>
-                <span className="text-xs text-[#8C988F]">•</span>
-                <span className="text-xs font-mono font-semibold text-[#535E56]">
-                  Superadmin Product & Pricing Control
-                </span>
-              </div>
-              <h2 className="font-oswald text-lg sm:text-xl font-black text-[#101B14] uppercase tracking-tight mt-0.5">
-                Master Products & Multi-Tier Pricing
-              </h2>
-              <p className="text-xs text-[#535E56] max-w-2xl leading-relaxed">
-                Input, edit, and fine-tune beverage specifications, SKUs, 3-tier multi-echelon pricing, and central depot stock.
-              </p>
+          {/* Compact Single-Line Master Catalog & Telemetry Bar (KPIs & banner hidden on mobile) */}
+          <div className="flex flex-wrap items-center justify-between gap-2 md:px-4 md:py-2.5 md:rounded-2xl md:bg-[#F2E6D5] md:border md:border-[#D9CBB8] md:shadow-xs">
+            <div className="hidden md:flex flex-wrap items-center gap-2">
+              <span className="font-oswald text-sm font-black text-[#101B14] uppercase tracking-wide mr-1">
+                Master Products
+              </span>
+              <span className="px-2.5 py-1 rounded-xl bg-[#FFF9F0] border border-[#D9CBB8] text-[11px] font-mono inline-flex items-center gap-1.5">
+                <Package className="w-3.5 h-3.5 text-[#101B14]" />
+                <span className="text-[#535E56]">SKUs:</span>
+                <strong className="text-[#101B14] font-bold">
+                  {loading && products.length === 0 ? '…' : products.length}
+                </strong>
+              </span>
+              <span className="px-2.5 py-1 rounded-xl bg-[#FFF9F0] border border-[#D9CBB8] text-[11px] font-mono inline-flex items-center gap-1.5">
+                <Boxes className="w-3.5 h-3.5 text-[#101B14]" />
+                <span className="text-[#535E56]">Central Stock:</span>
+                <strong className="text-[#101B14] font-bold">
+                  {loading && products.length === 0 ? '…' : totalCentralCases.toLocaleString()}
+                </strong>
+              </span>
+              <span className="px-2.5 py-1 rounded-xl bg-[#FFF9F0] border border-[#D9CBB8] text-[11px] font-mono inline-flex items-center gap-1.5">
+                <Layers className="w-3.5 h-3.5 text-[#101B14]" />
+                <span className="text-[#535E56]">Categories:</span>
+                <strong className="text-[#101B14] font-bold">
+                  {loading && products.length === 0 ? '…' : categories.filter((c) => c !== 'ALL').length}
+                </strong>
+              </span>
             </div>
 
             {/* Primary CTA: Input Product Details */}
             <button
               type="button"
               onClick={handleOpenCreateModal}
-              className="py-1.5 px-3.5 rounded-xl bg-[#B8CBBE] hover:bg-[#CFE0D2] text-[#101B14] font-bold text-xs shadow-xs border border-[#9EB4A4] flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap active:scale-95 shrink-0"
+              className="py-1.5 px-3.5 rounded-xl bg-[#B8CBBE] hover:bg-[#CFE0D2] text-[#101B14] font-bold text-xs shadow-xs border border-[#9EB4A4] flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap active:scale-95 shrink-0 ml-auto"
             >
               <Plus className="w-3.5 h-3.5 text-[#101B14]" />
               <span>Input Product Details</span>
             </button>
-          </div>
-
-          {/* Telemetry Metric Badges */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
-            <div className="px-3.5 py-2.5 rounded-xl bg-[#FFF9F0] border border-[#D9CBB8] shadow-2xs flex items-center justify-between">
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#535E56] block font-mono">
-                  Total Cataloged SKUs
-                </span>
-                <span className="text-xl font-black font-oswald text-[#101B14] mt-0.5 block">
-                  {loading && products.length === 0 ? (
-                    <span className="inline-block w-8 h-6 bg-slate-200 rounded animate-pulse" />
-                  ) : (
-                    products.length
-                  )}
-                </span>
-                <span className="text-[10px] text-[#717E75]">Live products in database</span>
-              </div>
-              <div className="w-8 h-8 rounded-lg bg-[#CFE0D2] text-[#101B14] flex items-center justify-center border border-[#B8CBBE] shrink-0">
-                <Package className="w-4 h-4" />
-              </div>
-            </div>
-
-            <div className="px-3.5 py-2.5 rounded-xl bg-[#FFF9F0] border border-[#D9CBB8] shadow-2xs flex items-center justify-between">
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#535E56] block font-mono">
-                  Central Stock Pool
-                </span>
-                <span className="text-xl font-black font-oswald text-[#101B14] mt-0.5 block">
-                  {loading && products.length === 0 ? (
-                    <span className="inline-block w-16 h-6 bg-slate-200 rounded animate-pulse" />
-                  ) : (
-                    totalCentralCases.toLocaleString()
-                  )}
-                </span>
-                <span className="text-[10px] text-[#717E75]">Cases available for supplier requisitions</span>
-              </div>
-              <div className="w-8 h-8 rounded-lg bg-[#CFE0D2] text-[#101B14] flex items-center justify-center border border-[#B8CBBE] shrink-0">
-                <Boxes className="w-4 h-4" />
-              </div>
-            </div>
-
-            <div className="px-3.5 py-2.5 rounded-xl bg-[#FFF9F0] border border-[#D9CBB8] shadow-2xs flex items-center justify-between">
-              <div>
-                <span className="text-[10px] font-bold uppercase tracking-wider text-[#535E56] block font-mono">
-                  Product Categories
-                </span>
-                <span className="text-xl font-black font-oswald text-[#101B14] mt-0.5 block">
-                  {loading && products.length === 0 ? (
-                    <span className="inline-block w-8 h-6 bg-slate-200 rounded animate-pulse" />
-                  ) : (
-                    categories.filter((c) => c !== 'ALL').length
-                  )}
-                </span>
-                <span className="text-[10px] text-[#717E75]">Active beverage segments</span>
-              </div>
-              <div className="w-8 h-8 rounded-lg bg-[#CFE0D2] text-[#101B14] flex items-center justify-center border border-[#B8CBBE] shrink-0">
-                <Layers className="w-4 h-4" />
-              </div>
-            </div>
           </div>
 
           {/* Search & Filter Toolbar */}
@@ -706,7 +655,7 @@ export const SuperadminProductCatalog: React.FC = () => {
                             </span>
                           </div>
                           <div className="flex items-center gap-1.5 text-[11px] font-mono">
-                            <span className="text-slate-400 w-16 uppercase text-[9px] font-bold">Outlet / SO:</span>
+                            <span className="text-slate-400 w-16 uppercase text-[9px] font-bold">Outlet:</span>
                             <span className="font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.2 rounded border border-indigo-100 flex items-center gap-1">
                               ৳{outletRate.toFixed(2)}
                               {p.outlet_price != null && (
@@ -756,19 +705,6 @@ export const SuperadminProductCatalog: React.FC = () => {
                           >
                             <Power className="w-3.5 h-3.5" />
                             <span className="hidden sm:inline">{isActive ? 'Deactivate' : 'Activate'}</span>
-                          </button>
-
-                          {/* ALLOT DISTRICT PRICING BUTTON */}
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setViewMode('district-pricing');
-                            }}
-                            className="p-1.5 rounded-lg text-emerald-700 hover:bg-emerald-50 border border-transparent hover:border-emerald-200 transition-colors cursor-pointer flex items-center gap-1 font-bold text-xs"
-                            title="Allot district-level pricing for this product"
-                          >
-                            <Coins className="w-3.5 h-3.5 text-emerald-600" />
-                            <span className="hidden sm:inline">District Rates</span>
                           </button>
 
                           {/* ADD STOCK BUTTON */}

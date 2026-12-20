@@ -21,6 +21,7 @@ import {
   Sparkles,
   ChevronRight,
   ChevronDown,
+  ChevronUp,
   Clock,
   Trash2,
   Edit2,
@@ -234,6 +235,32 @@ export const SuperadminFreeStockManagement: React.FC = () => {
   const [psrClaimStatusFilter, setPsrClaimStatusFilter] = useState<'ALL' | 'PENDING_COMPENSATION' | 'COMPENSATED'>('ALL');
   const [psrClaimSearch, setPsrClaimSearch] = useState<string>('');
   const [allottingClaimId, setAllottingClaimId] = useState<number | null>(null);
+  const [allottingGroupKey, setAllottingGroupKey] = useState<string | null>(null);
+  const [expandedClaimGroups, setExpandedClaimGroups] = useState<Record<string, boolean>>({});
+
+  const handleAllotFreeStockBulk = async (groupKey: string, claimIds: number[]) => {
+    if (!claimIds.length) return;
+    setAllottingGroupKey(groupKey);
+    try {
+      const res = await fetch('http://localhost:8080/api/v1/psr/free-stock-claims/compensate-bulk', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ claim_ids: claimIds }),
+      });
+      if (res.ok) {
+        await fetchPsrFreeClaims();
+        try {
+          const ch = new BroadcastChannel('fizzdrop_realtime_events');
+          ch.postMessage({ type: 'REQUISITION_ACTION' });
+          ch.postMessage({ type: 'STOCK_DISPATCHED', recipientRole: 'SUPPLIER' });
+          ch.postMessage({ type: 'SUPPLIER_WALLET_UPDATED' });
+          ch.close();
+        } catch {}
+      }
+    } catch {} finally {
+      setAllottingGroupKey(null);
+    }
+  };
 
   const handleAllotFreeStockClaim = async (claimId: number) => {
     setAllottingClaimId(claimId);
@@ -531,13 +558,10 @@ export const SuperadminFreeStockManagement: React.FC = () => {
             <thead>
               <tr className="bg-[#324438] text-[#EBFFD8]">
                 <th className="py-2.5 px-3 font-bold border border-[#425A4A]">Date</th>
-                <th className="py-2.5 px-3 font-bold border border-[#425A4A]">Order Code</th>
-                <th className="py-2.5 px-3 font-bold border border-[#425A4A]">PSR</th>
-                <th className="py-2.5 px-3 font-bold border border-[#425A4A]">Outlet</th>
                 <th className="py-2.5 px-3 font-bold border border-[#425A4A]">Supplier</th>
-                <th className="py-2.5 px-3 font-bold border border-[#425A4A]">Purchased Product</th>
-                <th className="py-2.5 px-3 font-bold border border-[#425A4A]">Free Product Given</th>
-                <th className="py-2.5 px-3 font-bold border border-[#425A4A] text-right">Free Qty</th>
+                <th className="py-2.5 px-3 font-bold border border-[#425A4A]">Orders &amp; Breakdown</th>
+                <th className="py-2.5 px-3 font-bold border border-[#425A4A]">Free Product(s)</th>
+                <th className="py-2.5 px-3 font-bold border border-[#425A4A] text-right">Total Free Qty</th>
                 <th className="py-2.5 px-3 font-bold border border-[#425A4A] text-center">Compensation Status</th>
                 <th className="py-2.5 px-3 font-bold border border-[#425A4A]">Compensated Order</th>
               </tr>
@@ -557,56 +581,177 @@ export const SuperadminFreeStockManagement: React.FC = () => {
                 if (filtered.length === 0) {
                   return (
                     <tr>
-                      <td colSpan={10} className="py-8 text-center text-xs text-[#5C5042] border border-[#E5DECF]">
+                      <td colSpan={7} className="py-8 text-center text-xs text-[#5C5042] border border-[#E5DECF]">
                         No PSR free stock offer records found.
                       </td>
                     </tr>
                   );
                 }
-                return filtered.map((c) => (
-                  <tr key={c.id} className="hover:bg-[#FFFDF7]">
-                    <td className="py-2 px-3 font-mono border border-[#E5DECF] whitespace-nowrap">
-                      {c.created_at ? new Date(c.created_at).toLocaleDateString('en-GB') : '—'}
-                    </td>
-                    <td className="py-2 px-3 font-mono font-bold text-[#324438] border border-[#E5DECF] whitespace-nowrap">
-                      {c.order_code || '—'}
-                    </td>
-                    <td className="py-2 px-3 border border-[#E5DECF] font-semibold">{c.psr_name || `PSR #${c.psr_id}`}</td>
-                    <td className="py-2 px-3 border border-[#E5DECF] font-semibold text-[#101B14]">{c.outlet_name || `Outlet #${c.outlet_id}`}</td>
-                    <td className="py-2 px-3 border border-[#E5DECF] font-semibold">{c.supplier_name || `Supplier #${c.supplier_id}`}</td>
-                    <td className="py-2 px-3 border border-[#E5DECF]">
-                      {c.purchased_product_name || '—'} ({Number(c.purchased_quantity || 0)} cs)
-                    </td>
-                    <td className="py-2 px-3 border border-[#E5DECF] font-bold text-emerald-800">{c.free_product_name}</td>
-                    <td className="py-2 px-3 text-right font-mono font-black text-emerald-700 border border-[#E5DECF] whitespace-nowrap">
-                      +{Number(c.free_quantity || 0)} cs
-                    </td>
-                    <td className="py-2 px-3 text-center border border-[#E5DECF] whitespace-nowrap">
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
-                        c.status === 'COMPENSATED'
-                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                          : 'bg-amber-50 text-amber-800 border-amber-200'
-                      }`}>
-                        {c.status === 'COMPENSATED' ? 'COMPENSATED' : 'PENDING'}
-                      </span>
-                    </td>
-                    <td className="py-2 px-3 font-mono text-[11px] border border-[#E5DECF] whitespace-nowrap">
-                      {c.status === 'COMPENSATED' ? (
-                        <span>{c.compensated_requisition_code || 'Compensated'}</span>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => handleAllotFreeStockClaim(Number(c.id))}
-                          disabled={allottingClaimId === Number(c.id)}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#324438] hover:bg-[#25332A] text-[#EBFFD8] font-sans font-bold text-[11px] transition cursor-pointer disabled:opacity-50"
-                        >
-                          <Gift className="w-3 h-3" />
-                          <span>{allottingClaimId === Number(c.id) ? 'Allotting...' : 'Allot Free Stock'}</span>
-                        </button>
+
+                // Group pending claims by supplier_id for bulk allotment; group compensated claims by supplier_id + compensated_requisition_code
+                const groupMap = new Map<string, {
+                  groupKey: string;
+                  supplierId: number;
+                  supplierName: string;
+                  status: string;
+                  compCode: string;
+                  latestDate: string;
+                  claims: any[];
+                  totalFreeQty: number;
+                  prodTotals: Map<string, number>;
+                }>();
+
+                filtered.forEach((c) => {
+                  const sid = Number(c.supplier_id || 0);
+                  const isComp = c.status === 'COMPENSATED';
+                  const compCode = isComp ? String(c.compensated_requisition_code || 'Compensated') : 'PENDING';
+                  const gKey = isComp ? `COMP_${sid}_${compCode}` : `PEND_${sid}`;
+                  let grp = groupMap.get(gKey);
+                  if (!grp) {
+                    grp = {
+                      groupKey: gKey,
+                      supplierId: sid,
+                      supplierName: c.supplier_name || `Supplier #${sid}`,
+                      status: isComp ? 'COMPENSATED' : 'PENDING_COMPENSATION',
+                      compCode,
+                      latestDate: c.compensated_at || c.created_at || '',
+                      claims: [],
+                      totalFreeQty: 0,
+                      prodTotals: new Map<string, number>(),
+                    };
+                    groupMap.set(gKey, grp);
+                  }
+                  grp.claims.push(c);
+                  const fq = Number(c.free_quantity || 0);
+                  grp.totalFreeQty += fq;
+                  const fname = String(c.free_product_name || 'Free Stock');
+                  grp.prodTotals.set(fname, (grp.prodTotals.get(fname) || 0) + fq);
+                });
+
+                const grouped = Array.from(groupMap.values());
+                return grouped.map((grp) => {
+                  const isExpanded = !!expandedClaimGroups[grp.groupKey];
+                  const isComp = grp.status === 'COMPENSATED';
+                  const claimIds = grp.claims.map((c) => Number(c.id)).filter((id) => id > 0);
+                  return (
+                    <React.Fragment key={grp.groupKey}>
+                      <tr className="hover:bg-[#FFFDF7]">
+                        <td className="py-2 px-3 font-mono border border-[#E5DECF] whitespace-nowrap">
+                          {grp.latestDate ? new Date(grp.latestDate).toLocaleDateString('en-GB') : '—'}
+                        </td>
+                        <td className="py-2 px-3 border border-[#E5DECF] font-semibold text-[#101B14]">
+                          {grp.supplierName}
+                        </td>
+                        <td className="py-2 px-3 border border-[#E5DECF] whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedClaimGroups((prev) => ({
+                                ...prev,
+                                [grp.groupKey]: !prev[grp.groupKey],
+                              }))
+                            }
+                            className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#F2E6D5]/70 hover:bg-[#F2E6D5] border border-[#D9CBB8] text-xs font-mono font-bold text-[#101B14] cursor-pointer transition"
+                          >
+                            <span>
+                              {grp.claims.length} {grp.claims.length === 1 ? 'order' : 'orders'}
+                            </span>
+                            {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                          </button>
+                        </td>
+                        <td className="py-2 px-3 border border-[#E5DECF]">
+                          <div className="flex flex-wrap gap-1">
+                            {Array.from(grp.prodTotals.entries()).map(([pname, qty]) => (
+                              <span
+                                key={pname}
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-900"
+                              >
+                                {pname} <span className="font-mono">(+{qty} cs)</span>
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono font-black text-emerald-700 border border-[#E5DECF] whitespace-nowrap">
+                          +{grp.totalFreeQty} cs
+                        </td>
+                        <td className="py-2 px-3 text-center border border-[#E5DECF] whitespace-nowrap">
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
+                            isComp
+                              ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                              : 'bg-amber-50 text-amber-800 border-amber-200'
+                          }`}>
+                            {isComp ? 'COMPENSATED' : 'PENDING'}
+                          </span>
+                        </td>
+                        <td className="py-2 px-3 font-mono text-[11px] border border-[#E5DECF] whitespace-nowrap">
+                          {isComp ? (
+                            <span>{grp.compCode}</span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => handleAllotFreeStockBulk(grp.groupKey, claimIds)}
+                              disabled={allottingGroupKey === grp.groupKey}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#324438] hover:bg-[#25332A] text-[#EBFFD8] font-sans font-bold text-[11px] transition cursor-pointer disabled:opacity-50"
+                            >
+                              <Gift className="w-3 h-3" />
+                              <span>
+                                {allottingGroupKey === grp.groupKey
+                                  ? 'Allotting...'
+                                  : `Allot Free Stock (+${grp.totalFreeQty} cs)`}
+                              </span>
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                      {isExpanded && (
+                        <tr className="bg-[#FFF9F0]/60">
+                          <td colSpan={7} className="p-3 border border-[#E5DECF]">
+                            <div className="rounded-xl bg-white border border-[#D9CBB8] overflow-hidden">
+                              <div className="px-3 py-1.5 bg-[#F2E6D5]/60 border-b border-[#D9CBB8] flex items-center justify-between text-[11px] font-bold text-[#101B14]">
+                                <span>Itemized Free Stock Orders — {grp.supplierName}</span>
+                                <span className="font-mono">Total: +{grp.totalFreeQty} cs</span>
+                              </div>
+                              <table className="w-full text-left text-[11px] border-collapse">
+                                <thead className="bg-slate-50 text-[10px] uppercase text-slate-600 border-b border-slate-200">
+                                  <tr>
+                                    <th className="py-1.5 px-3">Date</th>
+                                    <th className="py-1.5 px-3">Order Code</th>
+                                    <th className="py-1.5 px-3">PSR</th>
+                                    <th className="py-1.5 px-3">Outlet</th>
+                                    <th className="py-1.5 px-3">Purchased Product</th>
+                                    <th className="py-1.5 px-3">Free Product</th>
+                                    <th className="py-1.5 px-3 text-right">Free Qty</th>
+                                  </tr>
+                                </thead>
+                                <tbody className="divide-y divide-slate-100">
+                                  {grp.claims.map((c) => (
+                                    <tr key={c.id} className="hover:bg-slate-50">
+                                      <td className="py-1.5 px-3 font-mono text-slate-600 whitespace-nowrap">
+                                        {c.created_at ? new Date(c.created_at).toLocaleDateString('en-GB') : '—'}
+                                      </td>
+                                      <td className="py-1.5 px-3 font-mono font-bold text-[#324438] whitespace-nowrap">
+                                        {c.order_code || '—'}
+                                      </td>
+                                      <td className="py-1.5 px-3 font-semibold">{c.psr_name || `PSR #${c.psr_id}`}</td>
+                                      <td className="py-1.5 px-3 font-semibold text-[#101B14]">{c.outlet_name || `Outlet #${c.outlet_id}`}</td>
+                                      <td className="py-1.5 px-3">
+                                        {c.purchased_product_name || '—'} ({Number(c.purchased_quantity || 0)} cs)
+                                      </td>
+                                      <td className="py-1.5 px-3 font-bold text-emerald-800">{c.free_product_name}</td>
+                                      <td className="py-1.5 px-3 text-right font-mono font-black text-emerald-700 whitespace-nowrap">
+                                        +{Number(c.free_quantity || 0)} cs
+                                      </td>
+                                    </tr>
+                                  ))}
+                                </tbody>
+                              </table>
+                            </div>
+                          </td>
+                        </tr>
                       )}
-                    </td>
-                  </tr>
-                ));
+                    </React.Fragment>
+                  );
+                });
               })()}
             </tbody>
           </table>

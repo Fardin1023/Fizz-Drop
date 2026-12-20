@@ -196,7 +196,7 @@ public class DeliveryController {
                     supplierIds.toArray()
                 );
             }
-        } else if (all) {
+        } else if (all && supplierId == null && userId == null) {
             teams = jdbcTemplate.queryForList(
                 "SELECT t.*, s.business_name as supplier_name " +
                 "FROM supplier_delivery_teams t " +
@@ -558,6 +558,21 @@ public class DeliveryController {
             return ResponseEntity.badRequest().body(ApiResponse.fail("Please select a delivery team / vehicle for this dispatch."));
         }
         Long teamId = Long.parseLong(body.get("delivery_team_id").toString());
+        try {
+            List<Map<String, Object>> teamCheck = jdbcTemplate.queryForList(
+                "SELECT supplier_id FROM supplier_delivery_teams WHERE id = ?", teamId
+            );
+            if (teamCheck.isEmpty()) {
+                return ResponseEntity.badRequest().body(ApiResponse.fail("Selected delivery team not found."));
+            }
+            Long teamOwnerId = teamCheck.get(0).get("supplier_id") != null
+                    ? ((Number) teamCheck.get(0).get("supplier_id")).longValue()
+                    : null;
+            if (teamOwnerId != null && !teamOwnerId.equals(sId)) {
+                return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                        .body(ApiResponse.fail("Access denied: this delivery team belongs to another supplier."));
+            }
+        } catch (Exception ignored) {}
         String subRoute = body.containsKey("sub_route") && body.get("sub_route") != null ? body.get("sub_route").toString() : "Central Sub-Route";
         String notes = body.containsKey("notes") && body.get("notes") != null ? body.get("notes").toString() : "";
 
@@ -1191,7 +1206,71 @@ public class DeliveryController {
                         confirmedProductName = it.get("product_name").toString();
                     }
 
-                    // Partial delivery return handling: if outlet took fewer cases than dispatched, return remainder to supplier stock
+                    // Deduct actual delivered cases from Supplier's depot stock (district_inventory) once upon delivery team confirmation
+                    if (itemCases > 0 && !Boolean.TRUE.equals(it.get("depot_stock_deducted"))) {
+                        it.put("depot_stock_deducted", true);
+                        try {
+                            Long delProdId = it.get("product_id") != null ? Long.parseLong(it.get("product_id").toString()) : null;
+                            Long delReqId = it.get("requisition_id") != null ? Long.parseLong(it.get("requisition_id").toString()) : null;
+                            String delReqCode = it.get("requisition_code") != null ? it.get("requisition_code").toString() : null;
+                            SupplierProfile delSp = supplierProfileRepository.findById(supplierId).orElse(null);
+                            Long delDistId = (delSp != null && delSp.getPrimaryDistrictId() != null) ? delSp.getPrimaryDistrictId() : 1L;
+                            if (delProdId != null) {
+                                jdbcTemplate.update(
+                                    "UPDATE district_inventory SET current_stock = GREATEST(COALESCE(current_stock, 0) - ?, 0) WHERE district_id = ? AND product_id = ?",
+                                    itemCases, delDistId, delProdId
+                                );
+                            }
+                            if (delReqId != null) {
+                                jdbcTemplate.update(
+                                    "UPDATE outlet_requisitions SET status = 'DELIVERED', updated_date = NOW() WHERE id = ? AND status IN ('PENDING', 'APPROVED', 'DISPATCHED', 'BOARDED', 'IN_TRANSIT')",
+                                    delReqId
+                                );
+                            } else if (delReqCode != null && !delReqCode.isEmpty()) {
+                                jdbcTemplate.update(
+                                    "UPDATE outlet_requisitions SET status = 'DELIVERED', updated_date = NOW() WHERE requisition_code = ? AND status IN ('PENDING', 'APPROVED', 'DISPATCHED', 'BOARDED', 'IN_TRANSIT')",
+                                    delReqCode
+                                );
+                            }
+                        } catch (Exception ignored) {}
+                    }
+
+                    // Deduct delivered amount from the Outlet's wallet once upon delivery team confirmation (skip free stocks)
+                    boolean isFreeDeliveryItem = Boolean.TRUE.equals(it.get("is_free"))
+                            || "FREE_OFFER".equalsIgnoreCase(String.valueOf(it.get("item_type")));
+                    if (itemCases > 0 && !isFreeDeliveryItem && !Boolean.TRUE.equals(it.get("outlet_wallet_deducted"))) {
+                        it.put("outlet_wallet_deducted", true);
+                        try {
+                            Long wProdId = it.get("product_id") != null ? Long.parseLong(it.get("product_id").toString()) : null;
+                            BigDecimal wUnitPrice = it.get("unit_price") != null ? new BigDecimal(it.get("unit_price").toString()) : BigDecimal.ZERO;
+                            if (wUnitPrice.compareTo(BigDecimal.ZERO) <= 0 && wProdId != null) {
+                                Product wp = productRepository.findById(wProdId).orElse(null);
+                                if (wp != null) {
+                                    wUnitPrice = wp.getOutletPrice() != null ? wp.getOutletPrice()
+                                            : (wp.getBasePrice() != null ? wp.getBasePrice() : BigDecimal.ZERO);
+                                }
+                            }
+                            BigDecimal deductAmt = wUnitPrice.multiply(BigDecimal.valueOf(itemCases));
+                            if (deductAmt.compareTo(BigDecimal.ZERO) > 0) {
+                                OutletWalletController.ensureOutletWalletRow(jdbcTemplate, targetOutletId);
+                                jdbcTemplate.update(
+                                    "UPDATE outlet_wallets SET wallet_balance = GREATEST(COALESCE(wallet_balance, 0) - ?, 0), " +
+                                    "total_spent = COALESCE(total_spent, 0) + ?, updated_at = CURRENT_TIMESTAMP WHERE outlet_id = ?",
+                                    deductAmt, deductAmt, targetOutletId
+                                );
+                                String wRef = it.get("requisition_code") != null ? it.get("requisition_code").toString() : String.valueOf(trip.get("dispatch_code"));
+                                String wProdName = it.get("product_name") != null ? it.get("product_name").toString() : "Delivered Stock";
+                                jdbcTemplate.update(
+                                    "INSERT INTO outlet_wallet_transactions (outlet_id, tx_type, amount, reference_code, description, created_at) " +
+                                    "VALUES (?, 'DELIVERY_DEDUCTION', ?, ?, ?, CURRENT_TIMESTAMP)",
+                                    targetOutletId, deductAmt, wRef,
+                                    "Delivered " + itemCases + " cases of " + wProdName + " by delivery team"
+                                );
+                            }
+                        } catch (Exception ignored) {}
+                    }
+
+                    // Partial delivery return handling: if outlet took fewer cases than dispatched, update records and refund remainder to SO budget
                     int returnedCases = Math.max(0, defaultCases - itemCases);
                     if (returnedCases > 0 && !Boolean.TRUE.equals(it.get("return_processed"))) {
                         it.put("returned_cases", returnedCases);
@@ -1214,20 +1293,6 @@ public class DeliveryController {
                             SupplierProfile sp = supplierProfileRepository.findById(supplierId).orElse(null);
                             Long supDistId = (sp != null && sp.getPrimaryDistrictId() != null) ? sp.getPrimaryDistrictId() : 1L;
                             String supName = sp != null ? sp.getBusinessName() : ("Supplier #" + supplierId);
-
-                            // 1. Return remaining cases back to Supplier's depot stock (district_inventory)
-                            if (retProdId != null) {
-                                int invUpd = jdbcTemplate.update(
-                                    "UPDATE district_inventory SET current_stock = COALESCE(current_stock, 0) + ? WHERE district_id = ? AND product_id = ?",
-                                    returnedCases, supDistId, retProdId
-                                );
-                                if (invUpd == 0) {
-                                    jdbcTemplate.update(
-                                        "INSERT INTO district_inventory (district_id, product_id, current_stock, reserved_stock) VALUES (?, ?, ?, 0)",
-                                        supDistId, retProdId, returnedCases
-                                    );
-                                }
-                            }
 
                             // 2. Update outlet_requisitions & psr_orders to reflect actual delivered cases & amount
                             if (retReqId != null) {
@@ -1812,6 +1877,8 @@ public class DeliveryController {
                 ? Long.parseLong(body.get("requisition_id").toString()) : null;
         String reason = body.containsKey("reason") && body.get("reason") != null
                 ? body.get("reason").toString() : "Cancelled by outlet while vehicle in transit";
+        String cancelledBy = body.containsKey("cancelled_by") && body.get("cancelled_by") != null
+                ? body.get("cancelled_by").toString() : "OUTLET";
 
         // 1. Fetch Outlet details
         String outletName = "Outlet #" + outletId;
@@ -1872,6 +1939,12 @@ public class DeliveryController {
                 "updated_date = NOW() WHERE id = ?",
                 amt, reason, reqId
             );
+            try {
+                jdbcTemplate.update(
+                    "UPDATE psr_orders SET status = 'CANCELLED_REFUNDED', updated_at = NOW() WHERE order_code = ?",
+                    rCode
+                );
+            } catch (Exception ignored) {}
         }
         String affectedProducts = String.join(", ", prodNames);
         if (affectedProducts.isEmpty()) affectedProducts = "Assigned Beverages";
@@ -1913,19 +1986,106 @@ public class DeliveryController {
                     );
                     boolean modified = false;
                     int activeStopsCount = 0;
+                    int refundedStockCases = 0;
+                    BigDecimal dispatchItemRefundAmount = BigDecimal.ZERO;
+                    Long refundSoId = null;
                     for (Map<String, Object> it : items) {
                         Long oid = it.get("outlet_id") != null ? Long.parseLong(it.get("outlet_id").toString()) : -1L;
                         if (oid.equals(outletId)) {
+                            boolean wasAlreadyCancelled = "CANCELLED".equalsIgnoreCase(String.valueOf(it.get("stop_status")));
                             it.put("stop_status", "CANCELLED");
                             it.put("is_cancelled", true);
                             it.put("cancelled_at", LocalDateTime.now().toString());
                             it.put("cancellation_reason", reason);
+                            it.put("cancelled_by", cancelledBy);
+                            if ("DELIVERY_TEAM".equalsIgnoreCase(cancelledBy)) {
+                                it.put("returned_to_supplier", true);
+                            }
                             it.put("refund_amount", totalRefundAmount.doubleValue());
                             modified = true;
+
+                            // Refund supplier stock (district_inventory) if it had already been deducted for this item
+                            if (!wasAlreadyCancelled && Boolean.TRUE.equals(it.get("depot_stock_deducted")) && !Boolean.TRUE.equals(it.get("stock_refunded"))) {
+                                int casesToRestore = it.get("driver_delivered_cases") != null
+                                        ? Integer.parseInt(it.get("driver_delivered_cases").toString())
+                                        : (it.get("assigned_cases") != null
+                                            ? Integer.parseInt(it.get("assigned_cases").toString())
+                                            : (it.get("demanded_cases") != null ? Integer.parseInt(it.get("demanded_cases").toString()) : 0));
+                                Long prodId = it.get("product_id") != null ? Long.parseLong(it.get("product_id").toString()) : null;
+                                if (casesToRestore > 0 && prodId != null) {
+                                    try {
+                                        SupplierProfile sp = supplierProfileRepository.findById(supplierId).orElse(null);
+                                        Long distId = (sp != null && sp.getPrimaryDistrictId() != null) ? sp.getPrimaryDistrictId() : 1L;
+                                        jdbcTemplate.update(
+                                            "UPDATE district_inventory SET current_stock = COALESCE(current_stock, 0) + ? WHERE district_id = ? AND product_id = ?",
+                                            casesToRestore, distId, prodId
+                                        );
+                                        it.put("depot_stock_deducted", false);
+                                        it.put("stock_refunded", true);
+                                        refundedStockCases += casesToRestore;
+                                    } catch (Exception ignored) {}
+                                }
+                            }
+
+                            // Track SO & non-free amount for SO supplier budget / wallet refund
+                            if (!wasAlreadyCancelled && !Boolean.TRUE.equals(it.get("budget_refunded"))) {
+                                boolean isFree = Boolean.TRUE.equals(it.get("is_free"))
+                                        || "FREE_OFFER".equalsIgnoreCase(String.valueOf(it.get("item_type")));
+                                if (!isFree) {
+                                    if (refundSoId == null && it.get("sales_officer_id") != null) {
+                                        try { refundSoId = Long.parseLong(it.get("sales_officer_id").toString()); } catch (Exception ignored) {}
+                                    }
+                                    int q = it.get("assigned_cases") != null
+                                            ? Integer.parseInt(it.get("assigned_cases").toString())
+                                            : (it.get("demanded_cases") != null ? Integer.parseInt(it.get("demanded_cases").toString()) : 0);
+                                    BigDecimal up = it.get("unit_price") != null ? new BigDecimal(it.get("unit_price").toString()) : BigDecimal.ZERO;
+                                    if (up.compareTo(BigDecimal.ZERO) > 0 && q > 0) {
+                                        dispatchItemRefundAmount = dispatchItemRefundAmount.add(up.multiply(BigDecimal.valueOf(q)));
+                                    }
+                                }
+                                it.put("budget_refunded", true);
+                            }
                         } else if (!"CANCELLED".equalsIgnoreCase(String.valueOf(it.get("stop_status")))
                                 && !"CONFIRMED_BY_OUTLET".equalsIgnoreCase(String.valueOf(it.get("stop_status")))) {
                             activeStopsCount++;
                         }
+                    }
+
+                    // Refund deducted budget back to SO's supplier budget & sync supplier wallet_balance
+                    BigDecimal budgetRefund = dispatchItemRefundAmount.compareTo(BigDecimal.ZERO) > 0
+                            ? dispatchItemRefundAmount
+                            : totalRefundAmount;
+                    if (modified && budgetRefund.compareTo(BigDecimal.ZERO) > 0) {
+                        try {
+                            int upd = 0;
+                            if (refundSoId != null) {
+                                upd = jdbcTemplate.update(
+                                    "UPDATE so_supplier_budgets SET deducted_amount = GREATEST(COALESCE(deducted_amount, 0) - ?, 0), updated_at = NOW() " +
+                                    "WHERE sales_officer_id = ? AND supplier_id = ?",
+                                    budgetRefund, refundSoId, supplierId
+                                );
+                            }
+                            if (upd == 0) {
+                                List<Map<String, Object>> bRows = jdbcTemplate.queryForList(
+                                    "SELECT id FROM so_supplier_budgets WHERE supplier_id = ? AND COALESCE(deducted_amount, 0) > 0 ORDER BY updated_at DESC, id ASC",
+                                    supplierId
+                                );
+                                if (!bRows.isEmpty()) {
+                                    Long bId = ((Number) bRows.get(0).get("id")).longValue();
+                                    jdbcTemplate.update(
+                                        "UPDATE so_supplier_budgets SET deducted_amount = GREATEST(COALESCE(deducted_amount, 0) - ?, 0), updated_at = NOW() WHERE id = ?",
+                                        budgetRefund, bId
+                                    );
+                                }
+                            }
+                            BigDecimal remWallet = jdbcTemplate.queryForObject(
+                                "SELECT GREATEST(COALESCE(SUM(allocated_budget), 0) - COALESCE(SUM(deducted_amount), 0), 0) FROM so_supplier_budgets WHERE supplier_id = ?",
+                                BigDecimal.class, supplierId
+                            );
+                            if (remWallet != null) {
+                                jdbcTemplate.update("UPDATE supplier_profiles SET wallet_balance = ?, updated_at = NOW() WHERE id = ?", remWallet, supplierId);
+                            }
+                        } catch (Exception ignored) {}
                     }
 
                     if (modified) {
@@ -1982,8 +2142,13 @@ public class DeliveryController {
                 AppNotification supNotif = new AppNotification();
                 supNotif.setRecipientRole("SUPPLIER");
                 supNotif.setRecipientUserId(supplierId);
-                supNotif.setTitle("Order Cancelled & Refunded by " + outletName);
-                supNotif.setMessage("Outlet " + outletName + " cancelled order (" + totalCancelledCases + " cases) while vehicle " + regNo + " was en route. Full refund of ৳" + String.format(Locale.US, "%.2f", totalRefundAmount.doubleValue()) + " processed. Delivery team notified.");
+                if ("DELIVERY_TEAM".equalsIgnoreCase(cancelledBy)) {
+                    supNotif.setTitle("Order Cancelled by Delivery Team — Stock & Budget Refunded (" + outletName + ")");
+                    supNotif.setMessage("Delivery team (" + regNo + ") cancelled order for " + outletName + " (" + totalCancelledCases + " cases of " + affectedProducts + "). Stock & budget (৳" + String.format(Locale.US, "%.2f", totalRefundAmount.doubleValue()) + ") automatically refunded to your supplier account. Reason: " + reason);
+                } else {
+                    supNotif.setTitle("Order Cancelled & Refunded by " + outletName);
+                    supNotif.setMessage("Outlet " + outletName + " cancelled order (" + totalCancelledCases + " cases) while vehicle " + regNo + " was en route. Full refund of ৳" + String.format(Locale.US, "%.2f", totalRefundAmount.doubleValue()) + " processed. Delivery team notified.");
+                }
                 supNotif.setType("DELIVERY_ORDER_CANCELLED");
                 supNotif.setReferenceCode(dispCode);
                 supNotif.setReferenceId(tripId);
@@ -2009,7 +2174,9 @@ public class DeliveryController {
             "refund_amount", totalRefundAmount,
             "cancelled_cases", totalCancelledCases,
             "status", "CANCELLED_REFUNDED",
-            "message", "Order successfully cancelled! Full refund of ৳" + String.format(Locale.US, "%.2f", totalRefundAmount.doubleValue()) + " processed. Delivery team has been notified to skip delivery."
+            "message", "DELIVERY_TEAM".equalsIgnoreCase(cancelledBy)
+                ? "Order for " + outletName + " cancelled! " + totalCancelledCases + " cases & ৳" + String.format(Locale.US, "%.2f", totalRefundAmount.doubleValue()) + " automatically refunded to supplier stock."
+                : "Order successfully cancelled! Full refund of ৳" + String.format(Locale.US, "%.2f", totalRefundAmount.doubleValue()) + " processed. Delivery team has been notified to skip delivery."
         ));
     }
 

@@ -19,6 +19,7 @@ import {
   Sparkles,
   MoreHorizontal,
   X,
+  RotateCcw,
 } from 'lucide-react';
 import supplierLogo from '../../assets/img/supplier-logo.jpg';
 
@@ -32,6 +33,10 @@ export type SupplierTab =
   | 'history'
   | 'superadmin-history'
   | 'outlets'
+  | 'so-budgets'
+  | 'free-logs'
+  | 'refunds'
+  | 'returned-products'
   | 'merchandise'
   | 'profile'
   | 'transactions';
@@ -115,6 +120,30 @@ export const SupplierSidebarNav: React.FC<SupplierSidebarNavProps> = ({
       label: 'Assigned SO List',
       shortLabel: 'Assigned SO List',
       icon: Users,
+    },
+    {
+      id: 'so-budgets' as SupplierTab,
+      label: 'SO Budgets',
+      shortLabel: 'SO Budgets',
+      icon: Wallet,
+    },
+    {
+      id: 'free-logs' as SupplierTab,
+      label: 'Free Logs',
+      shortLabel: 'Free Logs',
+      icon: Gift,
+    },
+    {
+      id: 'refunds' as SupplierTab,
+      label: 'Refunds',
+      shortLabel: 'Refunds',
+      icon: RotateCcw,
+    },
+    {
+      id: 'returned-products' as SupplierTab,
+      label: 'Returned Products',
+      shortLabel: 'Returned Products',
+      icon: Package,
     },
     {
       id: 'merchandise' as SupplierTab,
@@ -378,38 +407,6 @@ export const SupplierSidebarNav: React.FC<SupplierSidebarNavProps> = ({
                 </button>
               );
             })}
-
-            {/* Wallet Quick Access Nav Row (As seen in Jimmy Shergill mockup) */}
-            {onOpenWallet && (
-              <button
-                onClick={onOpenWallet}
-                title={
-                  isCollapsed
-                    ? `Wallet Balance: ৳${walletBalance.toLocaleString('en-US')}`
-                    : undefined
-                }
-                className={`group relative flex items-center transition-all duration-150 cursor-pointer rounded-2xl spt-nav-item ${
-                  isCollapsed
-                    ? 'p-2.5 justify-center'
-                    : 'px-3 py-2.5 gap-3 justify-between'
-                }`}
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <Wallet className="w-4 h-4 shrink-0 text-[#384640] stroke-[1.8] group-hover:scale-110 transition-transform" />
-                  {!isCollapsed && (
-                    <span className="text-xs font-semibold truncate leading-none">
-                      Wallet
-                    </span>
-                  )}
-                </div>
-
-                {!isCollapsed && (
-                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-[#FFE8BD] text-[#15221C] border border-[#BFC8C5] shrink-0">
-                    ৳{Math.round(walletBalance).toLocaleString('en-US')}
-                  </span>
-                )}
-              </button>
-            )}
           </nav>
         </div>
 

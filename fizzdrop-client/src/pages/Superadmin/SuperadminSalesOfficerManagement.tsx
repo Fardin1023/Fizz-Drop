@@ -418,78 +418,40 @@ export const SuperadminSalesOfficerManagement: React.FC = () => {
         </div>
       )}
 
-      {/* 1. Header Information Banner */}
-      <div className="rounded-3xl bg-white border border-slate-200/90 p-5 sm:p-6 shadow-sm">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-start gap-3.5">
-            <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-cyan-600 to-blue-700 text-white flex items-center justify-center shadow-lg shadow-blue-500/20 shrink-0">
-              <UserCheck className="w-6 h-6" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="font-oswald text-xl font-bold uppercase tracking-wide text-zinc-900">
-                  Sales Officer Accounts & Territory Allotment
-                </h3>
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-blue-50 text-blue-800 border border-blue-200">
-                  Superadmin Authority
-                </span>
-              </div>
-              <p className="text-xs text-slate-500 max-w-xl mt-1 leading-relaxed">
-                Superadmin regulates Sales Officer credentials, allocates designated territory municipal zones, and binds them to regional suppliers. Suppliers sell wholesale inventory directly to Sales Officers, who manage retail outlets.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={handleOpenCreateModal}
-              className="px-4 py-2.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-xs shadow-md shadow-blue-600/20 flex items-center gap-2 transition-all cursor-pointer active:scale-95"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Create Sales Officer Account</span>
-            </button>
-
-            <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
-          </div>
-        </div>
-      </div>
-
-      {/* 2. Top Overview KPI Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5">
-        <div className="p-4 rounded-3xl bg-white border border-slate-200/90 shadow-2xs">
-          <p className="text-[10px] uppercase font-bold tracking-wider text-slate-400">Total Sales Officers</p>
-          <div className="flex items-baseline gap-2 mt-1">
-            <span className="text-2xl font-black text-blue-700 font-mono">{totalOfficers}</span>
-            <span className="text-xs text-slate-500 font-medium">officers</span>
-          </div>
-          <p className="text-[10px] text-slate-400 mt-0.5">Provisioned territory reps</p>
+      {/* 1. Compact Single-Line Sales Officer Bar (KPIs & title hidden on mobile) */}
+      <div className="flex flex-wrap items-center justify-between gap-2 md:rounded-2xl md:bg-white md:border md:border-slate-200/90 md:px-4 md:py-2.5 md:shadow-xs">
+        <div className="hidden md:flex flex-wrap items-center gap-2">
+          <span className="font-oswald text-sm font-bold uppercase tracking-wide text-zinc-900 mr-1">
+            Sales Officers
+          </span>
+          <span className="px-2.5 py-1 rounded-xl bg-slate-50 border border-slate-200 text-[11px] font-mono inline-flex items-center gap-1.5">
+            <span className="text-slate-500">Total:</span>
+            <strong className="text-blue-700 font-bold">{totalOfficers}</strong>
+          </span>
+          <span className="px-2.5 py-1 rounded-xl bg-slate-50 border border-slate-200 text-[11px] font-mono inline-flex items-center gap-1.5">
+            <span className="text-slate-500">Active:</span>
+            <strong className="text-emerald-600 font-bold">{activeOfficers}</strong>
+          </span>
+          <span className="px-2.5 py-1 rounded-xl bg-slate-50 border border-slate-200 text-[11px] font-mono inline-flex items-center gap-1.5">
+            <span className="text-slate-500">Zones:</span>
+            <strong className="text-amber-600 font-bold">{coveredAreasCount}</strong>
+          </span>
+          <span className="px-2.5 py-1 rounded-xl bg-slate-50 border border-slate-200 text-[11px] font-mono inline-flex items-center gap-1.5">
+            <span className="text-slate-500">Outlets:</span>
+            <strong className="text-indigo-700 font-bold">{totalOutletsCovered}</strong>
+          </span>
         </div>
 
-        <div className="p-4 rounded-3xl bg-white border border-slate-200/90 shadow-2xs">
-          <p className="text-[10px] uppercase font-bold tracking-wider text-slate-400">Active Field Officers</p>
-          <div className="flex items-baseline gap-2 mt-1">
-            <span className="text-2xl font-black text-emerald-600 font-mono">{activeOfficers}</span>
-            <span className="text-xs text-slate-500 font-medium">active</span>
-          </div>
-          <p className="text-[10px] text-slate-400 mt-0.5">Authorized for distribution</p>
-        </div>
+        <div className="flex items-center gap-2 shrink-0 ml-auto">
+          <button
+            onClick={handleOpenCreateModal}
+            className="px-3.5 py-1.5 rounded-xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 text-white font-bold text-xs shadow-sm flex items-center gap-1.5 transition-all cursor-pointer active:scale-95"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Create Sales Officer Account</span>
+          </button>
 
-        <div className="p-4 rounded-3xl bg-white border border-slate-200/90 shadow-2xs">
-          <p className="text-[10px] uppercase font-bold tracking-wider text-slate-400">Allocated Municipal Areas</p>
-          <div className="flex items-baseline gap-2 mt-1">
-            <span className="text-2xl font-black text-amber-600 font-mono">{coveredAreasCount}</span>
-            <span className="text-xs text-slate-500 font-medium">zones</span>
-          </div>
-          <p className="text-[10px] text-slate-400 mt-0.5">Assigned coverage areas</p>
-        </div>
-
-        <div className="p-4 rounded-3xl bg-white border border-slate-200/90 shadow-2xs">
-          <p className="text-[10px] uppercase font-bold tracking-wider text-slate-400">Retail Outlets Supervised</p>
-          <div className="flex items-baseline gap-2 mt-1">
-            <span className="text-2xl font-black text-indigo-700 font-mono">{totalOutletsCovered}</span>
-            <span className="text-xs text-slate-500 font-medium">branches</span>
-          </div>
-          <p className="text-[10px] text-slate-400 mt-0.5">Stores managed by officers</p>
+          <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
         </div>
       </div>
 

@@ -1508,10 +1508,12 @@ public class SalesOfficerController {
             if (deducted.compareTo(BigDecimal.ZERO) > 0) {
                 try {
                     List<Map<String, Object>> logRows = jdbcTemplate.queryForList(
-                        "SELECT deduction_type, reference_code, product_name, outlet_name, quantity, unit_rate, amount, status, created_at AS tx_date " +
-                        "FROM so_budget_deduction_logs " +
-                        "WHERE sales_officer_id = ? AND supplier_id = ? " +
-                        "ORDER BY created_at DESC, id DESC",
+                        "SELECT l.deduction_type, l.reference_code, l.product_name, l.outlet_name, l.quantity, l.unit_rate, l.amount, " +
+                        "COALESCE(sr.status, l.status) AS status, l.created_at AS tx_date " +
+                        "FROM so_budget_deduction_logs l " +
+                        "LEFT JOIN stock_requisitions sr ON sr.requisition_code = l.reference_code " +
+                        "WHERE l.sales_officer_id = ? AND l.supplier_id = ? " +
+                        "ORDER BY l.created_at DESC, l.id DESC",
                         soId, supId
                     );
                     for (Map<String, Object> lr : logRows) {

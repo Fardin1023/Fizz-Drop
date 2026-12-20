@@ -7,6 +7,10 @@ import { SupplierSuperadminHistory } from './SupplierSuperadminHistory';
 import { SupplierProfileView } from './SupplierProfileView';
 import { SupplierTransactionsView } from './SupplierTransactionsView';
 import { SupplierAllocatedOutlets } from './SupplierAllocatedOutlets';
+import { SupplierSoBudgetsSection } from './SupplierSoBudgetsSection';
+import { SupplierFreeLogsSection } from './SupplierFreeLogsSection';
+import { SupplierRefundsSection } from './SupplierRefundsSection';
+import { SupplierReturnedProducts } from './SupplierReturnedProducts';
 import { SupplierOutletRequisitions } from './SupplierOutletRequisitions';
 import { SupplierStockSalesTracking } from './SupplierStockSalesTracking';
 import { SupplierDeliveryManagement } from './SupplierDeliveryManagement';
@@ -37,6 +41,7 @@ import {
   Users,
   Tag,
   Gift,
+  RotateCcw,
 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { getNotificationDestination } from '../../utils/notificationRouter';
@@ -50,7 +55,7 @@ export const AdminDashboard: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const initialTab = (searchParams.get('tab') as any) || 'stock-sales-dispatch';
-  const validTabs: SupplierTab[] = ['stock-sales-dispatch', 'outlet-requests', 'price-board', 'offers', 'delivery-fleet', 'request', 'history', 'superadmin-history', 'outlets', 'merchandise', 'profile', 'transactions'];
+  const validTabs: SupplierTab[] = ['stock-sales-dispatch', 'outlet-requests', 'price-board', 'offers', 'delivery-fleet', 'request', 'history', 'superadmin-history', 'outlets', 'so-budgets', 'free-logs', 'refunds', 'returned-products', 'merchandise', 'profile', 'transactions'];
   const [activeTab, setActiveTab] = useState<SupplierTab>(
     validTabs.includes(initialTab) ? initialTab : 'stock-sales-dispatch'
   );
@@ -292,6 +297,42 @@ export const AdminDashboard: React.FC = () => {
       icon: Users,
       gradient: 'from-amber-600 via-orange-600 to-red-600',
       badge: 'Sales Officers',
+    },
+    {
+      id: 'so-budgets' as const,
+      label: 'SO Budgets',
+      shortLabel: 'SO Budgets',
+      desc: 'Assigned SO budgets, spent amounts & remaining wallet breakdown',
+      icon: Wallet,
+      gradient: 'from-emerald-600 via-teal-600 to-green-700',
+      badge: 'Wallet',
+    },
+    {
+      id: 'free-logs' as const,
+      label: 'Free Logs',
+      shortLabel: 'Free Logs',
+      desc: 'Free stocks given to outlets & Superadmin compensations',
+      icon: Sparkles,
+      gradient: 'from-amber-500 via-orange-500 to-rose-500',
+      badge: 'Free Stock',
+    },
+    {
+      id: 'refunds' as const,
+      label: 'Refunds',
+      shortLabel: 'Refunds',
+      desc: 'Request monetary refunds from Superadmin & track settled refunds',
+      icon: RotateCcw,
+      gradient: 'from-emerald-600 via-teal-600 to-cyan-700',
+      badge: 'Refunds',
+    },
+    {
+      id: 'returned-products' as const,
+      label: 'Returned Products',
+      shortLabel: 'Returned Products',
+      desc: 'Review outlet product refund requests & accept returned stock',
+      icon: Package,
+      gradient: 'from-rose-500 via-amber-500 to-emerald-600',
+      badge: 'Outlets',
     },
     {
       id: 'profile' as const,
@@ -571,6 +612,10 @@ export const AdminDashboard: React.FC = () => {
             />
 
           )}
+          {activeTab === 'so-budgets' && <SupplierSoBudgetsSection />}
+          {activeTab === 'free-logs' && <SupplierFreeLogsSection />}
+          {activeTab === 'refunds' && <SupplierRefundsSection />}
+          {activeTab === 'returned-products' && <SupplierReturnedProducts />}
           {activeTab === 'merchandise' && <SupplierMerchandiseView />}
           {activeTab === 'profile' && (
             <SupplierProfileView

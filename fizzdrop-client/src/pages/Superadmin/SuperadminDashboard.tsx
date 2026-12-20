@@ -49,6 +49,9 @@ const SuperadminMerchandiseCatalog = lazy(() =>
 const SuperadminFreeStockManagement = lazy(() =>
   import('./SuperadminFreeStockManagement').then((m) => ({ default: m.SuperadminFreeStockManagement }))
 );
+const SuperadminReturnedProducts = lazy(() =>
+  import('./SuperadminReturnedProducts').then((m) => ({ default: m.SuperadminReturnedProducts }))
+);
 const SuperadminRequisitionsHub = lazy(() =>
   import('./SuperadminRequisitionsHub').then((m) => ({ default: m.SuperadminRequisitionsHub }))
 );
@@ -640,6 +643,7 @@ export const SuperadminDashboard: React.FC = () => {
               {activeTab === 'products' && <SuperadminProductCatalog />}
             {activeTab === 'merchandise' && <SuperadminMerchandiseCatalog />}
             {activeTab === 'free-stocks' && <SuperadminFreeStockManagement />}
+            {activeTab === 'returned-products' && <SuperadminReturnedProducts />}
             {activeTab === 'requisitions' && <SuperadminRequisitionsHub />}
             {activeTab === 'access-rights' && <SuperadminAccessRights />}
             {activeTab === 'suppliers' && <SuperadminSupplierManagement />}
