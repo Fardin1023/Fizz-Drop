@@ -316,7 +316,62 @@ public class SupplierProductRefundController {
             }
             ProductController.invalidateCatalogCache();
 
-            // 3. Mark refund request APPROVED
+            // 3. Credit refundAmount back to Supplier's SO-allocated wallet balance
+            if (refundAmount.compareTo(BigDecimal.ZERO) > 0) {
+                try {
+                    BigDecimal remainingToCredit = refundAmount;
+                    List<Map<String, Object>> budgetRows = jdbcTemplate.queryForList(
+                        "SELECT id, COALESCE(deducted_amount, 0) AS deducted_amount FROM so_supplier_budgets " +
+                        "WHERE supplier_id = ? ORDER BY COALESCE(deducted_amount, 0) DESC, id ASC",
+                        supplierId
+                    );
+                    for (Map<String, Object> bRow : budgetRows) {
+                        if (remainingToCredit.compareTo(BigDecimal.ZERO) <= 0) break;
+                        Long bId = ((Number) bRow.get("id")).longValue();
+                        BigDecimal ded = new BigDecimal(bRow.get("deducted_amount").toString());
+                        if (ded.compareTo(BigDecimal.ZERO) > 0) {
+                            BigDecimal reduceBy = ded.min(remainingToCredit);
+                            jdbcTemplate.update(
+                                "UPDATE so_supplier_budgets SET deducted_amount = GREATEST(COALESCE(deducted_amount, 0) - ?, 0), updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                                reduceBy, bId
+                            );
+                            remainingToCredit = remainingToCredit.subtract(reduceBy);
+                        }
+                    }
+                    if (remainingToCredit.compareTo(BigDecimal.ZERO) > 0 && !budgetRows.isEmpty()) {
+                        Long firstBId = ((Number) budgetRows.get(0).get("id")).longValue();
+                        jdbcTemplate.update(
+                            "UPDATE so_supplier_budgets SET allocated_budget = COALESCE(allocated_budget, 0) + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                            remainingToCredit, firstBId
+                        );
+                    }
+                    if (!budgetRows.isEmpty()) {
+                        BigDecimal remWallet = jdbcTemplate.queryForObject(
+                            "SELECT GREATEST(COALESCE(SUM(allocated_budget), 0) - COALESCE(SUM(deducted_amount), 0), 0) FROM so_supplier_budgets WHERE supplier_id = ?",
+                            BigDecimal.class, supplierId
+                        );
+                        if (remWallet != null) {
+                            jdbcTemplate.update("UPDATE supplier_profiles SET wallet_balance = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", remWallet, supplierId);
+                        }
+                    } else {
+                        jdbcTemplate.update(
+                            "UPDATE supplier_profiles SET wallet_balance = COALESCE(wallet_balance, 0) + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                            refundAmount, supplierId
+                        );
+                    }
+
+                    // Record CREDIT transaction in supplier_transactions so it appears in Wallet & Transaction History
+                    String txCode = "TXN-PRF-" + System.currentTimeMillis() + "-" + (100 + new Random().nextInt(900));
+                    jdbcTemplate.update(
+                        "INSERT INTO supplier_transactions (transaction_code, supplier_id, reference_code, type, entry_type, amount, payment_method, description, status, created_at) " +
+                        "VALUES (?, ?, ?, 'PRODUCT_REFUND', 'CREDIT', ?, 'SUPERADMIN_REFUND', ?, 'COMPLETED', CURRENT_TIMESTAMP)",
+                        txCode, supplierId, refundCode, refundAmount,
+                        "Product refund approved by Superadmin for " + refundQty + " cases of " + productName + " (" + refundCode + "). Credited: +৳" + String.format(Locale.US, "%.2f", refundAmount.doubleValue())
+                    );
+                } catch (Exception ignored) {}
+            }
+
+            // 4. Mark refund request APPROVED
             String finalRemarks = remarks.isEmpty()
                     ? "Refund approved & " + refundQty + " cases returned to Superadmin central stock"
                     : remarks;
@@ -325,14 +380,14 @@ public class SupplierProductRefundController {
                 finalRemarks, id
             );
 
-            // 4. Notify Supplier
+            // 5. Notify Supplier
             try {
                 AppNotification supNotif = new AppNotification();
                 supNotif.setRecipientRole("SUPPLIER");
                 supNotif.setRecipientUserId(supplierUserId);
                 supNotif.setTitle("Product Refund Approved (" + refundCode + ")");
                 supNotif.setMessage("Superadmin approved your refund of ৳" + String.format(Locale.US, "%.2f", refundAmount.doubleValue()) +
-                        " for " + refundQty + " cases of " + productName + ". Your depot stock has been deducted.");
+                        " for " + refundQty + " cases of " + productName + ". Your wallet balance has been updated.");
                 supNotif.setType("SUPPLIER_PRODUCT_REFUND_APPROVED");
                 supNotif.setReferenceCode(refundCode);
                 supNotif.setReferenceId(id);
@@ -342,7 +397,7 @@ public class SupplierProductRefundController {
             return ResponseEntity.ok(Map.of(
                 "success", true,
                 "status", "APPROVED",
-                "message", "Refund approved! " + refundQty + " cases deducted from supplier & added to Superadmin returned stock."
+                "message", "Refund approved! " + refundQty + " cases deducted from supplier, added to Superadmin stock & ৳" + String.format(Locale.US, "%.2f", refundAmount.doubleValue()) + " credited to supplier wallet."
             ));
         } else {
             String finalRemarks = remarks.isEmpty() ? "Refund request rejected by Superadmin" : remarks;

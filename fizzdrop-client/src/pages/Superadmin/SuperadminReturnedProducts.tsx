@@ -158,6 +158,7 @@ export const SuperadminReturnedProducts: React.FC = () => {
       try {
         const ch = new BroadcastChannel('fizzdrop_realtime_events');
         ch.postMessage({ type: 'SUPPLIER_PRODUCT_REFUND_DECIDED' });
+        ch.postMessage({ type: 'SUPPLIER_WALLET_UPDATED' });
         ch.close();
       } catch {}
       fetchData();

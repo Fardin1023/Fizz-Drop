@@ -18,6 +18,7 @@ import {
   Store,
   Layers,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Globe,
   Tag,
@@ -62,6 +63,7 @@ export const OutletManagement: React.FC<OutletManagementProps> = ({ onOutletChan
   const [selectedFranchiseFilter, setSelectedFranchiseFilter] = useState('ALL');
   const [selectedCityFilter, setSelectedCityFilter] = useState('ALL');
   const [selectedAreaFilter, setSelectedAreaFilter] = useState('ALL');
+  const [selectedStatusFilter, setSelectedStatusFilter] = useState('ALL');
   const [viewMode, setViewMode] = useState<'GROUPED' | 'LIST'>('GROUPED');
   const [expandedFranchises, setExpandedFranchises] = useState<Record<string, boolean>>({});
 
@@ -408,9 +410,17 @@ export const OutletManagement: React.FC<OutletManagementProps> = ({ onOutletChan
       const matchesArea =
         selectedAreaFilter === 'ALL' || oArea.includes(selectedAreaFilter.toLowerCase());
 
-      return matchesSearch && matchesFranchise && matchesCity && matchesArea;
+      const matchesStatus =
+        selectedStatusFilter === 'ALL' ||
+        (o.status || '').toLowerCase() === selectedStatusFilter.toLowerCase();
+
+      return matchesSearch && matchesFranchise && matchesCity && matchesArea && matchesStatus;
     });
-  }, [outlets, search, selectedFranchiseFilter, selectedCityFilter, selectedAreaFilter]);
+  }, [outlets, search, selectedFranchiseFilter, selectedCityFilter, selectedAreaFilter, selectedStatusFilter]);
+
+  const allFranchiseTabs = useMemo(() => {
+    return groupOutletsByFranchise(outlets);
+  }, [outlets]);
 
   // Group filtered outlets by franchise chain
   const franchiseGroups: FranchiseGroup<OutletItem>[] = useMemo(() => {
@@ -653,182 +663,275 @@ export const OutletManagement: React.FC<OutletManagementProps> = ({ onOutletChan
           </button>
         </div>
       ) : viewMode === 'GROUPED' ? (
-        /* HIERARCHICAL VIEW: Branches grouped under Parent Franchise Chains */
-        <div className="space-y-4">
-          {franchiseGroups.map((group) => {
-            const isExpanded = expandedFranchises[group.franchiseName] !== false;
+        /* UNIFIED COLLAPSIBLE COMPARISON TABLE VIEW */
+        <div className="rounded-3xl bg-white border border-slate-200/90 shadow-sm overflow-hidden">
+          {/* Header */}
+          <div className="px-5 pt-6 pb-4 text-center border-b border-slate-200/70 bg-slate-50/40">
+            <h3 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight">
+              Franchise &amp; Outlet Comparison Table
+            </h3>
+            <p className="text-xs text-slate-500 mt-1">
+              All franchises organized in one unified, collapsible table — no horizontal scrolling needed.
+            </p>
+          </div>
 
-            return (
-              <div
-                key={group.franchiseName}
-                className="rounded-3xl bg-white border border-slate-200/90 shadow-sm overflow-hidden transition-all duration-200 hover:shadow-md"
+          {/* Franchise Quick-Filter Tabs */}
+          <div className="px-4 sm:px-5 py-2.5 bg-slate-50/80 border-b border-slate-200/70 flex flex-wrap items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setSelectedFranchiseFilter('ALL')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                selectedFranchiseFilter === 'ALL'
+                  ? 'bg-white text-slate-900 border border-slate-300 shadow-2xs'
+                  : 'text-slate-600 hover:bg-white/70'
+              }`}
+            >
+              All Outlets ({outlets.length})
+            </button>
+            {allFranchiseTabs.map((tab) => {
+              const isTabActive = selectedFranchiseFilter.toLowerCase() === tab.franchiseName.toLowerCase();
+              return (
+                <button
+                  key={`tab-${tab.franchiseName}`}
+                  type="button"
+                  onClick={() => setSelectedFranchiseFilter(isTabActive ? 'ALL' : tab.franchiseName)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
+                    isTabActive
+                      ? 'bg-white text-slate-900 border border-slate-300 shadow-2xs font-bold'
+                      : 'text-slate-600 hover:bg-white/70'
+                  }`}
+                >
+                  {tab.franchiseName} ({tab.totalBranches})
+                </button>
+              );
+            })}
+          </div>
+
+          {/* Table Toolbar: Search, District, Status, Collapse All, Expand All, + Add New Franchise */}
+          <div className="px-4 sm:px-5 py-3 border-b border-slate-200/70 flex flex-wrap items-center justify-between gap-2.5 bg-white">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="relative">
+                <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search outlets or area..."
+                  className="pl-8 pr-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 w-44 sm:w-52"
+                />
+              </div>
+
+              <select
+                value={selectedCityFilter}
+                onChange={(e) => setSelectedCityFilter(e.target.value)}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
               >
-                {/* Franchise Brand Header */}
-                <div className="p-4 sm:p-5 bg-gradient-to-r from-slate-50 via-indigo-50/30 to-blue-50/20 border-b border-slate-200/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div className="flex items-center gap-3 min-w-0">
-                    <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-cyan-500 text-white flex items-center justify-center shadow-md shadow-blue-500/20 shrink-0">
-                      <Building2 className="w-6 h-6" />
-                    </div>
+                <option value="ALL">All Districts</option>
+                {availableCities.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
 
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <h3 className="font-oswald text-lg sm:text-xl font-bold uppercase tracking-wide text-zinc-900 truncate">
-                          {group.franchiseName}
-                        </h3>
-                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-indigo-100 text-indigo-800 border border-indigo-200">
-                          {group.totalBranches} {group.totalBranches === 1 ? 'Branch' : 'Branches'}
-                        </span>
-                      </div>
+              <select
+                value={selectedStatusFilter}
+                onChange={(e) => setSelectedStatusFilter(e.target.value)}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                <option value="ALL">All Statuses</option>
+                <option value="Active">Active</option>
+                <option value="Inactive">Inactive</option>
+              </select>
+            </div>
 
-                      {/* Division & City coverage badges */}
-                      <div className="flex flex-wrap items-center gap-1.5 mt-1">
-                        {group.divisions.map((d) => (
-                          <span
-                            key={d}
-                            className="inline-flex items-center gap-1 text-[10px] font-medium px-2 py-0.5 rounded-md bg-white border border-slate-200 text-slate-700 shadow-2xs"
-                          >
-                            <Globe className="w-2.5 h-2.5 text-blue-500" />
-                            {d} Division
-                          </span>
-                        ))}
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  const next: Record<string, boolean> = {};
+                  franchiseGroups.forEach((g) => {
+                    next[g.franchiseName] = false;
+                  });
+                  setExpandedFranchises(next);
+                }}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer transition"
+              >
+                Collapse All
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const next: Record<string, boolean> = {};
+                  franchiseGroups.forEach((g) => {
+                    next[g.franchiseName] = true;
+                  });
+                  setExpandedFranchises(next);
+                }}
+                className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 cursor-pointer transition"
+              >
+                Expand All
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingOutletId(null);
+                  setFranchiseName('Shwapno');
+                  setCustomFranchiseName('');
+                  setBranchName('');
+                  setOutletName('');
+                  setLocationAddress('');
+                  setContactPhone('');
+                  setStatus('Active');
+                  setFormError(null);
+                  setIsModalOpen(true);
+                }}
+                className="px-3 py-1.5 rounded-lg border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-bold text-slate-800 inline-flex items-center gap-1 cursor-pointer transition"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add New Franchise</span>
+              </button>
+            </div>
+          </div>
 
-                        {group.cities.map((c) => (
-                          <span
-                            key={c}
-                            className="inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-200/80"
-                          >
-                            <MapPin className="w-2.5 h-2.5 text-blue-600" />
-                            {c}
-                          </span>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
+          {/* Unified Collapsible Table */}
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs border-collapse">
+              <thead>
+                <tr className="bg-slate-50/90 border-b border-slate-200 text-[11px] font-bold text-slate-600">
+                  <th className="py-2.5 px-4">Branch / Outlet Name</th>
+                  <th className="py-2.5 px-3">District</th>
+                  <th className="py-2.5 px-3">Area / Location</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-4 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {franchiseGroups.map((group) => {
+                  const isExpanded =
+                    expandedFranchises[group.franchiseName] !== undefined
+                      ? expandedFranchises[group.franchiseName]
+                      : group.totalBranches <= 10;
 
-                  {/* Header Actions */}
-                  <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
-                    <button
-                      type="button"
-                      onClick={() => openAddModalForFranchise(group.franchiseName)}
-                      className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-xs cursor-pointer active:scale-95"
-                      title={`Add another physical branch under ${group.franchiseName}`}
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>Add Branch</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => toggleFranchiseCollapse(group.franchiseName)}
-                      className="p-1.5 rounded-xl bg-white hover:bg-slate-100 text-slate-500 hover:text-slate-800 border border-slate-200 transition-colors cursor-pointer"
-                      title={isExpanded ? 'Collapse branch list' : 'Expand branch list'}
-                    >
-                      {isExpanded ? (
-                        <ChevronUp className="w-4 h-4" />
-                      ) : (
-                        <ChevronDown className="w-4 h-4" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                {/* Branches List inside this Franchise */}
-                {isExpanded && (
-                  <div className="p-4 sm:p-5 bg-white">
-                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-                      {group.branches.map((outlet) => (
-                        <div
-                          key={outlet.outlet_id}
-                          className="rounded-2xl border border-slate-200/90 hover:border-blue-400 p-4 bg-slate-50/50 hover:bg-white flex flex-col justify-between shadow-2xs hover:shadow-md transition-all group"
+                  return (
+                    <React.Fragment key={group.franchiseName}>
+                      {/* Franchise Group Header Row */}
+                      <tr
+                        onClick={() =>
+                          setExpandedFranchises((prev) => ({
+                            ...prev,
+                            [group.franchiseName]: !isExpanded,
+                          }))
+                        }
+                        className="bg-slate-100/80 hover:bg-slate-100 border-y border-slate-200 cursor-pointer select-none transition-colors"
+                      >
+                        <td colSpan={4} className="py-2.5 px-4">
+                          <div className="flex items-center gap-2 flex-wrap">
+                            {isExpanded ? (
+                              <ChevronDown className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                            ) : (
+                              <ChevronRight className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                            )}
+                            <span className="font-black text-xs uppercase tracking-wide text-slate-900">
+                              {group.franchiseName} ({group.totalBranches} {group.totalBranches === 1 ? 'Branch' : 'Branches'})
+                            </span>
+                            {group.cities.length > 0 && (
+                              <span className="text-[11px] text-slate-500">
+                                • {group.cities.join(', ')}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td
+                          className="py-2 px-4 text-right whitespace-nowrap"
+                          onClick={(e) => e.stopPropagation()}
                         >
-                          <div>
-                            {/* Top row: Branch Name & Status */}
-                            <div className="flex items-start justify-between gap-2 mb-2">
-                              <div className="flex items-center gap-2">
-                                <div className="w-8 h-8 rounded-xl bg-blue-100 text-blue-700 flex items-center justify-center shrink-0 font-bold text-xs">
-                                  <Store className="w-4 h-4" />
-                                </div>
-                                <div>
-                                  <h4 className="font-bold text-sm text-zinc-900 group-hover:text-blue-600 transition-colors">
-                                    {outlet.branch_name || outlet.outlet_name}
-                                  </h4>
-                                  <span className="text-[10px] font-mono text-slate-400">
-                                    ID #{outlet.outlet_id}
-                                  </span>
-                                </div>
-                              </div>
+                          {isExpanded ? (
+                            <button
+                              type="button"
+                              onClick={() => openAddModalForFranchise(group.franchiseName)}
+                              className="px-2.5 py-1 rounded-md border border-slate-300 bg-white hover:bg-slate-50 text-[11px] font-bold text-slate-700 inline-flex items-center gap-1 cursor-pointer transition"
+                            >
+                              <Plus className="w-3 h-3" />
+                              <span>Add Branch</span>
+                            </button>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedFranchises((prev) => ({
+                                  ...prev,
+                                  [group.franchiseName]: true,
+                                }))
+                              }
+                              className="text-[11px] font-medium text-slate-500 hover:text-slate-800 cursor-pointer"
+                            >
+                              + {group.totalBranches} outlets inside · Click to expand
+                            </button>
+                          )}
+                        </td>
+                      </tr>
 
+                      {/* Branch Rows */}
+                      {isExpanded &&
+                        group.branches.map((outlet) => (
+                          <tr
+                            key={outlet.outlet_id}
+                            className="border-b border-slate-100 hover:bg-slate-50/70 transition-colors"
+                          >
+                            <td className="py-2.5 px-4 pl-8">
+                              <div className="flex items-center gap-2">
+                                <span
+                                  className={`w-2 h-2 rounded-full shrink-0 ${
+                                    outlet.status === 'Active' ? 'bg-emerald-600' : 'bg-slate-400'
+                                  }`}
+                                />
+                                <span className="font-semibold text-slate-800">
+                                  {outlet.branch_name || outlet.outlet_name}
+                                </span>
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">
+                              {outlet.city || outlet.district_name || '—'}
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-600">
+                              {outlet.area || outlet.location_address || '—'}
+                            </td>
+                            <td className="py-2.5 px-3 whitespace-nowrap">
                               <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider font-mono ${
-                                  outlet.status === 'Active'
-                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                    : 'bg-slate-100 text-slate-500'
+                                className={`font-semibold ${
+                                  outlet.status === 'Active' ? 'text-slate-800' : 'text-slate-400'
                                 }`}
                               >
                                 {outlet.status}
                               </span>
-                            </div>
-
-                            {/* Location Tags: Division, City & Municipal Area */}
-                            <div className="flex flex-wrap gap-1.5 mb-2.5">
-                              {outlet.division_name && (
-                                <span className="inline-flex items-center gap-1 font-mono font-semibold text-[10px] px-2 py-0.5 rounded-md bg-purple-50 text-purple-700 border border-purple-200/80">
-                                  <Globe className="w-2.5 h-2.5 text-purple-500" />
-                                  {outlet.division_name}
-                                </span>
-                              )}
-
-                              <span className="inline-flex items-center gap-1 font-mono font-bold text-[10px] px-2 py-0.5 rounded-md bg-blue-50 text-blue-700 border border-blue-200">
-                                <MapPin className="w-2.5 h-2.5 text-blue-500" />
-                                {outlet.city || outlet.district_name || 'City'}
-                              </span>
-
-                              {outlet.area && (
-                                <span className="inline-flex items-center gap-1 font-mono font-semibold text-[10px] px-2 py-0.5 rounded-md bg-cyan-50 text-cyan-700 border border-cyan-200">
-                                  <Compass className="w-2.5 h-2.5 text-cyan-600" />
-                                  {outlet.area}
-                                </span>
-                              )}
-                            </div>
-
-                            {/* Address & Phone */}
-                            <div className="space-y-1 text-xs text-slate-600 border-t border-slate-100 pt-2">
-                              <p className="flex items-start gap-1.5 leading-snug">
-                                <MapPin className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" />
-                                <span className="truncate">{outlet.location_address}</span>
-                              </p>
-
-                              {outlet.contact_phone && (
-                                <p className="flex items-center gap-1.5 font-mono text-[11px] text-slate-500">
-                                  <Phone className="w-3 h-3 text-slate-400" />
-                                  <span>{outlet.contact_phone}</span>
-                                </p>
-                              )}
-                            </div>
-                          </div>
-
-                          {/* Branch Footer Action */}
-                          <div className="pt-3 mt-3 border-t border-slate-100 flex items-center justify-between">
-                            <span className="text-[10px] font-mono text-slate-400">
-                              Registered Branch
-                            </span>
-                            <div className="flex items-center gap-1"><button type="button" onClick={() => openEditModalForOutlet(outlet)} className="text-slate-500 hover:text-blue-600 p-1.5 rounded-lg hover:bg-blue-50 transition-colors cursor-pointer" title="Edit branch"><Edit3 className="w-3.5 h-3.5" /></button><button
-                              type="button"
-                              onClick={() => handleDeleteOutlet(outlet.outlet_id, outlet.outlet_name)}
-                              className="text-slate-400 hover:text-rose-600 p-1.5 rounded-lg hover:bg-rose-50 transition-colors cursor-pointer"
-                              title="Delete branch"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button></div>
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          })}
+                            </td>
+                            <td className="py-2.5 px-4 text-right whitespace-nowrap">
+                              <div className="inline-flex items-center gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => openEditModalForOutlet(outlet)}
+                                  className="p-1.5 rounded-lg text-slate-500 hover:text-blue-600 hover:bg-blue-50 transition-colors cursor-pointer"
+                                  title="Edit branch"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteOutlet(outlet.outlet_id, outlet.outlet_name)}
+                                  className="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors cursor-pointer"
+                                  title="Delete branch"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                    </React.Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
       ) : (
         /* FLAT LIST GRID VIEW */

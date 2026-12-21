@@ -62,6 +62,8 @@ export const SuperadminSalesOfficerManagement: React.FC = () => {
   const [search, setSearch] = useState('');
   const [selectedSupplierFilter, setSelectedSupplierFilter] = useState('ALL');
   const [selectedCityFilter, setSelectedCityFilter] = useState('ALL');
+  const [selectedAreaFilter, setSelectedAreaFilter] = useState('ALL');
+  const [selectedPsrFilter, setSelectedPsrFilter] = useState('ALL');
   const [selectedStatusFilter, setSelectedStatusFilter] = useState('ALL');
 
   // Modal State
@@ -361,7 +363,15 @@ export const SuperadminSalesOfficerManagement: React.FC = () => {
   };
 
   // Unique filter lists
-  const uniqueCities = Array.from(new Set(officers.map((so) => so.city).filter(Boolean)));
+  const uniqueCities = Array.from(new Set(officers.map((so) => so.city).filter(Boolean))).sort();
+  const uniqueAreas = Array.from(
+    new Set(
+      officers
+        .filter((so) => selectedCityFilter === 'ALL' || so.city.toLowerCase() === selectedCityFilter.toLowerCase())
+        .map((so) => so.assigned_area)
+        .filter(Boolean)
+    )
+  ).sort();
 
   const filteredOfficers = useMemo(() => {
     return officers.filter((so) => {
@@ -382,12 +392,21 @@ export const SuperadminSalesOfficerManagement: React.FC = () => {
       const matchesCity =
         selectedCityFilter === 'ALL' || so.city.toLowerCase() === selectedCityFilter.toLowerCase();
 
+      const matchesArea =
+        selectedAreaFilter === 'ALL' || so.assigned_area.toLowerCase() === selectedAreaFilter.toLowerCase();
+
+      const psrCount = psrCountBySo[so.id] || 0;
+      const matchesPsr =
+        selectedPsrFilter === 'ALL' ||
+        (selectedPsrFilter === 'HAS_PSR' && psrCount > 0) ||
+        (selectedPsrFilter === 'NO_PSR' && psrCount === 0);
+
       const matchesStatus =
         selectedStatusFilter === 'ALL' || so.status.toUpperCase() === selectedStatusFilter.toUpperCase();
 
-      return matchesSearch && matchesSupplier && matchesCity && matchesStatus;
+      return matchesSearch && matchesSupplier && matchesCity && matchesArea && matchesPsr && matchesStatus;
     });
-  }, [officers, search, selectedSupplierFilter, selectedCityFilter, selectedStatusFilter]);
+  }, [officers, psrCountBySo, search, selectedSupplierFilter, selectedCityFilter, selectedAreaFilter, selectedPsrFilter, selectedStatusFilter]);
 
   // Key KPI Metrics
   const totalOfficers = officers.length;
@@ -455,260 +474,357 @@ export const SuperadminSalesOfficerManagement: React.FC = () => {
         </div>
       </div>
 
-      {/* 3. Search & Filters Bar */}
-      <div className="rounded-2xl bg-white border border-slate-200/90 p-3 flex flex-col gap-3 shadow-xs">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="relative flex-1 max-w-sm">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search by name, code, email, area, supplier..."
-              className="w-full pl-8 pr-4 py-1.5 rounded-xl bg-slate-50 border border-slate-200 focus:border-blue-500 focus:bg-white text-xs text-slate-800 placeholder-slate-400 outline-none transition-all"
-            />
+      {/* 3. Sales Officers Table with Integrated Filter Bar */}
+      <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden">
+        {/* Table Filter Toolbar */}
+        <div className="p-4 border-b border-slate-200/80 bg-slate-50/70 flex flex-col gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="relative flex-1 max-w-sm">
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search by name, code, email, area, supplier..."
+                className="w-full pl-8 pr-4 py-1.5 rounded-xl bg-white border border-slate-200 focus:border-blue-500 text-xs text-slate-800 placeholder-slate-400 outline-none transition-all"
+              />
+            </div>
+
+            <span className="text-xs font-mono text-slate-500">
+              Showing <strong className="text-blue-700">{filteredOfficers.length}</strong> of {officers.length} Sales Officers
+            </span>
           </div>
 
-          <span className="text-xs font-mono text-slate-500">
-            Showing <strong className="text-blue-700">{filteredOfficers.length}</strong> of {officers.length} Sales Officers
-          </span>
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <div className="flex items-center gap-1 text-[11px] font-bold text-slate-500 uppercase tracking-wider mr-1">
+              <Filter className="w-3 h-3 text-blue-600" />
+              <span>Filters:</span>
+            </div>
+
+            {/* Supplier Filter */}
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white border border-slate-200">
+              <Building2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+              <span className="text-slate-400 font-medium">Supplier:</span>
+              <select
+                value={selectedSupplierFilter}
+                onChange={(e) => setSelectedSupplierFilter(e.target.value)}
+                className="bg-transparent text-slate-800 font-semibold focus:outline-none cursor-pointer max-w-[160px]"
+              >
+                <option value="ALL">All ({suppliers.length})</option>
+                {suppliers.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.business_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* City Filter */}
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white border border-slate-200">
+              <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+              <span className="text-slate-400 font-medium">City:</span>
+              <select
+                value={selectedCityFilter}
+                onChange={(e) => {
+                  setSelectedCityFilter(e.target.value);
+                  setSelectedAreaFilter('ALL');
+                }}
+                className="bg-transparent text-slate-800 font-semibold focus:outline-none cursor-pointer"
+              >
+                <option value="ALL">All ({uniqueCities.length})</option>
+                {uniqueCities.map((c) => (
+                  <option key={c} value={c}>{c}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* Area Filter */}
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white border border-slate-200">
+              <Compass className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+              <span className="text-slate-400 font-medium">Area:</span>
+              <select
+                value={selectedAreaFilter}
+                onChange={(e) => setSelectedAreaFilter(e.target.value)}
+                className="bg-transparent text-slate-800 font-semibold focus:outline-none cursor-pointer"
+              >
+                <option value="ALL">All ({uniqueAreas.length})</option>
+                {uniqueAreas.map((a) => (
+                  <option key={a} value={a}>{a}</option>
+                ))}
+              </select>
+            </div>
+
+            {/* PSR Coverage Filter */}
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white border border-slate-200">
+              <UserCheck className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+              <span className="text-slate-400 font-medium">PSRs:</span>
+              <select
+                value={selectedPsrFilter}
+                onChange={(e) => setSelectedPsrFilter(e.target.value)}
+                className="bg-transparent text-slate-800 font-semibold focus:outline-none cursor-pointer"
+              >
+                <option value="ALL">All</option>
+                <option value="HAS_PSR">With PSRs</option>
+                <option value="NO_PSR">No PSRs (0)</option>
+              </select>
+            </div>
+
+            {/* Status Filter */}
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-white border border-slate-200">
+              <span className="text-slate-400 font-medium">Status:</span>
+              <select
+                value={selectedStatusFilter}
+                onChange={(e) => setSelectedStatusFilter(e.target.value)}
+                className="bg-transparent text-slate-800 font-semibold focus:outline-none cursor-pointer"
+              >
+                <option value="ALL">All</option>
+                <option value="ACTIVE">Active</option>
+                <option value="INACTIVE">Inactive</option>
+              </select>
+            </div>
+
+            {(selectedSupplierFilter !== 'ALL' ||
+              selectedCityFilter !== 'ALL' ||
+              selectedAreaFilter !== 'ALL' ||
+              selectedPsrFilter !== 'ALL' ||
+              selectedStatusFilter !== 'ALL' ||
+              search) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedSupplierFilter('ALL');
+                  setSelectedCityFilter('ALL');
+                  setSelectedAreaFilter('ALL');
+                  setSelectedPsrFilter('ALL');
+                  setSelectedStatusFilter('ALL');
+                  setSearch('');
+                }}
+                className="text-[11px] font-semibold text-rose-600 hover:text-rose-800 ml-auto cursor-pointer px-2 py-1 rounded-lg hover:bg-rose-50"
+              >
+                Reset Filters
+              </button>
+            )}
+          </div>
         </div>
 
-        {/* Filters Row */}
-        <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-xs">
-          <div className="flex items-center gap-1 text-[11px] font-bold text-slate-500 uppercase tracking-wider mr-1">
-            <Filter className="w-3 h-3 text-blue-600" />
-            <span>Filters:</span>
+        {/* Table Content */}
+        {loading ? (
+          <div className="py-20 text-center text-xs text-slate-500 space-y-2">
+            <div className="w-7 h-7 border-3 border-blue-600/30 border-t-blue-600 rounded-full animate-spin mx-auto" />
+            <span className="font-mono">Loading Sales Officers directory...</span>
           </div>
-
-          {/* Supplier Filter */}
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-50 border border-slate-200">
-            <Building2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-            <span className="text-slate-400 font-medium">Supplier:</span>
-            <select
-              value={selectedSupplierFilter}
-              onChange={(e) => setSelectedSupplierFilter(e.target.value)}
-              className="bg-transparent text-slate-800 font-semibold focus:outline-none cursor-pointer"
-            >
-              <option value="ALL">All Suppliers ({suppliers.length})</option>
-              {suppliers.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.business_name}
-                </option>
-              ))}
-            </select>
+        ) : filteredOfficers.length === 0 ? (
+          <div className="p-12 text-center text-slate-400">
+            <Users className="w-12 h-12 mx-auto mb-2 text-slate-300" />
+            <p className="font-bold text-slate-700 text-sm">No Sales Officers Found</p>
+            <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
+              Adjust your filters or click &quot;Create Sales Officer Account&quot; above to provision a territory representative.
+            </p>
           </div>
-
-          {/* City Filter */}
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-50 border border-slate-200">
-            <MapPin className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-            <span className="text-slate-400 font-medium">City:</span>
-            <select
-              value={selectedCityFilter}
-              onChange={(e) => setSelectedCityFilter(e.target.value)}
-              className="bg-transparent text-slate-800 font-semibold focus:outline-none cursor-pointer"
-            >
-              <option value="ALL">All Cities ({uniqueCities.length})</option>
-              {uniqueCities.map((c) => (
-                <option key={c} value={c}>{c}</option>
-              ))}
-            </select>
-          </div>
-
-          {/* Status Filter */}
-          <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-50 border border-slate-200">
-            <span className="text-slate-400 font-medium">Status:</span>
-            <select
-              value={selectedStatusFilter}
-              onChange={(e) => setSelectedStatusFilter(e.target.value)}
-              className="bg-transparent text-slate-800 font-semibold focus:outline-none cursor-pointer"
-            >
-              <option value="ALL">All Statuses</option>
-              <option value="ACTIVE">Active</option>
-              <option value="INACTIVE">Inactive</option>
-            </select>
-          </div>
-
-          {(selectedSupplierFilter !== 'ALL' || selectedCityFilter !== 'ALL' || selectedStatusFilter !== 'ALL' || search) && (
-            <button
-              onClick={() => {
-                setSelectedSupplierFilter('ALL');
-                setSelectedCityFilter('ALL');
-                setSelectedStatusFilter('ALL');
-                setSearch('');
-              }}
-              className="text-[11px] font-semibold text-rose-600 hover:text-rose-800 ml-auto cursor-pointer"
-            >
-              Reset Filters
-            </button>
-          )}
-        </div>
-      </div>
-
-      {/* 4. Sales Officers Table / Grid */}
-      {loading ? (
-        <div className="py-20 text-center text-xs text-slate-500 space-y-2 bg-white rounded-3xl border border-slate-200">
-          <div className="w-7 h-7 border-3 border-blue-600/30 border-t-blue-600 rounded-full animate-spin mx-auto" />
-          <span className="font-mono">Loading Sales Officers directory...</span>
-        </div>
-      ) : filteredOfficers.length === 0 ? (
-        <div className="p-12 text-center bg-white rounded-3xl border border-slate-200 text-slate-400">
-          <Users className="w-12 h-12 mx-auto mb-2 text-slate-300" />
-          <p className="font-bold text-slate-700 text-sm">No Sales Officers Found</p>
-          <p className="text-xs text-slate-400 mt-1 max-w-sm mx-auto">
-            Click "Create Sales Officer Account" above to provision a territory representative and link them to an authorized supplier.
-          </p>
-        </div>
-      ) : (
-        <div className="bg-white rounded-3xl border border-slate-200/90 shadow-sm overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs text-slate-600">
-              <thead className="bg-slate-50/80 border-b border-slate-200/80 text-[10px] uppercase font-bold text-slate-400 tracking-wider">
-                <tr>
-                  <th className="px-5 py-3.5">Sales Officer Profile</th>
-                  <th className="px-4 py-3.5">Login Credentials</th>
-                  <th className="px-4 py-3.5">Linked Supplier</th>
-                  <th className="px-4 py-3.5">Assigned Territory</th>
-                  <th className="px-4 py-3.5 text-center">Assigned PSRs</th>
-                  <th className="px-4 py-3.5 text-center">Monthly Target</th>
-                  <th className="px-4 py-3.5">Status</th>
-                  <th className="px-5 py-3.5 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filteredOfficers.map((so) => (
-                  <tr key={so.id} className="hover:bg-slate-50/60 transition-colors">
-                    {/* Profile */}
-                    <td className="px-5 py-4">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center font-bold text-xs shadow-md shadow-blue-500/20 shrink-0">
-                          {so.officer_code.split('-')[1] || 'SO'}
+        ) : (
+          <>
+            {/* Mobile Cards */}
+            <div className="md:hidden divide-y divide-slate-200/80">
+              {filteredOfficers.map((so) => (
+                <div key={`m-so-${so.id}`} className="p-4 space-y-2.5 text-xs">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center font-bold text-xs shrink-0">
+                        {so.officer_code.split('-')[1] || 'SO'}
+                      </div>
+                      <div>
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
+                            {so.officer_code}
+                          </span>
+                          <span className="text-[10px] text-slate-400 font-mono">#{so.id}</span>
                         </div>
-                        <div>
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200">
-                              {so.officer_code}
-                            </span>
-                            <span className="text-[10px] text-slate-400 font-mono">ID #{so.id}</span>
-                          </div>
-                          <h4 className="font-bold text-sm text-teal-700 font-extrabold mt-0.5">{so.name}</h4>
-                          <p className="text-[11px] text-slate-500 font-mono mt-0.5 flex items-center gap-1">
-                            <Phone className="w-3 h-3 text-slate-400" /> {so.phone}
-                          </p>
-                        </div>
+                        <div className="font-bold text-sm text-teal-700">{so.name}</div>
                       </div>
-                    </td>
-
-                    {/* Login Credentials */}
-                    <td className="px-4 py-4">
-                      <div className="space-y-1">
-                        <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-700 bg-slate-100 px-2 py-0.5 rounded-lg border border-slate-200">
-                          <Mail className="w-3 h-3 text-slate-400" />
-                          {so.email || `${so.officer_code.toLowerCase()}@fizzdrop.com`}
-                        </span>
-                        <div className="flex items-center gap-1 text-[10px] text-slate-400 font-mono">
-                          <KeyRound className="w-2.5 h-2.5 text-slate-400" />
-                          <span>Pass: Officer123!</span>
-                        </div>
-                      </div>
-                    </td>
-
-                    {/* Linked & Allotted Suppliers */}
-                    <td className="px-4 py-4">
-                      <div className="space-y-1">
-                        <span className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
-                          <Building2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                          {so.supplier_name || `Supplier #${so.supplier_id}`}
-                        </span>
-                        {(() => {
-                          const allIds = so.allocated_supplier_ids
-                            ? so.allocated_supplier_ids.split(',').map((x) => x.trim()).filter(Boolean)
-                            : [String(so.supplier_id)];
-                          return (
-                            <div className="flex flex-wrap items-center gap-1">
-                              <span className="text-[10px] font-semibold text-slate-500">Allotted ({allIds.length}):</span>
-                              {allIds.map((sid) => (
-                                <span key={sid} className="text-[9px] font-mono font-bold px-1.5 py-0.2 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
-                                  #{sid}
-                                </span>
-                              ))}
-                            </div>
-                          );
-                        })()}
-                      </div>
-                    </td>
-
-                    {/* Assigned Territory */}
-                    <td className="px-4 py-4">
-                      <div className="flex flex-wrap gap-1.5">
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-200">
-                          <MapPin className="w-2.5 h-2.5 text-blue-600" />
-                          {so.city}
-                        </span>
-                        <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
-                          <Compass className="w-2.5 h-2.5 text-amber-600" />
-                          {so.assigned_area}
-                        </span>
-                      </div>
-                    </td>
-
-                    {/* PSRs Assigned to SO */}
-                    <td className="px-4 py-4 text-center">
-                      <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-xl bg-blue-50 text-blue-800 border border-blue-200 font-mono">
-                        <UserCheck className="w-3 h-3 text-blue-600" />
-                        {psrCountBySo[so.id] || 0} {(psrCountBySo[so.id] || 0) === 1 ? 'PSR' : 'PSRs'}
+                    </div>
+                    <span
+                      className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-full ${
+                        so.status === 'ACTIVE'
+                          ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                          : 'bg-slate-100 text-slate-500 border border-slate-200'
+                      }`}
+                    >
+                      {so.status}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-600 space-y-1">
+                    <div className="font-mono">{so.email || `${so.officer_code.toLowerCase()}@fizzdrop.com`} • {so.phone}</div>
+                    <div>
+                      <span className="text-slate-400">Supplier:</span>{' '}
+                      <strong className="text-slate-800">{so.supplier_name || `Supplier #${so.supplier_id}`}</strong>
+                    </div>
+                    <div>
+                      <span className="text-slate-400">Territory:</span>{' '}
+                      <strong className="text-blue-800">{so.city}</strong> • <strong className="text-amber-800">{so.assigned_area}</strong>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between pt-2 border-t border-slate-100">
+                    <div className="flex items-center gap-2 font-mono text-[11px]">
+                      <span className="px-2 py-0.5 rounded-lg bg-blue-50 text-blue-800 border border-blue-200 font-bold">
+                        {psrCountBySo[so.id] || 0} PSRs
                       </span>
-                    </td>
-
-                    {/* Monthly Target */}
-                    <td className="px-4 py-4 text-center">
-                      <span className="font-mono font-bold text-xs text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-1 rounded-xl inline-block shadow-2xs">
+                      <span className="px-2 py-0.5 rounded-lg bg-indigo-50 text-indigo-700 border border-indigo-200 font-bold">
                         ৳{Number(so.monthly_target || 2000000).toLocaleString()}
                       </span>
-                      <span className="text-[9px] text-slate-400 block font-mono mt-0.5">Wholesale Target</span>
-                    </td>
-
-                    {/* Status */}
-                    <td className="px-4 py-4">
-                      <span
-                        className={`text-[10px] font-bold uppercase px-2.5 py-1 rounded-full ${
-                          so.status === 'ACTIVE'
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : 'bg-slate-100 text-slate-500 border border-slate-200'
-                        }`}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => handleOpenEditModal(so)}
+                        className="p-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-blue-600"
                       >
-                        {so.status}
-                      </span>
-                    </td>
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(so)}
+                        className="p-1.5 rounded-lg border border-slate-200 hover:bg-rose-50 text-slate-500 hover:text-rose-600"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
 
-                    {/* Actions */}
-                    <td className="px-5 py-4 text-right">
-                      <div className="flex items-center justify-end gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleOpenEditModal(so)}
-                          className="p-1.5 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-600 transition-colors cursor-pointer"
-                          title="Edit Officer & Territory"
-                        >
-                          <Edit2 className="w-3.5 h-3.5 text-blue-600" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDelete(so)}
-                          className="p-1.5 rounded-xl border border-slate-200 hover:bg-rose-50 hover:border-rose-200 text-slate-400 hover:text-rose-600 transition-colors cursor-pointer"
-                          title="Deactivate Officer"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </td>
+            {/* Desktop Tabular Grid */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left text-xs text-slate-700 border-collapse">
+                <thead>
+                  <tr className="bg-slate-100/90 text-[10px] uppercase font-bold text-slate-600 tracking-wider">
+                    <th className="px-3.5 py-3 border-b border-r border-slate-200 whitespace-nowrap">Code</th>
+                    <th className="px-3.5 py-3 border-b border-r border-slate-200 whitespace-nowrap">Sales Officer</th>
+                    <th className="px-3.5 py-3 border-b border-r border-slate-200 whitespace-nowrap">Linked Supplier</th>
+                    <th className="px-3.5 py-3 border-b border-r border-slate-200 whitespace-nowrap">City &amp; Area</th>
+                    <th className="px-3.5 py-3 border-b border-r border-slate-200 text-center whitespace-nowrap">PSRs</th>
+                    <th className="px-3.5 py-3 border-b border-r border-slate-200 text-right whitespace-nowrap">Monthly Target</th>
+                    <th className="px-3.5 py-3 border-b border-r border-slate-200 text-center whitespace-nowrap">Status</th>
+                    <th className="px-3.5 py-3 border-b border-slate-200 text-center whitespace-nowrap">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {filteredOfficers.map((so, idx) => {
+                    const allIds = so.allocated_supplier_ids
+                      ? so.allocated_supplier_ids.split(',').map((x) => x.trim()).filter(Boolean)
+                      : [String(so.supplier_id)];
+                    const isLastRow = idx >= filteredOfficers.length - 2 && filteredOfficers.length > 2;
+                    return (
+                      <tr key={so.id} className="hover:bg-blue-50/30 transition-colors">
+                        <td className="px-3.5 py-3 border-r border-slate-200/80 whitespace-nowrap">
+                          <div className="font-mono font-bold text-slate-800">{so.officer_code}</div>
+                          <div className="text-[10px] text-slate-400 font-mono">ID #{so.id}</div>
+                        </td>
+                        <td className="px-3.5 py-3 border-r border-slate-200/80 whitespace-nowrap">
+                          <div className="relative inline-block group">
+                            <span className="font-bold text-sm text-teal-700 underline decoration-dotted decoration-teal-400 underline-offset-4 cursor-help">
+                              {so.name}
+                            </span>
+                            <div
+                              className={`absolute left-0 ${
+                                isLastRow ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+                              } z-40 w-64 rounded-xl bg-white text-slate-900 p-3 shadow-xl border border-slate-300 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-all duration-150 space-y-1.5`}
+                            >
+                              <div className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                                Contact &amp; Login Details
+                              </div>
+                              <div className="font-mono text-[11px] font-semibold text-slate-900 flex items-center gap-1.5">
+                                <Mail className="w-3 h-3 shrink-0 text-emerald-700" />
+                                <span className="truncate">{so.email || `${so.officer_code.toLowerCase()}@fizzdrop.com`}</span>
+                              </div>
+                              <div className="font-mono text-[11px] font-semibold text-slate-800 flex items-center gap-1.5">
+                                <Phone className="w-3 h-3 shrink-0 text-blue-700" />
+                                <span>{so.phone}</span>
+                              </div>
+                              <div className="font-mono text-[10px] font-bold text-amber-800 flex items-center gap-1.5 pt-1 border-t border-slate-200">
+                                <KeyRound className="w-3 h-3 shrink-0 text-amber-700" />
+                                <span>Pass: Officer123!</span>
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+                        <td className="px-3.5 py-3 border-r border-slate-200/80">
+                          <div className="font-bold text-slate-800 text-xs flex items-center gap-1.5">
+                            <Building2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                            <span>{so.supplier_name || `Supplier #${so.supplier_id}`}</span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-1 mt-1">
+                            <span className="text-[10px] text-slate-400">Allotted ({allIds.length}):</span>
+                            {allIds.map((sid) => (
+                              <span key={sid} className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200">
+                                #{sid}
+                              </span>
+                            ))}
+                          </div>
+                        </td>
+                        <td className="px-3.5 py-3 border-r border-slate-200/80 whitespace-nowrap">
+                          <div className="flex items-center gap-1.5">
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md bg-blue-50 text-blue-800 border border-blue-200">
+                              <MapPin className="w-2.5 h-2.5 text-blue-600" />
+                              {so.city}
+                            </span>
+                            <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-50 text-amber-800 border border-amber-200">
+                              <Compass className="w-2.5 h-2.5 text-amber-600" />
+                              {so.assigned_area}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="px-3.5 py-3 border-r border-slate-200/80 text-center whitespace-nowrap">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-1 rounded-xl bg-blue-50 text-blue-800 border border-blue-200 font-mono">
+                            <UserCheck className="w-3 h-3 text-blue-600" />
+                            {psrCountBySo[so.id] || 0} {(psrCountBySo[so.id] || 0) === 1 ? 'PSR' : 'PSRs'}
+                          </span>
+                        </td>
+                        <td className="px-3.5 py-3 border-r border-slate-200/80 text-right whitespace-nowrap">
+                          <span className="font-mono font-bold text-xs text-indigo-700 bg-indigo-50 border border-indigo-200 px-2.5 py-1 rounded-xl inline-block">
+                            ৳{Number(so.monthly_target || 2000000).toLocaleString()}
+                          </span>
+                        </td>
+                        <td className="px-3.5 py-3 border-r border-slate-200/80 text-center whitespace-nowrap">
+                          <span
+                            className={`text-[10px] font-bold uppercase px-2.5 py-1 rounded-full ${
+                              so.status === 'ACTIVE'
+                                ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                : 'bg-slate-100 text-slate-500 border border-slate-200'
+                            }`}
+                          >
+                            {so.status}
+                          </span>
+                        </td>
+                        <td className="px-3.5 py-3 text-center whitespace-nowrap">
+                          <div className="flex items-center justify-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenEditModal(so)}
+                              className="p-1.5 rounded-xl border border-slate-200 hover:bg-slate-100 text-slate-600 transition-colors cursor-pointer"
+                              title="Edit Officer & Territory"
+                            >
+                              <Edit2 className="w-3.5 h-3.5 text-blue-600" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(so)}
+                              className="p-1.5 rounded-xl border border-slate-200 hover:bg-rose-50 hover:border-rose-200 text-slate-400 hover:text-rose-600 transition-colors cursor-pointer"
+                              title="Deactivate Officer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
+        )}
+      </div>
 
       {/* 5. CREATE / EDIT SALES OFFICER MODAL */}
       {isModalOpen && (

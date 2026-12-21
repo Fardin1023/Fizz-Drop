@@ -230,8 +230,8 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
     }
   };
 
-  const fetchData = async (overrideSupId?: number) => {
-    setLoading(true);
+  const fetchData = async (overrideSupId?: number, silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const targetSupId = overrideSupId !== undefined ? overrideSupId : selectedSupplierId;
       const url = targetSupId
@@ -250,15 +250,35 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
         if (Array.isArray(data.recent_dispatches)) setRecentDispatches(data.recent_dispatches);
       }
     } catch (e) {
-      console.error('Failed to fetch sold vs dispatched statistics:', e);
+      if (!silent) console.error('Failed to fetch sold vs dispatched statistics:', e);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     fetchData();
   }, [userId]);
+
+  // Real-time background polling & focus refresh for supplier stock counts
+  useEffect(() => {
+    const refreshSilently = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      fetchData(undefined, true);
+    };
+    const interval = setInterval(refreshSilently, 4000);
+    const onFocus = () => fetchData(undefined, true);
+    const onVisibility = () => {
+      if (!document.hidden) fetchData(undefined, true);
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [userId, selectedSupplierId]);
 
   // Real-time synchronization via BroadcastChannel
   useEffect(() => {
@@ -272,11 +292,13 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
             data.type === 'SO_ORDER_DISPATCHED' ||
             data.type === 'FLEET_STOP_DELIVERED' ||
             data.type === 'OUTLET_DELIVERY_CONFIRMED' ||
+            data.type === 'DELIVERY_RETURN_TO_DEPOT' ||
+            data.type === 'OUTLET_ORDER_CANCELLED' ||
             data.type === 'SUPPLIER_WALLET_UPDATED' ||
             data.type === 'PRICE_UPDATED' ||
             data.recipientRole === 'SUPPLIER')
         ) {
-          fetchData();
+          fetchData(undefined, true);
         }
       };
       channel.addEventListener('message', handleMessage);

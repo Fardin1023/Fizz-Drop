@@ -1,5 +1,5 @@
 import { LoadingIndicator } from '../../components/common/LoadingIndicator';
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   TrendingUp,
   TrendingDown,
@@ -37,9 +37,11 @@ import {
   AlertTriangle,
   Activity,
   Navigation,
+  LogOut,
 } from 'lucide-react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import asmLogo from '../../assets/img/asm-logo.jpg';
+import { AsmSidebarNav } from './AsmSidebarNav';
 import DeliveryFleetMap, { type VehicleDispatch } from '../../components/Map/DeliveryFleetMap';
 import { useAuth } from '../../context/AuthContext';
 import AdminLogin from '../Admin/AdminLogin';
@@ -91,6 +93,19 @@ interface SalesOfficerItem {
   sales_revenue: number;
   profit_earned: number;
   loss_amount: number;
+  stock_breakdown?: Array<{
+    product_id: number;
+    product_name?: string;
+    brand?: string;
+    flavor_variant?: string;
+    size_volume?: string;
+    category?: string;
+    stock_req_cases: number;
+    outlet_channeled_cases: number;
+    total_cases: number;
+    unit_price?: number;
+    total_price?: number;
+  }>;
 }
 
 interface SoActivityItem {
@@ -181,6 +196,12 @@ export const AsmDashboard: React.FC = () => {
   const [soSupplierSales, setSoSupplierSales] = useState<SoSupplierSaleItem[]>([]);
   const [reports, setReports] = useState<SalesManagerReport[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isRsmInfoOpen, setIsRsmInfoOpen] = useState(false);
+  const [activitySearch, setActivitySearch] = useState('');
+  const [activitySoFilter, setActivitySoFilter] = useState('ALL');
+  const [activityDateFilter, setActivityDateFilter] = useState('');
+  const activityDateInputRef = useRef<HTMLInputElement | null>(null);
+  const [expandedStockSoIds, setExpandedStockSoIds] = useState<Record<number, boolean>>({});
 
   // Submit Report Modal State
   const [isSubmitModalOpen, setIsSubmitModalOpen] = useState(false);
@@ -356,8 +377,8 @@ export const AsmDashboard: React.FC = () => {
   }, [activeTab, selectedAsm?.id, selectedAsm?.rsm_id]);
 
   // Fetch specific ASM Dashboard details
-  const fetchAsmData = async (asmId: number) => {
-    setLoading(true);
+  const fetchAsmData = async (asmId: number, silent = false) => {
+    if (!silent) setLoading(true);
     try {
       const res = await fetch(`http://localhost:8080/api/v1/sales-management/asm/${asmId}/dashboard`);
       if (res.ok) {
@@ -375,9 +396,9 @@ export const AsmDashboard: React.FC = () => {
         setPendingPsrCount(data.pending_psr_requests_count || 0);
       }
     } catch (err) {
-      console.error('Error loading ASM dashboard:', err);
+      if (!silent) console.error('Error loading ASM dashboard:', err);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -498,6 +519,27 @@ export const AsmDashboard: React.FC = () => {
     }
   }, [selectedAsmId]);
 
+  // Real-time background polling & focus refresh for ASM dashboard data
+  useEffect(() => {
+    if (!selectedAsmId) return;
+    const refreshSilently = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      fetchAsmData(selectedAsmId, true);
+    };
+    const interval = setInterval(refreshSilently, 4000);
+    const onFocus = () => fetchAsmData(selectedAsmId, true);
+    const onVisibility = () => {
+      if (!document.hidden) fetchAsmData(selectedAsmId, true);
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      clearInterval(interval);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [selectedAsmId]);
+
   // Group ASMs by Division for cleanly structured dropdown
   const asmsByDivision = useMemo(() => {
     const map = new Map<string, AreaSalesManager[]>();
@@ -587,195 +629,124 @@ export const AsmDashboard: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
-            {/* Logged-in District / ASM Identity */}
-            {selectedAsm && (
-              <div className="bg-white text-[#193824] text-xs font-bold rounded-xl border border-[#C8DCD0] px-3.5 py-2 shadow-xs">
-                {selectedAsm.district_name} District • {selectedAsm.name} ({selectedAsm.code})
+            <div className="bg-[#DEEAE1] text-[#193824] text-xs font-mono font-bold rounded-xl border border-[#C8DCD0] px-3 py-2 shadow-2xs flex items-center gap-1.5">
+              <Truck className="w-3.5 h-3.5 text-[#193824]" />
+              <span>{(summary.total_sales_cases ?? 0).toLocaleString()} Cases • ৳{(summary.total_revenue ?? 0).toLocaleString()}</span>
+            </div>
+
+            <div className="relative group">
+              <div
+                className="bg-white text-[#193824] text-xs font-bold rounded-xl border border-[#C8DCD0] px-3 py-2 shadow-2xs flex items-center gap-1.5 cursor-default"
+                title={cities.map((c) => c.city).join(', ')}
+              >
+                <Building2 className="w-3.5 h-3.5 text-[#588367]" />
+                <span>{cities.map((c) => c.city).join(', ') || `${cities.length} Cities`}</span>
               </div>
-            )}
+              {cities.length > 0 && (
+                <div className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 absolute left-0 sm:left-auto sm:right-0 top-full mt-2 z-40 w-64 rounded-xl bg-white border border-[#C8DCD0] shadow-xl p-3 text-xs space-y-1.5">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-[#607C6B]">
+                    Cities / Upazilas in {selectedAsm?.district_name}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {cities.map((c, idx) => (
+                      <span
+                        key={idx}
+                        className="px-2 py-0.5 rounded-lg bg-[#DEEAE1]/70 border border-[#C8DCD0] text-[11px] font-bold text-[#193824]"
+                      >
+                        {c.city}{c.outlets_count > 0 ? ` (${c.outlets_count})` : ''}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
 
             <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
 
-            <Link
-              to={supervisingRsm ? `/rsm?rsmId=${supervisingRsm.id}` : '/rsm'}
-              className="px-3.5 py-2 rounded-xl bg-[#193824] hover:bg-[#244833] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer active:scale-95"
-            >
-              <ShieldCheck className="w-3.5 h-3.5 text-[#DEEAE1]" />
-              <span>Regional Manager (RSM)</span>
-            </Link>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setIsRsmInfoOpen((prev) => !prev)}
+                className="px-3.5 py-2 rounded-xl bg-[#193824] hover:bg-[#244833] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer active:scale-95"
+              >
+                <ShieldCheck className="w-3.5 h-3.5 text-[#DEEAE1]" />
+                <span>Regional Manager (RSM)</span>
+                <ChevronDown className={`w-3.5 h-3.5 text-[#DEEAE1] transition-transform ${isRsmInfoOpen ? 'rotate-180' : ''}`} />
+              </button>
 
-            <Link
-              to="/sales-officer"
-              className="px-3 py-2 rounded-xl bg-white hover:bg-[#DEEAE1] text-[#193824] border border-[#C8DCD0] text-xs font-bold transition flex items-center gap-1 shadow-xs"
-            >
-              <span>SO Portal</span>
-              <ExternalLink className="w-3 h-3 text-[#607C6B]" />
-            </Link>
+              {isRsmInfoOpen && (
+                <>
+                  <div
+                    className="fixed inset-0 z-40"
+                    onClick={() => setIsRsmInfoOpen(false)}
+                  />
+                  <div className="absolute left-0 sm:left-auto sm:right-0 top-full mt-2 z-50 w-[calc(100vw-2rem)] max-w-sm sm:w-96 rounded-2xl bg-white border border-[#C8DCD0] shadow-2xl p-4 text-xs space-y-3 animate-in fade-in zoom-in-95 duration-150">
+                    <div className="flex items-center gap-3 pb-3 border-b border-[#C8DCD0]/70">
+                      <img
+                        src={asmLogo}
+                        alt="ASM Emblem"
+                        className="w-12 h-12 rounded-xl object-cover border border-[#C8DCD0] bg-white shrink-0"
+                      />
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5 mb-0.5">
+                          <span className="text-[10px] font-mono font-black uppercase px-2 py-0.5 rounded bg-[#193824] text-[#F0F5F2]">
+                            {selectedAsm?.code || 'ASM'}
+                          </span>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#DEEAE1] text-[#193824]">
+                            {selectedAsm?.division || 'Division'} Division
+                          </span>
+                        </div>
+                        <div className="text-sm font-black text-[#102618] truncate">
+                          {selectedAsm?.name || 'Area Sales Manager'}
+                        </div>
+                        <div className="text-[11px] text-[#588367] font-semibold">
+                          {selectedAsm?.district_name || 'District'} District
+                        </div>
+                      </div>
+                    </div>
+
+                    {supervisingRsm && (
+                      <div className="p-2.5 rounded-xl bg-[#F5FAF7] border border-[#C8DCD0] space-y-0.5">
+                        <div className="text-[10px] font-bold uppercase text-[#607C6B]">Supervising RSM</div>
+                        <div className="font-bold text-[#193824]">
+                          {supervisingRsm.name}{' '}
+                          <span className="font-mono text-[#588367]">({supervisingRsm.code})</span>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-2 gap-2 text-[11px]">
+                      <div className="p-2 rounded-xl bg-[#FAFDFB] border border-[#C8DCD0]/60">
+                        <div className="text-[10px] text-[#607C6B]">Email</div>
+                        <div className="font-semibold text-[#193824] truncate" title={selectedAsm?.email}>
+                          {selectedAsm?.email || '—'}
+                        </div>
+                      </div>
+                      <div className="p-2 rounded-xl bg-[#FAFDFB] border border-[#C8DCD0]/60">
+                        <div className="text-[10px] text-[#607C6B]">Phone</div>
+                        <div className="font-semibold text-[#193824] font-mono">
+                          {selectedAsm?.phone || '—'}
+                        </div>
+                      </div>
+                      <div className="p-2 rounded-xl bg-[#FAFDFB] border border-[#C8DCD0]/60">
+                        <div className="text-[10px] text-[#607C6B]">Cities / Upazilas</div>
+                        <div className="font-black text-[#193824] font-mono">{cities.length}</div>
+                      </div>
+                      <div className="p-2 rounded-xl bg-[#FAFDFB] border border-[#C8DCD0]/60">
+                        <div className="text-[10px] text-[#607C6B]">Field Sales Officers</div>
+                        <div className="font-black text-[#193824] font-mono">{salesOfficers.length}</div>
+                      </div>
+                    </div>
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         </div>
       </header>
 
       {/* Main Body */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 space-y-6">
-        {/* Banner: Assigned District ASM Identity & Supervising RSM */}
-        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-white via-[#F5FAF7] to-[#DEEAE1] text-[#102618] border border-[#C8DCD0] p-6 sm:p-7 shadow-xs space-y-4">
-          <div className="absolute right-0 top-0 -mt-10 -mr-10 w-72 h-72 rounded-full bg-[#A9C2AF]/20 blur-3xl pointer-events-none" />
-          <div className="absolute left-1/3 bottom-0 -mb-10 w-60 h-60 rounded-full bg-[#DEEAE1]/60 blur-3xl pointer-events-none" />
-
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 relative z-10">
-            <div className="flex items-start sm:items-center gap-4">
-              <img
-                src={asmLogo}
-                alt="Area Sales Manager Emblem"
-                className="w-16 h-16 sm:w-20 sm:h-20 rounded-2xl object-cover shadow-sm border-2 border-[#C8DCD0] shrink-0 bg-white"
-              />
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-mono font-black uppercase px-2.5 py-0.5 rounded-lg bg-[#193824] text-[#F0F5F2] shadow-xs">
-                    {selectedAsm?.code || 'ASM'}
-                  </span>
-                  <span className="text-xs bg-white text-[#193824] border border-[#C8DCD0] px-2.5 py-0.5 rounded-lg font-bold flex items-center gap-1 shadow-xs">
-                    <MapPin className="w-3 h-3 text-[#588367]" />
-                    {selectedAsm?.district_name || 'District'} District
-                  </span>
-                  <span className="text-xs bg-[#DEEAE1] text-[#193824] border border-[#C8DCD0] px-2 py-0.5 rounded-lg font-bold">
-                    {selectedAsm?.division || 'Division'} Division
-                  </span>
-                  {supervisingRsm && (
-                    <span className="text-xs bg-white text-[#193824] border border-[#C8DCD0] px-2.5 py-0.5 rounded-lg font-bold shadow-xs">
-                      Supervising RSM: <strong className="text-[#588367]">{supervisingRsm.name}</strong> ({supervisingRsm.code})
-                    </span>
-                  )}
-                </div>
-                <h2 className="text-2xl sm:text-3xl font-black text-[#102618] tracking-tight">
-                  {selectedAsm?.name || 'Area Sales Manager'}
-                </h2>
-                <p className="text-xs text-[#365340] max-w-2xl flex flex-wrap items-center gap-3">
-                  <span>Email: <strong className="text-[#193824] font-semibold">{selectedAsm?.email}</strong></span>
-                  <span>•</span>
-                  <span>Phone: <strong className="text-[#193824] font-semibold">{selectedAsm?.phone}</strong></span>
-                  <span>•</span>
-                  <span>Cities / Upazilas: <strong className="text-[#588367] font-bold">{cities.length}</strong></span>
-                  <span>•</span>
-                  <span>Field Sales Officers: <strong className="text-[#588367] font-bold">{salesOfficers.length}</strong></span>
-                </p>
-              </div>
-            </div>
-
-            {/* Quick Action: Compile & Submit Combined Report to RSM */}
-            <div className="flex items-center gap-2 self-start md:self-auto">
-              <button
-                type="button"
-                onClick={() => setIsSubmitModalOpen(true)}
-                className="px-5 py-3 rounded-2xl bg-[#193824] hover:bg-[#244833] text-white text-xs font-black shadow-md flex items-center gap-2 transition cursor-pointer active:scale-95"
-              >
-                <Send className="w-4 h-4 text-[#DEEAE1]" />
-                <span>Submit Combined Report to RSM</span>
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* 4 Animated KPI Cards (Sales, Demands, Profit, Loss) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* Card 1: District Sales */}
-          <div className="p-5 rounded-3xl bg-white border border-[#C8DCD0] shadow-xs relative overflow-hidden group hover:border-[#6B9479] transition-all duration-300">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#607C6B]">Total District Sales</span>
-              <div className="w-9 h-9 rounded-xl bg-[#DEEAE1] text-[#193824] flex items-center justify-center">
-                <Truck className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-3">
-              <div className="flex items-baseline gap-2">
-                <span className="text-2xl font-black font-mono text-[#102618] tracking-tight">
-                  {(summary.total_sales_cases ?? 0).toLocaleString()}
-                </span>
-                <span className="text-xs text-[#607C6B] font-medium">Cases</span>
-              </div>
-              <p className="text-xs text-[#588367] font-mono font-bold mt-1">
-                ৳{(summary.total_revenue ?? 0).toLocaleString()} Revenue
-              </p>
-            </div>
-            <div className="mt-3 pt-3 border-t border-[#C8DCD0] flex items-center justify-between text-[10px] text-[#607C6B]">
-              <span>Target: ৳{targetAmount.toLocaleString()}</span>
-              <span className="text-[#193824] font-bold">{achievementPct}% Achieved</span>
-            </div>
-          </div>
-
-          {/* Card 2: Product Demands */}
-          <div className="p-5 rounded-3xl bg-white border border-[#C8DCD0] shadow-xs relative overflow-hidden group hover:border-[#6B9479] transition-all duration-300">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#607C6B]">Product Demands</span>
-              <div className="w-9 h-9 rounded-xl bg-[#DEEAE1] text-[#193824] flex items-center justify-center">
-                <Package className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-3">
-              <div className="flex items-baseline gap-2">
-                <span className="text-2xl font-black font-mono text-[#102618] tracking-tight">
-                  {(summary.total_product_demands_cases ?? 0).toLocaleString()}
-                </span>
-                <span className="text-xs text-[#607C6B] font-medium">Cases Req.</span>
-              </div>
-              <p className="text-xs text-[#588367] font-mono font-bold mt-1">
-                {productDemands.length} Beverage Lines
-              </p>
-            </div>
-            <div className="mt-3 pt-3 border-t border-[#C8DCD0] flex items-center justify-between text-[10px] text-[#607C6B]">
-              <span>Channeled by SOs</span>
-              <span className="text-[#193824] font-bold">{summary.total_outlets ?? 0} Outlets</span>
-            </div>
-          </div>
-
-          {/* Card 3: Overall Profit */}
-          <div className="p-5 rounded-3xl bg-white border border-[#C8DCD0] shadow-xs relative overflow-hidden group hover:border-[#6B9479] transition-all duration-300">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#607C6B]">Overall Profit</span>
-              <div className="w-9 h-9 rounded-xl bg-[#DEEAE1] text-[#193824] flex items-center justify-center">
-                <TrendingUp className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-3">
-              <div className="flex items-baseline gap-2">
-                <span className="text-2xl font-black font-mono text-[#2E7D46] tracking-tight">
-                  ৳{(summary.overall_profit ?? 0).toLocaleString()}
-                </span>
-              </div>
-              <p className="text-xs text-[#365340] font-medium mt-1">
-                District Wholesale Profit Margin
-              </p>
-            </div>
-            <div className="mt-3 pt-3 border-t border-[#C8DCD0] flex items-center justify-between text-[10px] text-[#607C6B]">
-              <span>Wholesale Margin</span>
-              <span className="text-[#193824] font-bold font-mono">12.5% avg</span>
-            </div>
-          </div>
-
-          {/* Card 4: Overall Loss */}
-          <div className="p-5 rounded-3xl bg-white border border-[#C8DCD0] shadow-xs relative overflow-hidden group hover:border-[#6B9479] transition-all duration-300">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#607C6B]">Overall Loss</span>
-              <div className="w-9 h-9 rounded-xl bg-[#DEEAE1] text-[#193824] flex items-center justify-center">
-                <TrendingDown className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-3">
-              <div className="flex items-baseline gap-2">
-                <span className="text-2xl font-black font-mono text-[#b91c1c] tracking-tight">
-                  ৳{(summary.overall_loss ?? 0).toLocaleString()}
-                </span>
-              </div>
-              <p className="text-xs text-[#607C6B] font-medium mt-1">
-                Returns, Damaged & Refund Claims
-              </p>
-            </div>
-            <div className="mt-3 pt-3 border-t border-[#C8DCD0] flex items-center justify-between text-[10px] text-[#607C6B]">
-              <span>District Risk Status</span>
-              <span className="text-[#193824] font-bold font-mono">Settled</span>
-            </div>
-          </div>
-        </div>
+      <main className="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6 space-y-4 sm:space-y-6 overflow-x-hidden">
 
         {/* Action Toast Alert */}
         {actionToast && (
@@ -802,272 +773,526 @@ export const AsmDashboard: React.FC = () => {
             </button>
           </div>
         )}
+        {/* Sidenavbar + Tab Content */}
+        <div className="flex flex-col lg:flex-row gap-5 items-start">
+          <AsmSidebarNav
+            activeTab={activeTab}
+            onTabChange={(t) => setActiveTab(t)}
+            asmName={selectedAsm?.name || 'Area Sales Manager'}
+            asmCode={selectedAsm?.code || 'ASM'}
+            districtName={selectedAsm?.district_name || 'District'}
+            counts={{
+              officers: salesOfficers.length,
+              activity: soActivities.length,
+              demands: productDemands.length,
+              reports: reports.length,
+              psrRequests: psrRequests.length,
+              pendingPsr: pendingPsrCount,
+            }}
+            onOpenSubmitReport={() => setIsSubmitModalOpen(true)}
+            onLogout={() => {
+              logout();
+              navigate('/admin/login');
+            }}
+          />
 
-        {/* Tab Navigation Pill Bar */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-[#C8DCD0] pb-3">
-          <button
-            type="button"
-            onClick={() => setActiveTab('officers')}
-            className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
-              activeTab === 'officers'
-                ? 'bg-[#193824] text-[#F0F5F2] shadow-md'
-                : 'bg-white hover:bg-[#DEEAE1] text-[#365340] hover:text-[#193824] border border-[#C8DCD0] shadow-xs'
-            }`}
-          >
-            <Users className="w-4 h-4" />
-            <span>Cities & Sales Officers ({salesOfficers.length})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('activity')}
-            className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
-              activeTab === 'activity'
-                ? 'bg-[#193824] text-[#F0F5F2] shadow-md'
-                : 'bg-white hover:bg-[#DEEAE1] text-[#365340] hover:text-[#193824] border border-[#C8DCD0] shadow-xs'
-            }`}
-          >
-            <Activity className="w-4 h-4" />
-            <span>Live SO Activity Feed ({soActivities.length})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('demands')}
-            className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
-              activeTab === 'demands'
-                ? 'bg-[#193824] text-[#F0F5F2] shadow-md'
-                : 'bg-white hover:bg-[#DEEAE1] text-[#365340] hover:text-[#193824] border border-[#C8DCD0] shadow-xs'
-            }`}
-          >
-            <Package className="w-4 h-4" />
-            <span>Product Demands ({productDemands.length})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('reports')}
-            className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
-              activeTab === 'reports'
-                ? 'bg-[#193824] text-[#F0F5F2] shadow-md'
-                : 'bg-white hover:bg-[#DEEAE1] text-[#365340] hover:text-[#193824] border border-[#C8DCD0] shadow-xs'
-            }`}
-          >
-            <FileText className="w-4 h-4" />
-            <span>Reports Submitted to RSM ({reports.length})</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('psr-requests')}
-            className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
-              activeTab === 'psr-requests'
-                ? 'bg-[#193824] text-[#F0F5F2] shadow-md'
-                : 'bg-white hover:bg-[#DEEAE1] text-[#365340] hover:text-[#193824] border border-[#C8DCD0] shadow-xs'
-            }`}
-          >
-            <UserCheck className="w-4 h-4" />
-            <span>PSR Route Allocations ({psrRequests.length})</span>
-            {pendingPsrCount > 0 && (
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-amber-400 text-slate-900 animate-pulse">
-                {pendingPsrCount} Pending
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveTab('fleet-map')}
-            className={`px-4 py-2.5 rounded-2xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
-              activeTab === 'fleet-map'
-                ? 'bg-[#193824] text-[#F0F5F2] shadow-md'
-                : 'bg-white hover:bg-[#DEEAE1] text-[#365340] hover:text-[#193824] border border-[#C8DCD0] shadow-xs'
-            }`}
-          >
-            <Navigation className="w-4 h-4" />
-            <span>District Map & Fleet</span>
-          </button>
-        </div>
+          {/* Main Tab Content */}
+          <div className="flex-1 min-w-0 w-full space-y-5">
 
         {/* ========================================================================= */}
         {/* TAB 1: CITIES & SALES OFFICERS (SO) */}
         {/* ========================================================================= */}
         {activeTab === 'officers' && (
           <div className="space-y-6">
-            {/* Cities in this District */}
-            <div className="p-4 rounded-3xl bg-white border border-[#C8DCD0] shadow-xs space-y-2">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-[#607C6B] block">
-                Cities / Upazilas in {selectedAsm?.district_name} District:
-              </span>
-              <div className="flex flex-wrap items-center gap-2">
-                {cities.map((c, idx) => (
-                  <span
-                    key={idx}
-                    className="px-3 py-1.5 rounded-xl bg-[#DEEAE1]/70 border border-[#C8DCD0] text-xs font-bold text-[#193824] flex items-center gap-1.5"
-                  >
-                    <Building2 className="w-3.5 h-3.5 text-[#588367]" />
-                    <span>{c.city}</span>
-                    {c.outlets_count > 0 && (
-                      <span className="text-[10px] text-[#588367] font-mono">({c.outlets_count} outlets)</span>
-                    )}
-                  </span>
-                ))}
-              </div>
-            </div>
 
-            {/* Sales Officers List */}
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
+            {/* Merged Section: SO, Supplier, Rate & Outlet Product Sales Table (Restricted to this ASM) */}
+            <div className="bg-white rounded-3xl border border-[#C8DCD0] shadow-xs overflow-hidden">
+              <div className="p-4 sm:p-5 border-b border-[#C8DCD0]/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#F5FAF7]">
                 <div>
-                  <h3 className="text-lg font-black text-[#102618] tracking-tight">
-                    Sales Officers under {selectedAsm?.district_name}
+                  <h3 className="text-base font-black text-[#102618] tracking-tight flex items-center gap-2">
+                    <Activity className="w-4 h-4 text-[#193824]" />
+                    <span>SO, Supplier &amp; Outlet Sales Ledger</span>
+                    <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#DEEAE1] text-[#193824] border border-[#C8DCD0]">
+                      {selectedAsm?.district_name || 'ASM'} Only
+                    </span>
                   </h3>
-                  <p className="text-xs text-[#607C6B]">
-                    The ASM monitors each Sales Officer's stock demands, buffer reservations, and retail sales.
+                  <p className="text-[11px] text-[#607C6B] mt-0.5">
+                    Shows which SO&apos;s supplier sold how many products, at what rate, and to which outlet (strictly restricted to this ASM).
                   </p>
                 </div>
-                <Link
-                  to="/sales-officer"
-                  className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-[#DEEAE1] text-[#193824] text-xs font-bold transition flex items-center gap-1.5 border border-[#C8DCD0] shadow-xs"
-                >
-                  <span>Open SO Dashboard</span>
-                  <ExternalLink className="w-3.5 h-3.5 text-[#607C6B]" />
-                </Link>
-              </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {salesOfficers.map((so) => (
-                  <div
-                    key={so.id}
-                    className="p-5 rounded-3xl bg-white border border-[#C8DCD0] hover:border-[#6B9479] hover:shadow-xs transition space-y-4 shadow-xs"
-                  >
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <div className="flex items-center gap-1.5 text-[#588367] text-xs font-bold">
-                          <MapPin className="w-3.5 h-3.5 text-[#588367]" />
-                          <span>{so.city} • {so.assigned_area}</span>
-                        </div>
-                        <h4 className="text-base font-black text-[#102618] tracking-tight mt-0.5">
-                          {so.name}
-                        </h4>
-                      </div>
-                      <span className="font-mono text-[10px] font-black px-2 py-0.5 rounded-lg bg-[#DEEAE1] text-[#193824] border border-[#C8DCD0]">
-                        {so.officer_code}
+                <div className="flex flex-col sm:flex-row flex-wrap items-stretch sm:items-center gap-2">
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-[#607C6B] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={activitySearch}
+                      onChange={(e) => setActivitySearch(e.target.value)}
+                      placeholder="Search SO, supplier, product, outlet..."
+                      className="w-full sm:w-52 pl-8 pr-3 py-1.5 rounded-xl border border-[#C8DCD0] bg-white text-xs text-[#102618] focus:outline-none focus:ring-2 focus:ring-[#588367]"
+                    />
+                  </div>
+                  <div className="relative flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const el = activityDateInputRef.current as any;
+                        if (el) {
+                          if (typeof el.showPicker === 'function') {
+                            el.showPicker();
+                          } else {
+                            el.focus();
+                            el.click();
+                          }
+                        }
+                      }}
+                      title="Pick a date from calendar"
+                      className="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-3 py-1.5 rounded-xl border border-[#C8DCD0] bg-white text-xs font-semibold text-[#193824] hover:bg-[#F5FAF7] focus:outline-none focus:ring-2 focus:ring-[#588367] cursor-pointer"
+                    >
+                      <Calendar className="w-3.5 h-3.5 text-[#588367]" />
+                      <span>
+                        {activityDateFilter
+                          ? new Date(`${activityDateFilter}T00:00:00`).toLocaleDateString('en-US', {
+                              month: 'short',
+                              day: 'numeric',
+                              year: 'numeric',
+                            })
+                          : 'Calendar'}
                       </span>
-                    </div>
-
-                    <p className="text-[11px] text-[#607C6B]">
-                      {so.email} • {so.phone}
-                    </p>
-
-                    {/* SO Matrix */}
-                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 rounded-2xl bg-[#F5FAF7] border border-[#C8DCD0] text-xs font-mono">
-                      <div>
-                        <span className="text-[9px] text-[#607C6B] block uppercase">Stock Req.</span>
-                        <span className="font-bold text-[#102618]">{so.total_purchased_cases} cs</span>
-                      </div>
-                      <div>
-                        <span className="text-[9px] text-[#607C6B] block uppercase">Outlets Channeled</span>
-                        <span className="font-bold text-[#588367]">{so.outlet_channeled_cases} cs</span>
-                      </div>
-                      <div>
-                        <span className="text-[9px] text-[#607C6B] block uppercase">Profit Earned</span>
-                        <span className="font-bold text-[#2E7D46]">৳{Number(so.profit_earned).toLocaleString()}</span>
-                      </div>
-                      <div>
-                        <span className="text-[9px] text-[#607C6B] block uppercase">Loss / Claims</span>
-                        <span className="font-bold text-[#b91c1c]">৳{Number(so.loss_amount).toLocaleString()}</span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between text-xs text-[#607C6B] pt-1">
-                      <span>{so.outlet_count} Retail Outlets</span>
-                      <span>•</span>
-                      <span>{so.psr_count} Pre-Sales Reps (PSR)</span>
-                      <span>•</span>
-                      <span className="text-[#2E7D46] font-bold">{so.status}</span>
-                    </div>
+                    </button>
+                    <input
+                      ref={activityDateInputRef}
+                      type="date"
+                      tabIndex={-1}
+                      aria-hidden="true"
+                      value={activityDateFilter}
+                      onChange={(e) => setActivityDateFilter(e.target.value)}
+                      className="absolute left-0 top-0 w-full h-full opacity-0 pointer-events-none"
+                    />
+                    {activityDateFilter && (
+                      <button
+                        type="button"
+                        onClick={() => setActivityDateFilter('')}
+                        title="Clear date filter"
+                        className="px-2 py-1.5 rounded-xl border border-[#C8DCD0] bg-white text-[11px] font-bold text-[#607C6B] hover:text-[#102618] hover:bg-[#DEEAE1]/50"
+                      >
+                        Clear
+                      </button>
+                    )}
                   </div>
-                ))}
-
-                {salesOfficers.length === 0 && (
-                  <div className="col-span-full p-8 text-center rounded-3xl bg-white border border-[#C8DCD0] text-[#607C6B] italic shadow-xs">
-                    No Sales Officers deployed yet for {selectedAsm?.district_name}. New SOs created in Superadmin will automatically appear here under this ASM.
-                  </div>
-                )}
+                  <select
+                    value={activitySoFilter}
+                    onChange={(e) => setActivitySoFilter(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-xl border border-[#C8DCD0] bg-white text-xs font-semibold text-[#193824]"
+                  >
+                    <option value="ALL">All SOs ({salesOfficers.length})</option>
+                    {salesOfficers.map((so) => (
+                      <option key={so.id} value={String(so.id)}>
+                        {so.name} ({so.officer_code})
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
+
+              {(() => {
+                const filteredActs = soActivities.filter((act: any) => {
+                  const q = activitySearch.trim().toLowerCase();
+                  const matchesSearch =
+                    !q ||
+                    String(act.so_name || '').toLowerCase().includes(q) ||
+                    String(act.supplier_name || '').toLowerCase().includes(q) ||
+                    String(act.product_name || '').toLowerCase().includes(q) ||
+                    String(act.outlet_name || '').toLowerCase().includes(q) ||
+                    String(act.code || '').toLowerCase().includes(q);
+                  const matchesSo =
+                    activitySoFilter === 'ALL' || String(act.so_id || '') === activitySoFilter;
+                  let matchesDate = true;
+                  if (activityDateFilter) {
+                    if (!act.activity_time) {
+                      matchesDate = false;
+                    } else {
+                      const d = new Date(act.activity_time);
+                      if (Number.isNaN(d.getTime())) {
+                        matchesDate = String(act.activity_time).slice(0, 10) === activityDateFilter;
+                      } else {
+                        const yyyy = d.getFullYear();
+                        const mm = String(d.getMonth() + 1).padStart(2, '0');
+                        const dd = String(d.getDate()).padStart(2, '0');
+                        matchesDate = `${yyyy}-${mm}-${dd}` === activityDateFilter;
+                      }
+                    }
+                  }
+                  return matchesSearch && matchesSo && matchesDate;
+                });
+
+                if (filteredActs.length === 0) {
+                  return (
+                    <div className="p-10 text-center text-xs text-[#607C6B] italic">
+                      No sales or activity records found for this ASM.
+                    </div>
+                  );
+                }
+
+                return (
+                  <>
+                    {/* Mobile Cards */}
+                    <div className="md:hidden divide-y divide-[#C8DCD0]/60">
+                      {filteredActs.map((act: any, idx: number) => {
+                        const qty = Number(act.quantity || 0);
+                        const rate = Number(act.unit_rate || 0);
+                        const totalAmt = Number(act.total_amount || qty * rate);
+                        return (
+                          <div key={`m-act-${idx}`} className="p-3.5 space-y-2 text-xs">
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <div className="font-mono font-bold text-[#102618]">{act.code}</div>
+                                <div className="font-bold text-[#193824]">{act.product_name || 'Product'}</div>
+                              </div>
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#DEEAE1] text-[#193824] border border-[#C8DCD0]">
+                                {act.status || 'LOGGED'}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-[#365340] space-y-0.5">
+                              <div>
+                                <span className="text-[#607C6B]">SO: </span>
+                                <strong>{act.so_name}</strong> ({act.so_code || act.assigned_area})
+                              </div>
+                              <div>
+                                <span className="text-[#607C6B]">Supplier: </span>
+                                <strong>{act.supplier_name || 'Assigned Supplier'}</strong>
+                              </div>
+                              <div>
+                                <span className="text-[#607C6B]">Outlet: </span>
+                                <strong>{act.outlet_name || 'Direct / SO Stock'}</strong>
+                              </div>
+                            </div>
+                            <div className="flex items-center justify-between font-mono pt-1 border-t border-[#C8DCD0]/40">
+                              <span className="text-[#588367] font-bold">
+                                {qty} cases @ ৳{rate.toFixed(2)}
+                              </span>
+                              <span className="font-black text-[#102618]">
+                                ৳{totalAmt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Desktop Table */}
+                    <div className="hidden md:block overflow-x-auto">
+                      <table className="w-full text-left text-xs border-collapse">
+                        <thead>
+                          <tr className="bg-[#193824] text-[#F0F5F2]">
+                            <th className="py-2.5 px-3 font-bold border border-[#244833] whitespace-nowrap">Date &amp; Code</th>
+                            <th className="py-2.5 px-3 font-bold border border-[#244833]">Sales Officer (SO)</th>
+                            <th className="py-2.5 px-3 font-bold border border-[#244833]">Supplier</th>
+                            <th className="py-2.5 px-3 font-bold border border-[#244833]">Product</th>
+                            <th className="py-2.5 px-3 font-bold border border-[#244833] text-center whitespace-nowrap">Qty</th>
+                            <th className="py-2.5 px-3 font-bold border border-[#244833] text-right whitespace-nowrap">Rate</th>
+                            <th className="py-2.5 px-3 font-bold border border-[#244833] text-right whitespace-nowrap">Total</th>
+                            <th className="py-2.5 px-3 font-bold border border-[#244833]">Outlet</th>
+                            <th className="py-2.5 px-3 font-bold border border-[#244833] text-center whitespace-nowrap">Status</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {filteredActs.map((act: any, idx: number) => {
+                            const qty = Number(act.quantity || 0);
+                            const rate = Number(act.unit_rate || 0);
+                            const totalAmt = Number(act.total_amount || qty * rate);
+                            const dt = act.activity_time ? new Date(act.activity_time).toLocaleDateString('en-GB') : '—';
+                            return (
+                              <tr key={`d-act-${idx}`} className="hover:bg-[#F5FAF7] transition-colors">
+                                <td className="py-2.5 px-3 border border-[#C8DCD0]/70 whitespace-nowrap">
+                                  <div className="font-mono font-bold text-[#102618]">{act.code}</div>
+                                  <div className="text-[10px] font-mono text-[#607C6B]">{dt}</div>
+                                </td>
+                                <td className="py-2.5 px-3 border border-[#C8DCD0]/70">
+                                  <div className="font-bold text-[#102618]">{act.so_name}</div>
+                                  <div className="text-[10px] text-[#607C6B]">
+                                    {act.so_code ? `${act.so_code} • ` : ''}
+                                    {act.assigned_area}
+                                  </div>
+                                </td>
+                                <td className="py-2.5 px-3 border border-[#C8DCD0]/70 font-semibold text-[#193824]">
+                                  {act.supplier_name || 'Assigned Supplier'}
+                                </td>
+                                <td className="py-2.5 px-3 border border-[#C8DCD0]/70">
+                                  <div className="font-bold text-[#102618]">{act.product_name || 'Product'}</div>
+                                  {act.size_volume && <div className="text-[10px] text-[#607C6B]">{act.size_volume}</div>}
+                                </td>
+                                <td className="py-2.5 px-3 text-center font-mono font-bold text-[#193824] border border-[#C8DCD0]/70 whitespace-nowrap">
+                                  {qty} cases
+                                </td>
+                                <td className="py-2.5 px-3 text-right font-mono text-[#365340] border border-[#C8DCD0]/70 whitespace-nowrap">
+                                  ৳{rate.toFixed(2)}
+                                </td>
+                                <td className="py-2.5 px-3 text-right font-mono font-black text-emerald-800 border border-[#C8DCD0]/70 whitespace-nowrap">
+                                  ৳{totalAmt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </td>
+                                <td className="py-2.5 px-3 border border-[#C8DCD0]/70">
+                                  <div className="font-semibold text-[#102618]">{act.outlet_name || 'Direct / SO Stock'}</div>
+                                  {act.outlet_branch && <div className="text-[10px] text-[#607C6B]">{act.outlet_branch}</div>}
+                                </td>
+                                <td className="py-2.5 px-3 text-center border border-[#C8DCD0]/70 whitespace-nowrap">
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#DEEAE1] text-[#193824] border border-[#C8DCD0]">
+                                    {act.status || 'LOGGED'}
+                                  </span>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  </>
+                );
+              })()}
             </div>
           </div>
         )}
 
         {/* ========================================================================= */}
-        {/* TAB 2: LIVE SO ACTIVITY FEED */}
-        {/* ========================================================================= */}
-        {activeTab === 'activity' && (
-          <div className="space-y-4">
-            <div>
-              <h3 className="text-lg font-black text-[#102618] tracking-tight flex items-center gap-2">
-                <span>Whatever the SO Does, the ASM Gets a Report of That</span>
-                <span className="text-xs bg-[#DEEAE1] text-[#193824] border border-[#C8DCD0] px-2.5 py-0.5 rounded-full font-mono font-bold">
-                  Live Feed
-                </span>
-              </h3>
-              <p className="text-xs text-[#607C6B]">
-                Real-time activity audit log of stock requests, buffer orders, outlet dispatches, and field sales in this district.
-              </p>
+        {/* TAB: SO LOG (Tabular Sales Officers Directory) */}
+        {activeTab === 'so-log' && (
+          <div className="bg-white rounded-3xl border border-[#C8DCD0] shadow-xs overflow-hidden">
+            <div className="p-4 sm:p-5 border-b border-[#C8DCD0]/70 flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#F5FAF7]">
+              <div>
+                <h3 className="text-base font-black text-[#102618] tracking-tight flex items-center gap-2">
+                  <Users className="w-4 h-4 text-[#193824]" />
+                  <span>SO Log — Sales Officers under {selectedAsm?.district_name}</span>
+                </h3>
+                <p className="text-[11px] text-[#607C6B] mt-0.5">
+                  The ASM monitors each Sales Officer&apos;s stock demands, outlet channeling, profit, claims, and coverage.
+                </p>
+              </div>
+              <Link
+                to="/sales-officer"
+                className="px-3.5 py-1.5 rounded-xl bg-white hover:bg-[#DEEAE1] text-[#193824] text-xs font-bold transition inline-flex items-center gap-1.5 border border-[#C8DCD0] shadow-2xs w-fit"
+              >
+                <span>Open SO Dashboard</span>
+                <ExternalLink className="w-3.5 h-3.5 text-[#607C6B]" />
+              </Link>
             </div>
 
-            <div className="space-y-2.5">
-              {soActivities.map((act, idx) => (
-                <div
-                  key={idx}
-                  className="p-4 rounded-2xl bg-white border border-[#C8DCD0] flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:border-[#6B9479] hover:shadow-xs transition shadow-xs"
-                >
-                  <div className="flex items-start gap-3">
-                    <div className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 bg-[#DEEAE1] text-[#193824]">
-                      {act.activity_type === 'SO_REQUISITION' ? (
-                        <Truck className="w-4 h-4 text-[#193824]" />
-                      ) : (
-                        <Package className="w-4 h-4 text-[#193824]" />
-                      )}
-                    </div>
-
-                    <div className="space-y-0.5">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-black text-[#102618]">{act.product_name || 'Beverage Product'}</span>
-                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-[#DEEAE1] text-[#193824] font-mono font-semibold">
-                          {act.brand} • {act.category}
-                        </span>
-                        <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-[#F5FAF7] border border-[#C8DCD0] text-[#607C6B]">
-                          {act.code}
-                        </span>
+            {salesOfficers.length === 0 ? (
+              <div className="p-10 text-center text-xs text-[#607C6B] italic">
+                No Sales Officers deployed yet for {selectedAsm?.district_name}.
+              </div>
+            ) : (
+              <>
+                {/* Mobile Cards */}
+                <div className="md:hidden divide-y divide-[#C8DCD0]/60">
+                  {salesOfficers.map((so) => {
+                    const isStockExpanded = !!expandedStockSoIds[so.id];
+                    const breakdown = so.stock_breakdown || [];
+                    return (
+                      <div key={`m-so-${so.id}`} className="p-3.5 space-y-2 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="font-mono font-bold text-[#193824]">{so.officer_code}</div>
+                            <div className="font-black text-[#102618] text-sm">{so.name}</div>
+                            <div className="text-[11px] text-[#607C6B]">{so.city} • {so.assigned_area}</div>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#DEEAE1] text-[#193824] border border-[#C8DCD0]">
+                            {so.status}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-[#365340]">
+                          {so.email} • <span className="font-mono">{so.phone}</span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-[#F5FAF7] border border-[#C8DCD0]/60 font-mono text-[11px]">
+                          <div>
+                            <span className="text-[#607C6B] block text-[10px]">Outlets Channeled</span>
+                            <strong className="text-[#102618]">{so.outlet_channeled_cases ?? 0} cs</strong>
+                          </div>
+                          <div>
+                            <span className="text-[#607C6B] block text-[10px]">Profit Earned</span>
+                            <strong className="text-[#2E7D46]">৳{(so.profit_earned ?? 0).toLocaleString()}</strong>
+                          </div>
+                          <div>
+                            <span className="text-[#607C6B] block text-[10px]">Loss / Claims</span>
+                            <strong className="text-[#b91c1c]">৳{(so.loss_amount ?? 0).toLocaleString()}</strong>
+                          </div>
+                        </div>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="text-[11px] text-[#607C6B] font-mono">
+                            {so.outlet_count ?? 0} Retail Outlets • {so.psr_count ?? 0} Pre-Sales Reps (PSR)
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setExpandedStockSoIds((prev) => ({ ...prev, [so.id]: !prev[so.id] }))}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-[#C8DCD0] bg-white text-[11px] font-bold text-[#193824] hover:bg-[#DEEAE1]/60"
+                          >
+                            <Package className="w-3 h-3 text-[#588367]" />
+                            <span>Stock Breakdown</span>
+                            <ChevronDown className={`w-3.5 h-3.5 transition-transform ${isStockExpanded ? 'rotate-180' : ''}`} />
+                          </button>
+                        </div>
+                        {isStockExpanded && (
+                          <div className="mt-2 p-2.5 rounded-xl bg-[#F5FAF7] border border-[#C8DCD0] space-y-1.5">
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-[#607C6B]">
+                              Product-wise Stock Breakdown
+                            </div>
+                            {breakdown.length === 0 ? (
+                              <div className="text-[11px] text-[#607C6B] italic">No product stock records found for this SO.</div>
+                            ) : (
+                              <div className="divide-y divide-[#C8DCD0]/60">
+                                {breakdown.map((item) => (
+                                  <div key={`m-bd-${so.id}-${item.product_id}`} className="py-1.5 flex items-center justify-between gap-2 text-[11px]">
+                                    <div>
+                                      <div className="font-bold text-[#102618]">
+                                        {item.product_name || `${item.brand || ''} ${item.flavor_variant || ''}`.trim() || `Product #${item.product_id}`}
+                                      </div>
+                                      {item.size_volume && <div className="text-[10px] text-[#607C6B]">{item.size_volume}</div>}
+                                    </div>
+                                    <div className="text-right font-mono">
+                                      <div className="font-bold text-[#193824]">
+                                        {item.outlet_channeled_cases ?? item.total_cases ?? 0} cs @ ৳{Number(item.unit_price ?? 0).toFixed(2)}
+                                      </div>
+                                      <div className="text-[10px] font-black text-[#2E7D46]">
+                                        Total: ৳{Number(item.total_price ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                      </div>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
-                      <p className="text-[11px] text-[#607C6B]">
-                        Officer: <strong className="text-[#102618]">{act.so_name}</strong> ({act.assigned_area}, {act.city})
-                        {act.is_so_purchase && ' • Direct SO Buffer Stock Purchase'}
-                      </p>
-                    </div>
-                  </div>
-
-                  <div className="flex items-center sm:flex-col sm:items-end justify-between text-xs font-mono">
-                    <span className="font-black text-[#588367] text-sm">{act.quantity} Cases</span>
-                    <span className="text-[10px] text-[#607C6B]">
-                      {act.activity_time ? new Date(act.activity_time).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : 'Recently'}
-                    </span>
-                  </div>
+                    );
+                  })}
                 </div>
-              ))}
 
-              {soActivities.length === 0 && (
-                <div className="p-8 text-center rounded-3xl bg-white border border-[#C8DCD0] text-[#607C6B] italic shadow-xs">
-                  No recent activities recorded for Sales Officers in {selectedAsm?.district_name}.
+                {/* Desktop Table */}
+                <div className="hidden md:block overflow-x-auto">
+                  <table className="w-full text-left text-xs border-collapse">
+                    <thead>
+                      <tr className="bg-[#193824] text-[#F0F5F2]">
+                        <th className="py-2.5 px-3 font-bold border border-[#244833] whitespace-nowrap">SO Code &amp; Name</th>
+                        <th className="py-2.5 px-3 font-bold border border-[#244833]">City &amp; Area</th>
+                        <th className="py-2.5 px-3 font-bold border border-[#244833]">Contact</th>
+                        <th className="py-2.5 px-3 font-bold border border-[#244833] text-center whitespace-nowrap">Outlets Channeled</th>
+                        <th className="py-2.5 px-3 font-bold border border-[#244833] text-right whitespace-nowrap">Profit Earned</th>
+                        <th className="py-2.5 px-3 font-bold border border-[#244833] text-right whitespace-nowrap">Loss / Claims</th>
+                        <th className="py-2.5 px-3 font-bold border border-[#244833] text-center whitespace-nowrap">Outlets &amp; PSRs</th>
+                        <th className="py-2.5 px-3 font-bold border border-[#244833] text-center whitespace-nowrap">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {salesOfficers.map((so) => {
+                        const isStockExpanded = !!expandedStockSoIds[so.id];
+                        const breakdown = so.stock_breakdown || [];
+                        return (
+                          <React.Fragment key={so.id}>
+                            <tr className="hover:bg-[#F5FAF7] transition-colors">
+                              <td className="py-2.5 px-3 border border-[#C8DCD0]/70 whitespace-nowrap">
+                                <div className="font-mono font-bold text-[#193824]">{so.officer_code}</div>
+                                <div className="font-black text-[#102618]">{so.name}</div>
+                              </td>
+                              <td className="py-2.5 px-3 border border-[#C8DCD0]/70">
+                                <div className="font-semibold text-[#102618]">{so.city}</div>
+                                <div className="text-[10px] text-[#607C6B]">{so.assigned_area}</div>
+                              </td>
+                              <td className="py-2.5 px-3 border border-[#C8DCD0]/70">
+                                <div className="font-mono text-[#365340]">{so.email}</div>
+                                <div className="text-[10px] font-mono text-[#607C6B]">{so.phone}</div>
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-mono font-bold text-[#193824] border border-[#C8DCD0]/70 whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedStockSoIds((prev) => ({ ...prev, [so.id]: !prev[so.id] }))}
+                                  title="Toggle detailed stock breakdown"
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg hover:bg-[#DEEAE1]/70 transition cursor-pointer"
+                                >
+                                  <span>{so.outlet_channeled_cases ?? 0} cs</span>
+                                  <ChevronDown className={`w-3.5 h-3.5 text-[#588367] transition-transform ${isStockExpanded ? 'rotate-180' : ''}`} />
+                                </button>
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono font-black text-[#2E7D46] border border-[#C8DCD0]/70 whitespace-nowrap">
+                                ৳{(so.profit_earned ?? 0).toLocaleString()}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono font-bold text-[#b91c1c] border border-[#C8DCD0]/70 whitespace-nowrap">
+                                ৳{(so.loss_amount ?? 0).toLocaleString()}
+                              </td>
+                              <td className="py-2.5 px-3 text-center font-mono text-[#365340] border border-[#C8DCD0]/70 whitespace-nowrap">
+                                <div>{so.outlet_count ?? 0} Outlets</div>
+                                <div className="text-[10px] text-[#607C6B]">{so.psr_count ?? 0} PSRs</div>
+                              </td>
+                              <td className="py-2.5 px-3 text-center border border-[#C8DCD0]/70 whitespace-nowrap">
+                                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#DEEAE1] text-[#2E7D46] border border-[#C8DCD0]">
+                                  {so.status}
+                                </span>
+                              </td>
+                            </tr>
+                            {isStockExpanded && (
+                              <tr className="bg-[#F5FAF7]">
+                                <td colSpan={8} className="p-3 border border-[#C8DCD0]/70">
+                                  <div className="rounded-xl bg-white border border-[#C8DCD0] p-3">
+                                    <div className="flex items-center justify-between mb-2">
+                                      <span className="text-[11px] font-black text-[#102618] flex items-center gap-1.5">
+                                        <Package className="w-3.5 h-3.5 text-[#588367]" />
+                                        Detailed Stock Breakdown — {so.name} ({so.officer_code})
+                                      </span>
+                                      <span className="text-[10px] font-mono text-[#607C6B]">
+                                        {breakdown.length} Product{breakdown.length === 1 ? '' : 's'}
+                                      </span>
+                                    </div>
+                                    {breakdown.length === 0 ? (
+                                      <div className="text-xs text-[#607C6B] italic py-2">
+                                        No product stock records found for this Sales Officer.
+                                      </div>
+                                    ) : (
+                                      <table className="w-full text-left text-[11px] border-collapse">
+                                        <thead>
+                                          <tr className="bg-[#DEEAE1]/70 text-[#193824]">
+                                            <th className="py-1.5 px-2.5 font-bold border border-[#C8DCD0]">Product</th>
+                                            <th className="py-1.5 px-2.5 font-bold border border-[#C8DCD0]">Pack / Size</th>
+                                            <th className="py-1.5 px-2.5 font-bold border border-[#C8DCD0] text-center">Quantity Sold</th>
+                                            <th className="py-1.5 px-2.5 font-bold border border-[#C8DCD0] text-right">Unit Price</th>
+                                            <th className="py-1.5 px-2.5 font-bold border border-[#C8DCD0] text-right">Total Price</th>
+                                          </tr>
+                                        </thead>
+                                        <tbody>
+                                          {breakdown.map((item) => (
+                                            <tr key={`bd-${so.id}-${item.product_id}`} className="hover:bg-[#F5FAF7]">
+                                              <td className="py-1.5 px-2.5 border border-[#C8DCD0]/70 font-bold text-[#102618]">
+                                                {item.product_name || `${item.brand || ''} ${item.flavor_variant || ''}`.trim() || `Product #${item.product_id}`}
+                                              </td>
+                                              <td className="py-1.5 px-2.5 border border-[#C8DCD0]/70 text-[#607C6B]">
+                                                {item.size_volume || item.category || 'Standard'}
+                                              </td>
+                                              <td className="py-1.5 px-2.5 border border-[#C8DCD0]/70 text-center font-mono font-bold text-[#102618]">
+                                                {item.outlet_channeled_cases ?? item.total_cases ?? 0} cs
+                                              </td>
+                                              <td className="py-1.5 px-2.5 border border-[#C8DCD0]/70 text-right font-mono text-[#365340]">
+                                                ৳{Number(item.unit_price ?? 0).toFixed(2)}
+                                              </td>
+                                              <td className="py-1.5 px-2.5 border border-[#C8DCD0]/70 text-right font-mono font-black text-[#2E7D46]">
+                                                ৳{Number(item.total_price ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                              </td>
+                                            </tr>
+                                          ))}
+                                        </tbody>
+                                      </table>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
                 </div>
-              )}
-            </div>
+              </>
+            )}
           </div>
         )}
 
-        {/* ========================================================================= */}
         {/* TAB 3: PRODUCT DEMANDS IN DISTRICT */}
         {/* ========================================================================= */}
         {activeTab === 'demands' && (
@@ -1625,6 +1850,8 @@ export const AsmDashboard: React.FC = () => {
             </div>
           </div>
         )}
+          </div>
+        </div>
       </main>
 
       {/* ========================================================================= */}

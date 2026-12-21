@@ -1361,7 +1361,19 @@ public class DeliveryController {
                                 driver, regNo, notes
                             );
 
-                            // 5. Notify Superadmin of returned cases
+                            // 5. Notify Supplier & Superadmin of returned cases
+                            AppNotification supRetNotif = new AppNotification();
+                            supRetNotif.setRecipientRole("SUPPLIER");
+                            supRetNotif.setRecipientUserId(supplierId);
+                            supRetNotif.setTitle("Leftover Stock Returned to Depot (" + returnedCases + " cs)");
+                            supRetNotif.setMessage("Driver " + driver + " (" + regNo + ") delivered " + itemCases + " of " + defaultCases +
+                                    " cases of " + (!confirmedProductName.isEmpty() ? confirmedProductName : "product") +
+                                    " to " + outletName + ". Leftover " + returnedCases + " case(s) (৳" + returnedAmount + ") remain in your main depot stock & wallet.");
+                            supRetNotif.setType("DELIVERY_RETURN_TO_DEPOT");
+                            supRetNotif.setReferenceCode((String) trip.get("dispatch_code"));
+                            supRetNotif.setReferenceId(id);
+                            notificationRepository.save(supRetNotif);
+
                             AppNotification saNotif = new AppNotification();
                             saNotif.setRecipientRole("SUPERADMIN");
                             saNotif.setRecipientUserId(1L);
@@ -1704,17 +1716,20 @@ public class DeliveryController {
                         System.err.println("[DeliveryController] Note on free package delivery: " + ex.getMessage());
                     }
 
-                    // Deduct from supplier depot stock if supplied from depot
-                    try {
-                        Optional<SupplierProfile> spOpt = supplierProfileRepository.findById(supplierId);
-                        if (spOpt.isPresent() && spOpt.get().getPrimaryDistrictId() != null) {
-                            Long distId = spOpt.get().getPrimaryDistrictId();
-                            jdbcTemplate.update(
-                                "UPDATE district_inventory SET current_stock = GREATEST(0, current_stock - ?) WHERE district_id = ? AND product_id = ?",
-                                qty, distId, prodId
-                            );
-                        }
-                    } catch (Exception ignored) {}
+                    // Deduct from supplier depot stock ONLY if not already deducted at driver delivery confirmation
+                    if (!Boolean.TRUE.equals(it.get("depot_stock_deducted"))) {
+                        it.put("depot_stock_deducted", true);
+                        try {
+                            Optional<SupplierProfile> spOpt = supplierProfileRepository.findById(supplierId);
+                            if (spOpt.isPresent() && spOpt.get().getPrimaryDistrictId() != null) {
+                                Long distId = spOpt.get().getPrimaryDistrictId();
+                                jdbcTemplate.update(
+                                    "UPDATE district_inventory SET current_stock = GREATEST(0, current_stock - ?) WHERE district_id = ? AND product_id = ?",
+                                    qty, distId, prodId
+                                );
+                            }
+                        } catch (Exception ignored) {}
+                    }
 
                     // Update stock count on the products purchased from supplier by the SO (deducted ONLY upon confirmed outlet delivery)
                     Long soId = null;

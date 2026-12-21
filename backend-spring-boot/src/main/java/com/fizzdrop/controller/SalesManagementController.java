@@ -243,23 +243,66 @@ public class SalesManagementController {
             cities = List.of(fallbackCity);
         }
 
-        // Sales Officers of this district and their specific cities
+        // Sales Officers of this district and their specific areas / PSRs
         List<Map<String, Object>> soRows = jdbcTemplate.queryForList(
                 "SELECT so.id, so.officer_code, so.name, so.email, so.phone, so.city, so.assigned_area, so.status, so.monthly_target, " +
-                "COUNT(DISTINCT o.outlet_id) AS outlet_count, " +
+                "so.district_id, " +
                 "COUNT(DISTINCT psr.id) AS psr_count " +
                 "FROM sales_officers so " +
-                "LEFT JOIN outlets o ON (o.district_id = so.district_id AND (o.area = so.assigned_area OR o.city = so.city)) " +
                 "LEFT JOIN pre_sales_officers psr ON psr.sales_officer_id = so.id " +
                 "WHERE so.asm_id = ? OR (so.asm_id IS NULL AND so.district_id = ?) " +
-                "GROUP BY so.id, so.officer_code, so.name, so.email, so.phone, so.city, so.assigned_area, so.status, so.monthly_target",
+                "GROUP BY so.id, so.officer_code, so.name, so.email, so.phone, so.city, so.assigned_area, so.status, so.monthly_target, so.district_id",
                 asm.getId(), asm.getDistrictId()
         );
 
         List<Map<String, Object>> salesOfficers = new ArrayList<>();
         for (Map<String, Object> so : soRows) {
             Long soId = ((Number) so.get("id")).longValue();
+            Long soDistrictId = so.get("district_id") != null ? ((Number) so.get("district_id")).longValue() : asm.getDistrictId();
+            String soArea = so.get("assigned_area") != null ? so.get("assigned_area").toString().trim().toLowerCase() : "";
+
+            // Compute exact outlet_count from this SO's PSR sub-routes, assigned_psr_id, sales_officer_id, or assigned_area
+            int exactOutletCount = 0;
+            try {
+                List<Map<String, Object>> soPsrs = jdbcTemplate.queryForList(
+                        "SELECT id, sub_route FROM pre_sales_officers WHERE sales_officer_id = ?",
+                        soId
+                );
+                Set<Long> psrIds = new HashSet<>();
+                Set<String> psrSubRoutes = new HashSet<>();
+                for (Map<String, Object> p : soPsrs) {
+                    if (p.get("id") != null) psrIds.add(((Number) p.get("id")).longValue());
+                    if (p.get("sub_route") != null) {
+                        for (String part : p.get("sub_route").toString().split(",")) {
+                            String trimmed = part.trim().toLowerCase();
+                            if (!trimmed.isEmpty() && !"general territory route".equals(trimmed)) {
+                                psrSubRoutes.add(trimmed);
+                            }
+                        }
+                    }
+                }
+                List<Map<String, Object>> distOutlets = jdbcTemplate.queryForList(
+                        "SELECT outlet_id, area, sub_route, assigned_psr_id FROM outlets WHERE district_id = ?",
+                        soDistrictId
+                );
+                Set<Long> matchedOutlets = new HashSet<>();
+                for (Map<String, Object> o : distOutlets) {
+                    Long oId = o.get("outlet_id") != null ? ((Number) o.get("outlet_id")).longValue() : null;
+                    if (oId == null) continue;
+                    Long oPsrId = o.get("assigned_psr_id") != null ? ((Number) o.get("assigned_psr_id")).longValue() : null;
+                    String oSub = o.get("sub_route") != null ? o.get("sub_route").toString().trim().toLowerCase() : "";
+                    String oArea = o.get("area") != null ? o.get("area").toString().trim().toLowerCase() : "";
+
+                    boolean match = (oPsrId != null && psrIds.contains(oPsrId))
+                            || (!oSub.isEmpty() && psrSubRoutes.contains(oSub))
+                            || (!soArea.isEmpty() && oArea.equals(soArea));
+                    if (match) matchedOutlets.add(oId);
+                }
+                exactOutletCount = matchedOutlets.size();
+            } catch (Exception ignored) {}
+
             Map<String, Object> soMap = new HashMap<>(so);
+            soMap.put("outlet_count", exactOutletCount);
 
             // Calculate SO Sales, Revenue, Profit & Loss
             Map<String, Object> soPerformance = calculateSoPerformance(soId);
@@ -268,8 +311,8 @@ public class SalesManagementController {
             salesOfficers.add(soMap);
         }
 
-        // SO Live Activity Stream: Whatever the SO does (stock requests, deliveries, outlet orders)
-        List<Map<String, Object>> soActivities = getSoActivitiesForDistrict(asm.getDistrictId());
+        // SO Live Activity Stream: Strictly restricted to this ASM's SOs, their suppliers, rates & outlets
+        List<Map<String, Object>> soActivities = getSoActivitiesForAsm(asm);
 
         // Product Demands in this District
         List<Map<String, Object>> productDemands = getProductDemandsForDistrict(asm.getDistrictId());
@@ -321,7 +364,7 @@ public class SalesManagementController {
         // Compile live metrics
         Map<String, Object> dMetrics = calculateDistrictMetrics(asm.getDistrictId());
         List<Map<String, Object>> productDemands = getProductDemandsForDistrict(asm.getDistrictId());
-        List<Map<String, Object>> soActivities = getSoActivitiesForDistrict(asm.getDistrictId());
+        List<Map<String, Object>> soActivities = getSoActivitiesForAsm(asm);
         List<Map<String, Object>> soSupplierSales = getSoSupplierSalesForAsm(asm);
 
         SalesManagerReport report = new SalesManagerReport();
@@ -876,6 +919,27 @@ public class SalesManagementController {
         m.put("sales_revenue", revenue);
         m.put("profit_earned", profit);
         m.put("loss_amount", refunds != null ? refunds : BigDecimal.ZERO);
+
+        List<Map<String, Object>> stockBreakdown = new ArrayList<>();
+        try {
+            stockBreakdown = jdbcTemplate.queryForList(
+                    "SELECT r.product_id, " +
+                    "COALESCE(CONCAT(p.brand, CONCAT(' ', p.flavor_variant)), CONCAT('Product #', r.product_id)) AS product_name, " +
+                    "p.brand, p.flavor_variant, p.size_volume, p.category, " +
+                    "COALESCE(SUM(CASE WHEN r.requisition_code LIKE 'SO-REQ-%' OR r.outlet_id IS NULL THEN r.quantity ELSE 0 END), 0) AS stock_req_cases, " +
+                    "COALESCE(SUM(CASE WHEN r.requisition_code NOT LIKE 'SO-REQ-%' AND r.outlet_id IS NOT NULL THEN r.quantity ELSE 0 END), 0) AS outlet_channeled_cases, " +
+                    "COALESCE(SUM(r.quantity), 0) AS total_cases, " +
+                    "ROUND(COALESCE(SUM(COALESCE(NULLIF(r.total_amount, 0), r.quantity * COALESCE(NULLIF(r.unit_price, 0), COALESCE(p.outlet_price, COALESCE(p.base_price, 0))))), 0) / NULLIF(SUM(r.quantity), 0), 2) AS unit_price, " +
+                    "COALESCE(SUM(COALESCE(NULLIF(r.total_amount, 0), r.quantity * COALESCE(NULLIF(r.unit_price, 0), COALESCE(p.outlet_price, COALESCE(p.base_price, 0))))), 0) AS total_price " +
+                    "FROM outlet_requisitions r " +
+                    "LEFT JOIN products p ON r.product_id = p.product_id " +
+                    "WHERE r.sales_officer_id = ? " +
+                    "GROUP BY r.product_id, p.brand, p.flavor_variant, p.size_volume, p.category, p.outlet_price, p.base_price " +
+                    "ORDER BY total_cases DESC, r.product_id ASC",
+                    soId
+            );
+        } catch (Exception ignored) {}
+        m.put("stock_breakdown", stockBreakdown);
         return m;
     }
 
@@ -928,34 +992,50 @@ public class SalesManagementController {
         return result;
     }
 
-    private List<Map<String, Object>> getSoActivitiesForDistrict(Long districtId) {
+    private List<Map<String, Object>> getSoActivitiesForAsm(AreaSalesManager asm) {
         List<Map<String, Object>> activities = new ArrayList<>();
+        Long asmId = asm.getId();
+        Long districtId = asm.getDistrictId();
 
-        // 1. Stock Requests & Dispatches from SO
+        // 1. Stock Requests & Dispatches from SO (strictly restricted to this ASM)
         List<Map<String, Object>> reqs = jdbcTemplate.queryForList(
                 "SELECT 'SO_REQUISITION' AS activity_type, r.id, r.requisition_code AS code, r.quantity, r.status, " +
                 "r.created_date AS activity_time, (CASE WHEN r.requisition_code LIKE 'SO-REQ-%' OR r.outlet_id IS NULL THEN true ELSE false END) AS is_so_purchase, " +
-                "CONCAT(p.brand, ' ', p.flavor_variant) AS product_name, p.brand, p.category, so.name AS so_name, so.assigned_area, so.city " +
+                "CONCAT(p.brand, ' ', p.flavor_variant) AS product_name, p.brand, p.category, p.size_volume, " +
+                "COALESCE(NULLIF(r.unit_price, 0), COALESCE(p.outlet_price, COALESCE(p.base_price, 0))) AS unit_rate, " +
+                "COALESCE(NULLIF(r.total_amount, 0), r.quantity * COALESCE(NULLIF(r.unit_price, 0), COALESCE(p.outlet_price, COALESCE(p.base_price, 0)))) AS total_amount, " +
+                "so.id AS so_id, so.name AS so_name, so.officer_code AS so_code, so.assigned_area, so.city, " +
+                "so.supplier_id, COALESCE(sp.business_name, 'Assigned Supplier') AS supplier_name, " +
+                "r.outlet_id, COALESCE(o.outlet_name, 'Direct / SO Stock') AS outlet_name, o.branch_name AS outlet_branch " +
                 "FROM outlet_requisitions r " +
                 "JOIN sales_officers so ON r.sales_officer_id = so.id " +
+                "LEFT JOIN supplier_profiles sp ON so.supplier_id = sp.id " +
+                "LEFT JOIN outlets o ON r.outlet_id = o.outlet_id " +
                 "LEFT JOIN products p ON r.product_id = p.product_id " +
-                "WHERE so.district_id = ? " +
-                "ORDER BY r.created_date DESC LIMIT 15",
-                districtId
+                "WHERE (so.asm_id = ? OR (so.asm_id IS NULL AND so.district_id = ?)) " +
+                "ORDER BY r.created_date DESC",
+                asmId, districtId
         );
         activities.addAll(reqs);
 
-        // 2. Field Orders booked by PSR under SO
+        // 2. Field Orders booked by PSR under SO (strictly restricted to this ASM)
         List<Map<String, Object>> psrOrders = jdbcTemplate.queryForList(
                 "SELECT 'OUTLET_FIELD_ORDER' AS activity_type, po.id, po.order_code AS code, po.quantity, po.status, " +
                 "po.created_at AS activity_time, false AS is_so_purchase, " +
-                "CONCAT(p.brand, ' ', p.flavor_variant) AS product_name, p.brand, p.category, so.name AS so_name, so.assigned_area, so.city " +
+                "CONCAT(p.brand, ' ', p.flavor_variant) AS product_name, p.brand, p.category, p.size_volume, " +
+                "COALESCE(NULLIF(po.unit_price, 0), COALESCE(p.outlet_price, COALESCE(p.base_price, 0))) AS unit_rate, " +
+                "COALESCE(NULLIF(po.total_amount, 0), po.quantity * COALESCE(NULLIF(po.unit_price, 0), COALESCE(p.outlet_price, COALESCE(p.base_price, 0)))) AS total_amount, " +
+                "so.id AS so_id, so.name AS so_name, so.officer_code AS so_code, so.assigned_area, so.city, " +
+                "so.supplier_id, COALESCE(sp.business_name, 'Assigned Supplier') AS supplier_name, " +
+                "po.outlet_id, COALESCE(o.outlet_name, 'Outlet') AS outlet_name, o.branch_name AS outlet_branch " +
                 "FROM psr_orders po " +
                 "JOIN sales_officers so ON po.sales_officer_id = so.id " +
+                "LEFT JOIN supplier_profiles sp ON so.supplier_id = sp.id " +
+                "LEFT JOIN outlets o ON po.outlet_id = o.outlet_id " +
                 "LEFT JOIN products p ON po.product_id = p.product_id " +
-                "WHERE so.district_id = ? " +
-                "ORDER BY po.created_at DESC LIMIT 15",
-                districtId
+                "WHERE (so.asm_id = ? OR (so.asm_id IS NULL AND so.district_id = ?)) " +
+                "ORDER BY po.created_at DESC",
+                asmId, districtId
         );
         activities.addAll(psrOrders);
 
@@ -967,8 +1047,8 @@ public class SalesManagementController {
             return t2.toString().compareTo(t1.toString());
         });
 
-        if (activities.size() > 20) {
-            return activities.subList(0, 20);
+        if (activities.size() > 50) {
+            return activities.subList(0, 50);
         }
         return activities;
     }

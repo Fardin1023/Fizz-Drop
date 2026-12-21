@@ -113,15 +113,12 @@ export const SupplierMerchandiseView: React.FC = () => {
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={fetchMerchandiseData}
-          disabled={loading}
-          className="px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer shrink-0"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>Refresh</span>
-        </button>
+        {loading && (
+          <div className="px-3.5 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold inline-flex items-center gap-1.5 shrink-0">
+            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+            <span>Loading...</span>
+          </div>
+        )}
       </div>
 
       {/* KPI Cards */}

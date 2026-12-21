@@ -380,57 +380,7 @@ export const SuperadminPsrManagement: React.FC = () => {
   }, [psrs, search, selectedPsrDropdownId, selectedOfficerFilter, selectedSupplierFilter, selectedAreaFilter, selectedStatusFilter]);
 
   return (
-    <div className="space-y-6 animate-fade-in">
-      {/* 1. Header & Overview Card (Current PSR Theme: Soft Sky Blue / Slate) */}
-      {/* Compact Single-Line PSR Header Bar (banner hidden on mobile) */}
-      <div className="flex flex-wrap items-center justify-between gap-2 md:rounded-2xl md:bg-gradient-to-r md:from-[#d6ecff] md:via-[#e8f4ff] md:to-[#f7fbff] md:px-4 md:py-2.5 md:shadow-xs md:border md:border-[#c4dde9] text-[#0F172A]">
-        <div className="hidden md:flex flex-wrap items-center gap-2">
-          <span className="font-oswald text-sm font-black uppercase tracking-wide text-[#0F172A] mr-1">
-            Pre-Sales Officers (PSR)
-          </span>
-          <div className="relative group">
-            <div
-              className="px-2.5 py-1 rounded-xl bg-white/95 border border-[#c4dde9] text-[11px] font-mono inline-flex items-center gap-1.5 cursor-default"
-              title={`Active: ${psrs.filter((p) => p.status === 'ACTIVE').length} | Inactive: ${psrs.filter((p) => p.status !== 'ACTIVE').length}`}
-            >
-              <Store className="w-3.5 h-3.5 text-[#0284c7]" />
-              <span className="text-[#334155]">Total PSRs:</span>
-              <strong className="text-[#0284c7] font-bold">{psrs.length}</strong>
-            </div>
-
-            <div
-              className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-200 absolute left-0 top-full mt-2 z-30 rounded-xl px-3 py-2 shadow-xl border border-slate-700 whitespace-nowrap text-[11px] flex items-center gap-3"
-              style={{ backgroundColor: '#0F172A', color: '#F8FAFC' }}
-            >
-              <span className="flex items-center gap-1.5 font-semibold" style={{ color: '#6EE7B7' }}>
-                <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                <span style={{ color: '#6EE7B7' }}>
-                  Active: <strong className="font-mono" style={{ color: '#A7F3D0' }}>{psrs.filter((p) => p.status === 'ACTIVE').length}</strong>
-                </span>
-              </span>
-              <span style={{ color: '#64748B' }}>|</span>
-              <span className="flex items-center gap-1.5 font-semibold" style={{ color: '#FDA4AF' }}>
-                <span className="w-2 h-2 rounded-full bg-rose-400" />
-                <span style={{ color: '#FDA4AF' }}>
-                  Inactive: <strong className="font-mono" style={{ color: '#FECDD3' }}>{psrs.filter((p) => p.status !== 'ACTIVE').length}</strong>
-                </span>
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2 shrink-0 ml-auto">
-          <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
-          <button
-            onClick={openCreateModal}
-            className="px-3.5 py-1.5 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white font-bold text-xs shadow-sm transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 shrink-0"
-          >
-            <Plus className="w-3.5 h-3.5 text-white" />
-            <span>Create New PSR Account</span>
-          </button>
-        </div>
-      </div>
-
+    <div className="space-y-4 animate-fade-in">
       {/* Global Action Notifications */}
       {successMsg && (
         <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-300 text-emerald-900 flex items-center justify-between shadow-xs animate-in fade-in">
@@ -462,221 +412,190 @@ export const SuperadminPsrManagement: React.FC = () => {
         </div>
       )}
 
-      {/* 3. Dedicated Subsection: PSR Status, Incremental ID Filter & Live Activation Console */}
-      <div className="rounded-3xl bg-white border border-[#c4dde9] p-5 shadow-xs space-y-4">
-        {/* Subsection Header with Live Stats & Active/Inactive Toggle Filters */}
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
-          <div className="hidden md:flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-[#0284c7] shrink-0" />
-            <h3 className="font-oswald text-sm font-bold uppercase tracking-wide text-[#0F172A]">
-              PSR Registry Status & Incremental Directory
-            </h3>
-            <span className="text-[10px] font-mono px-2 py-0.5 rounded-full font-bold bg-[#d6ecff] text-[#0284c7] border border-[#c4dde9]">
-              PSR-4001+
+      {/* Merged Header, View PSR Count, Filter Bar & Directory Card */}
+      <div className="rounded-2xl bg-white border border-[#c4dde9] p-3 sm:p-4 shadow-2xs space-y-3">
+        {/* Top Row: Title + Hover View Count + Status Pills + Create Button */}
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-100">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-oswald text-sm font-black uppercase tracking-wide text-[#0F172A]">
+              Pre-Sales Officers (PSR)
             </span>
-          </div>
 
-          {/* Metric Badges & Status Filter Buttons */}
-          <div className="flex flex-wrap items-center gap-1.5 bg-slate-50 p-1.5 rounded-2xl border border-slate-200 text-xs">
-            {/* ALL Filter */}
-            <button
-              type="button"
-              onClick={() => setSelectedStatusFilter('ALL')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                selectedStatusFilter === 'ALL'
-                  ? 'bg-[#0284c7] text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-              }`}
-            >
-              <span>Total PSRs:</span>
-              <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full ${
-                selectedStatusFilter === 'ALL' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-800'
-              }`}>
-                {totalPsrsCount}
-              </span>
-            </button>
-
-            {/* ACTIVE Filter */}
-            <button
-              type="button"
-              onClick={() => setSelectedStatusFilter('ACTIVE')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                selectedStatusFilter === 'ACTIVE'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'text-emerald-700 hover:text-emerald-900 hover:bg-emerald-50'
-              }`}
-            >
-              <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-              <span>Active:</span>
-              <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full ${
-                selectedStatusFilter === 'ACTIVE' ? 'bg-white/20 text-white' : 'bg-emerald-100 text-emerald-800'
-              }`}>
-                {activePsrsCount}
-              </span>
-            </button>
-
-            {/* INACTIVE Filter */}
-            <button
-              type="button"
-              onClick={() => setSelectedStatusFilter('INACTIVE')}
-              className={`px-3 py-1.5 rounded-xl font-bold transition flex items-center gap-1.5 cursor-pointer ${
-                selectedStatusFilter === 'INACTIVE'
-                  ? 'bg-slate-700 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
-              }`}
-            >
-              <span className="w-2 h-2 rounded-full bg-slate-400" />
-              <span>Inactive:</span>
-              <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded-full ${
-                selectedStatusFilter === 'INACTIVE' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-700'
-              }`}>
-                {inactivePsrsCount}
-              </span>
-            </button>
-          </div>
-        </div>
-
-        {/* Incremental ID Dropdown & Search Controls */}
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-          {/* 1. Dropdown for PSRs (with Incremental ID) */}
-          <div className="lg:col-span-2 space-y-1">
-            <label className="text-[11px] font-bold text-slate-700 flex items-center justify-between">
-              <span className="flex items-center gap-1.5">
-                <User className="w-3.5 h-3.5 text-[#0284c7]" />
-                Select PSR by Name & Incremental ID (Dropdown):
-              </span>
-              {selectedPsrDropdownId && (
-                <button
-                  type="button"
-                  onClick={() => setSelectedPsrDropdownId('')}
-                  className="text-[10px] text-red-600 hover:underline font-bold cursor-pointer"
-                >
-                  Clear Selection
-                </button>
-              )}
-            </label>
-            <select
-              value={selectedPsrDropdownId}
-              onChange={(e) => {
-                const val = e.target.value;
-                setSelectedPsrDropdownId(val);
-              }}
-              className="w-full px-3 py-2 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#0284c7] focus:outline-none font-medium text-slate-800 cursor-pointer shadow-2xs"
-            >
-              <option value="">-- All Pre-Sales Representatives (or filter by ID) --</option>
-              {psrs.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name} ({p.psr_code || `PSR-400${p.id}`}) — {p.status} ({p.assigned_area})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* 2. Incremental ID & Route Search */}
-          <div className="lg:col-span-2 space-y-1">
-            <label className="text-[11px] font-bold text-slate-700 flex items-center gap-1.5">
-              <Search className="w-3.5 h-3.5 text-[#0284c7]" />
-              Search Incremental ID (PSR-4xxx), Name, or Route:
-            </label>
-            <div className="relative">
-              <input
-                type="text"
-                placeholder="Search PSR-4001, Jony Mia, route, or sales officer..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                className="w-full pl-9 pr-8 py-2 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#0284c7] bg-slate-50 font-medium text-slate-800 shadow-2xs"
-              />
-              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              {search && (
-                <button
-                  type="button"
-                  onClick={() => setSearch('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold"
-                >
-                  ✕
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Secondary Filters: Sales Officer, Wholesale Supplier, Area */}
-        <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100">
-          <span className="text-[11px] font-bold text-slate-500 uppercase tracking-wider flex items-center gap-1">
-            <Filter className="w-3 h-3 text-slate-400" />
-            Territory Filters:
-          </span>
-
-          {/* Filter by Sales Officer */}
-          <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs">
-            <UserCheck className="w-3.5 h-3.5 text-blue-600" />
-            <select
-              value={selectedOfficerFilter}
-              onChange={(e) => setSelectedOfficerFilter(e.target.value)}
-              className="bg-transparent font-medium text-slate-700 focus:outline-none cursor-pointer"
-            >
-              <option value="ALL">All Sales Officers</option>
-              {salesOfficers.map((so) => (
-                <option key={so.id} value={so.id}>
-                  {so.name} ({so.assigned_area})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Filter by Wholesale Supplier */}
-          <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs">
-            <Building2 className="w-3.5 h-3.5 text-indigo-600" />
-            <select
-              value={selectedSupplierFilter}
-              onChange={(e) => setSelectedSupplierFilter(e.target.value)}
-              className="bg-transparent font-medium text-slate-700 focus:outline-none cursor-pointer"
-            >
-              <option value="ALL">All Suppliers</option>
-              {suppliers.map((sup) => (
-                <option key={sup.id} value={sup.id}>
-                  {sup.business_name}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* Filter by Area */}
-          {distinctAreas.length > 0 && (
-            <div className="flex items-center gap-1.5 bg-slate-50 px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs">
-              <MapPin className="w-3.5 h-3.5 text-red-500" />
-              <select
-                value={selectedAreaFilter}
-                onChange={(e) => setSelectedAreaFilter(e.target.value)}
-                className="bg-transparent font-medium text-slate-700 focus:outline-none cursor-pointer"
+            {/* Hover View Button for Total PSR Count */}
+            <div className="relative group">
+              <button
+                type="button"
+                className="px-2.5 py-1 rounded-xl bg-sky-50 hover:bg-sky-100 border border-[#c4dde9] text-[11px] font-bold text-[#0284c7] inline-flex items-center gap-1 cursor-pointer transition-colors"
               >
-                <option value="ALL">All Areas</option>
-                {distinctAreas.map((area) => (
-                  <option key={area} value={area}>
-                    {area}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
+                <Eye className="w-3.5 h-3.5 text-[#0284c7]" />
+                <span>View</span>
+              </button>
 
-          {/* Reset Filters */}
-          {(selectedOfficerFilter !== 'ALL' || selectedSupplierFilter !== 'ALL' || selectedAreaFilter !== 'ALL' || selectedStatusFilter !== 'ALL' || selectedPsrDropdownId || search) && (
+              <div
+                className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-200 absolute left-0 top-full mt-2 z-30 rounded-xl px-3 py-2 shadow-xl border border-slate-700 whitespace-nowrap text-[11px] flex items-center gap-3"
+                style={{ backgroundColor: '#0F172A', color: '#F8FAFC' }}
+              >
+                <span className="font-semibold text-sky-300">
+                  Total PSRs: <strong className="font-mono text-white">{psrs.length}</strong>
+                </span>
+                <span style={{ color: '#64748B' }}>|</span>
+                <span className="flex items-center gap-1.5 font-semibold" style={{ color: '#6EE7B7' }}>
+                  <span className="w-2 h-2 rounded-full bg-emerald-400" />
+                  <span>
+                    Active: <strong className="font-mono" style={{ color: '#A7F3D0' }}>{activePsrsCount}</strong>
+                  </span>
+                </span>
+                <span style={{ color: '#64748B' }}>|</span>
+                <span className="flex items-center gap-1.5 font-semibold" style={{ color: '#FDA4AF' }}>
+                  <span className="w-2 h-2 rounded-full bg-rose-400" />
+                  <span>
+                    Inactive: <strong className="font-mono" style={{ color: '#FECDD3' }}>{inactivePsrsCount}</strong>
+                  </span>
+                </span>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1 bg-slate-50 p-1 rounded-xl border border-slate-200 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setSelectedStatusFilter('ALL')}
+                className={`px-2 py-0.5 rounded-lg font-bold transition flex items-center gap-1 cursor-pointer ${
+                  selectedStatusFilter === 'ALL'
+                    ? 'bg-[#0284c7] text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+                }`}
+              >
+                <span>All</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSelectedStatusFilter('ACTIVE')}
+                className={`px-2 py-0.5 rounded-lg font-bold transition flex items-center gap-1 cursor-pointer ${
+                  selectedStatusFilter === 'ACTIVE'
+                    ? 'bg-emerald-600 text-white shadow-2xs'
+                    : 'text-emerald-700 hover:text-emerald-900 hover:bg-emerald-50'
+                }`}
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                <span>Active</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setSelectedStatusFilter('INACTIVE')}
+                className={`px-2 py-0.5 rounded-lg font-bold transition flex items-center gap-1 cursor-pointer ${
+                  selectedStatusFilter === 'INACTIVE'
+                    ? 'bg-slate-700 text-white shadow-2xs'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-200/60'
+                }`}
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
+                <span>Inactive</span>
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0 ml-auto">
+            {(selectedOfficerFilter !== 'ALL' || selectedSupplierFilter !== 'ALL' || selectedAreaFilter !== 'ALL' || selectedStatusFilter !== 'ALL' || selectedPsrDropdownId || search) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedOfficerFilter('ALL');
+                  setSelectedSupplierFilter('ALL');
+                  setSelectedAreaFilter('ALL');
+                  setSelectedStatusFilter('ALL');
+                  setSelectedPsrDropdownId('');
+                  setSearch('');
+                }}
+                className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-red-600 hover:bg-red-50 border border-red-200 transition cursor-pointer"
+              >
+                Reset
+              </button>
+            )}
+            <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
             <button
-              type="button"
-              onClick={() => {
-                setSelectedOfficerFilter('ALL');
-                setSelectedSupplierFilter('ALL');
-                setSelectedAreaFilter('ALL');
-                setSelectedStatusFilter('ALL');
-                setSelectedPsrDropdownId('');
-                setSearch('');
-              }}
-              className="px-2.5 py-1 rounded-lg text-xs font-bold text-red-600 hover:bg-red-50 transition cursor-pointer"
+              onClick={openCreateModal}
+              className="px-3.5 py-1.5 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white font-bold text-xs shadow-sm transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 shrink-0"
             >
-              Reset All Filters
+              <Plus className="w-3.5 h-3.5 text-white" />
+              <span>Create New PSR Account</span>
             </button>
-          )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2">
+          <div className="relative sm:col-span-2 lg:col-span-2">
+            <input
+              type="text"
+              placeholder="Search PSR-4001, name, route, SO..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="w-full pl-8 pr-7 py-1.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-[#0284c7] bg-slate-50 font-medium text-slate-800"
+            />
+            <Search className="w-3.5 h-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400" />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 text-xs font-bold cursor-pointer"
+              >
+                ✕
+              </button>
+            )}
+          </div>
+
+          <select
+            value={selectedPsrDropdownId}
+            onChange={(e) => setSelectedPsrDropdownId(e.target.value)}
+            className="w-full px-2.5 py-1.5 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#0284c7] focus:outline-none font-medium text-slate-800 cursor-pointer"
+          >
+            <option value="">All PSRs (ID)</option>
+            {psrs.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} ({p.psr_code || `PSR-400${p.id}`})
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={selectedOfficerFilter}
+            onChange={(e) => setSelectedOfficerFilter(e.target.value)}
+            className="w-full px-2.5 py-1.5 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#0284c7] focus:outline-none font-medium text-slate-700 cursor-pointer"
+          >
+            <option value="ALL">All Sales Officers</option>
+            {salesOfficers.map((so) => (
+              <option key={so.id} value={so.id}>
+                {so.name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={selectedSupplierFilter}
+            onChange={(e) => setSelectedSupplierFilter(e.target.value)}
+            className="w-full px-2.5 py-1.5 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#0284c7] focus:outline-none font-medium text-slate-700 cursor-pointer"
+          >
+            <option value="ALL">All Suppliers</option>
+            {suppliers.map((sup) => (
+              <option key={sup.id} value={sup.id}>
+                {sup.business_name}
+              </option>
+            ))}
+          </select>
+
+          <select
+            value={selectedAreaFilter}
+            onChange={(e) => setSelectedAreaFilter(e.target.value)}
+            className="w-full px-2.5 py-1.5 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:border-[#0284c7] focus:outline-none font-medium text-slate-700 cursor-pointer"
+          >
+            <option value="ALL">All Areas</option>
+            {distinctAreas.map((area) => (
+              <option key={area} value={area}>
+                {area}
+              </option>
+            ))}
+          </select>
         </div>
 
         {/* Selected / Highlighted PSR Quick Action Card */}
@@ -794,7 +713,6 @@ export const SuperadminPsrManagement: React.FC = () => {
                 <tr>
                   <th className="p-3">PSR Code</th>
                   <th className="p-3">Representative Name</th>
-                  <th className="p-3">Contact Info</th>
                   <th className="p-3">Assigned Sales Officer</th>
                   <th className="p-3">Allocated Supplier</th>
                   <th className="p-3">Territory Area</th>
@@ -804,8 +722,9 @@ export const SuperadminPsrManagement: React.FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {filteredPsrs.map((psr) => {
+                {filteredPsrs.map((psr, idx) => {
                   const isActive = psr.status === 'ACTIVE';
+                  const isLastRow = idx >= filteredPsrs.length - 2 && filteredPsrs.length > 2;
                   return (
                     <tr key={psr.id} className="hover:bg-slate-50/70 transition">
                       <td className="p-3">
@@ -815,23 +734,33 @@ export const SuperadminPsrManagement: React.FC = () => {
                       </td>
 
                       <td className="p-3">
-                        <div className="font-bold text-slate-900 text-sm">{psr.name}</div>
+                        <div className="relative inline-block group">
+                          <div className="font-bold text-slate-900 text-sm underline decoration-dotted decoration-slate-400 underline-offset-4 cursor-help">
+                            {psr.name}
+                          </div>
+                          <div
+                            className={`absolute left-0 ${
+                              isLastRow ? 'bottom-full mb-1.5' : 'top-full mt-1.5'
+                            } z-40 w-64 rounded-xl bg-white text-slate-900 p-3 shadow-xl border border-slate-300 opacity-0 pointer-events-none group-hover:opacity-100 group-hover:pointer-events-auto transition-all duration-150 space-y-1.5`}
+                          >
+                            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-600">
+                              Contact &amp; Login Details
+                            </div>
+                            <div className="font-mono text-[11px] font-semibold text-slate-900 flex items-center gap-1.5">
+                              <Mail className="w-3 h-3 shrink-0 text-emerald-700" />
+                              <span className="truncate">{psr.email || `${psr.psr_code.toLowerCase()}@fizzdrop.com`}</span>
+                            </div>
+                            <div className="font-mono text-[11px] font-semibold text-slate-800 flex items-center gap-1.5">
+                              <Phone className="w-3 h-3 shrink-0 text-blue-700" />
+                              <span>{psr.phone}</span>
+                            </div>
+                          </div>
+                        </div>
                         {psr.notes && (
                           <div className="text-[10px] text-slate-400 italic max-w-xs truncate" title={psr.notes}>
                             {psr.notes}
                           </div>
                         )}
-                      </td>
-
-                      <td className="p-3 space-y-0.5">
-                        <div className="flex items-center gap-1.5 text-slate-700 font-medium">
-                          <Phone className="w-3 h-3 text-slate-400" />
-                          <span>{psr.phone}</span>
-                        </div>
-                        <div className="flex items-center gap-1.5 text-slate-400 text-[11px]">
-                          <Mail className="w-3 h-3 text-slate-300" />
-                          <span>{psr.email}</span>
-                        </div>
                       </td>
 
                       <td className="p-3">
@@ -982,9 +911,9 @@ export const SuperadminPsrManagement: React.FC = () => {
               )}
 
               {errorMsg && (
-                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
-                  <span>{errorMsg}</span>
+                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-red-800 flex items-start gap-2 overflow-hidden">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-red-600 mt-0.5" />
+                  <span className="break-words min-w-0 flex-1">{errorMsg}</span>
                 </div>
               )}
 

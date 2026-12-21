@@ -510,6 +510,12 @@ export const DeliveryTeamPortal: React.FC = () => {
       const data = await res.json();
       if (res.ok && data.success) {
         setSuccessMsg(data.message || `Confirmed ${qty} cases of ${item.product_name}!`);
+        try {
+          const ch = new BroadcastChannel('fizzdrop_realtime_events');
+          ch.postMessage({ type: 'FLEET_STOP_DELIVERED', tripId: targetDispatchId, outlet_id: outletId });
+          ch.postMessage({ type: 'SUPPLIER_WALLET_UPDATED' });
+          ch.close();
+        } catch {}
         fetchPortalData();
       } else {
         setErrorMsg(data.message || 'Failed to confirm product delivery.');

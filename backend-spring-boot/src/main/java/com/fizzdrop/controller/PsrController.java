@@ -82,9 +82,21 @@ public class PsrController {
     @PostMapping
     public ResponseEntity<?> createPsr(@RequestBody Map<String, Object> req) {
         try {
-            String name = (String) req.get("name");
-            String phone = (String) req.get("phone");
-            String email = (String) req.get("email");
+            String name = req.get("name") != null ? req.get("name").toString().trim() : "";
+            String phone = req.get("phone") != null ? req.get("phone").toString().trim() : "";
+            String email = req.get("email") != null ? req.get("email").toString().trim() : "";
+            if (name.isEmpty() || email.isEmpty()) {
+                return ResponseEntity.badRequest().body(ApiResponse.fail("Name and email address are required."));
+            }
+            Integer existingEmailCount = jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM pre_sales_officers WHERE LOWER(email) = LOWER(?)",
+                    Integer.class, email
+            );
+            if (existingEmailCount != null && existingEmailCount > 0) {
+                return ResponseEntity.badRequest().body(
+                        ApiResponse.fail("A PSR account with email '" + email + "' already exists. Please use a different email address.")
+                );
+            }
             Long salesOfficerId = null;
             if (req.containsKey("sales_officer_id") && req.get("sales_officer_id") != null && !req.get("sales_officer_id").toString().trim().isEmpty()) {
                 try {
@@ -148,7 +160,17 @@ public class PsrController {
 
             return ResponseEntity.status(HttpStatus.CREATED).body(psr);
         } catch (Exception e) {
-            return ResponseEntity.badRequest().body(ApiResponse.fail("Failed to create PSR: " + e.getMessage()));
+            String msg = e.getMessage() != null ? e.getMessage() : "Unexpected error";
+            if (msg.contains("ORA-00001") || msg.toLowerCase().contains("unique constraint")) {
+                if (msg.toUpperCase().contains("EMAIL")) {
+                    return ResponseEntity.badRequest().body(ApiResponse.fail("A PSR account with this email address already exists. Please use a different email."));
+                }
+                if (msg.toUpperCase().contains("PSR_CODE")) {
+                    return ResponseEntity.badRequest().body(ApiResponse.fail("A PSR account with this PSR code already exists. Please try again."));
+                }
+                return ResponseEntity.badRequest().body(ApiResponse.fail("A PSR account with these details already exists."));
+            }
+            return ResponseEntity.badRequest().body(ApiResponse.fail("Failed to create PSR: " + msg));
         }
     }
 
