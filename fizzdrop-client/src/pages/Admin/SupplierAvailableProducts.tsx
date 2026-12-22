@@ -1,6 +1,6 @@
 import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import React, { useState, useEffect } from 'react';
-import { formatOunces } from '../../utils/formatOunces';
+import { formatOunces, getBottlesPerCase } from '../../utils/formatOunces';
 import {
   Package,
   Search,
@@ -151,7 +151,15 @@ export const SupplierAvailableProducts: React.FC<SupplierAvailableProductsProps>
   });
 
   const totalCentralCases = products.reduce((sum, p) => sum + (p.central_stock || p.total_stock || 0), 0);
+  const totalCentralBottles = products.reduce(
+    (sum, p) => sum + (p.central_stock || p.total_stock || 0) * getBottlesPerCase(p.size_volume, (p as any).bottles_per_case),
+    0
+  );
   const totalSupplierCases = products.reduce((sum, p) => sum + (p.supplier_stock || 0), 0);
+  const totalSupplierBottles = products.reduce(
+    (sum, p) => sum + (p.supplier_stock || 0) * getBottlesPerCase(p.size_volume, (p as any).bottles_per_case),
+    0
+  );
 
   return (
     <div className="space-y-4">
@@ -249,6 +257,9 @@ export const SupplierAvailableProducts: React.FC<SupplierAvailableProductsProps>
             <span className="text-2xl font-black font-oswald text-emerald-900 mt-1 block">
               {totalSupplierCases.toLocaleString()} <span className="text-xs font-sans font-bold text-emerald-700">cases</span>
             </span>
+            <span className="text-[11px] font-mono font-bold text-emerald-800 block">
+              {totalSupplierBottles.toLocaleString()} bottles
+            </span>
             <span className="text-[11px] text-emerald-700/90">Physical inventory across your depots</span>
           </div>
           <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center border border-emerald-300">
@@ -264,6 +275,9 @@ export const SupplierAvailableProducts: React.FC<SupplierAvailableProductsProps>
             </span>
             <span className="text-2xl font-black font-oswald text-indigo-700 mt-1 block">
               {totalCentralCases.toLocaleString()} <span className="text-xs font-sans font-bold text-indigo-500">cases</span>
+            </span>
+            <span className="text-[11px] font-mono font-bold text-indigo-600 block">
+              {totalCentralBottles.toLocaleString()} bottles
             </span>
             <span className="text-[11px] text-slate-500">Available from Superadmin</span>
           </div>
@@ -507,6 +521,9 @@ export const SupplierAvailableProducts: React.FC<SupplierAvailableProductsProps>
                               <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
                               {p.supplier_stock!.toLocaleString()} cases
                             </span>
+                            <span className="text-[10px] font-mono font-bold text-emerald-700">
+                              ({(p.supplier_stock! * getBottlesPerCase(p.size_volume, (p as any).bottles_per_case)).toLocaleString()} bottles)
+                            </span>
                             {p.depot_breakdown && p.depot_breakdown.some((d) => d.stock > 0) && (
                               <div className="flex flex-wrap gap-1 justify-center max-w-[190px]">
                                 {p.depot_breakdown
@@ -547,6 +564,9 @@ export const SupplierAvailableProducts: React.FC<SupplierAvailableProductsProps>
                           }`}
                         >
                           {centralStock.toLocaleString()} cases
+                        </span>
+                        <span className="text-[10px] font-mono font-bold text-indigo-700 block mt-0.5">
+                          ({(centralStock * getBottlesPerCase(p.size_volume, (p as any).bottles_per_case)).toLocaleString()} bottles)
                         </span>
                         <span className="text-[9px] font-mono text-slate-400 block mt-0.5">
                           {isAvailable ? 'In Central Warehouse' : 'Awaiting Superadmin Restock'}

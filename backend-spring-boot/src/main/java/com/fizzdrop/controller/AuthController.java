@@ -223,15 +223,26 @@ public class AuthController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(ApiResponse.fail("Invalid PSR password."));
         }
 
-        // 5. Regional Sales Manager / RSM (by incremental code e.g. RSM-DHA-01 or email)
+        // 5. Regional Sales Manager / RSM (by incremental code e.g. RSM-DHA-01, RSM-1, or email)
         try {
             List<Map<String, Object>> rsmRows = jdbcTemplate.queryForList(
                 "SELECT id, code, name, email, phone, division, target_sales FROM regional_sales_managers WHERE LOWER(TRIM(code)) = ? OR LOWER(TRIM(email)) = ?",
                 identifier, identifier
             );
+            if (rsmRows.isEmpty() && identifier.matches("^rsm-\\d+$")) {
+                Long parsedId = Long.parseLong(identifier.substring(4));
+                rsmRows = jdbcTemplate.queryForList(
+                    "SELECT id, code, name, email, phone, division, target_sales FROM regional_sales_managers WHERE id = ?",
+                    parsedId
+                );
+            }
             if (!rsmRows.isEmpty()) {
                 Map<String, Object> rsm = rsmRows.get(0);
-                boolean matches = "Password123!".equals(password) || "Rsm123!".equals(password) || "admin123".equals(password);
+                boolean matches = "Password123!".equals(password)
+                        || "Rsm123!".equals(password)
+                        || "password123".equalsIgnoreCase(password)
+                        || "rsm123".equalsIgnoreCase(password)
+                        || "admin123".equals(password);
                 if (matches) {
                     Long rsmId = ((Number) rsm.get("id")).longValue();
                     String rsmEmail = rsm.get("email") != null ? rsm.get("email").toString() : identifier;

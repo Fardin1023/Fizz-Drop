@@ -617,7 +617,7 @@ public class TradeOfferController {
             boolean isMerch = "MERCHANDISE".equalsIgnoreCase(offer.getFreeItemType());
             String freeRewardText = isMerch
                     ? (offer.getFreeQuantityCases() + " free gift(s) (" + offer.getFreeProductName() + ")")
-                    : (offer.getFreeQuantityCases() + " case(s) of " + offer.getFreeProductName());
+                    : (offer.getFreeQuantityCases() + " bottle(s) of " + offer.getFreeProductName());
 
             AppNotification notif = new AppNotification();
             notif.setRecipientRole("OUTLET");

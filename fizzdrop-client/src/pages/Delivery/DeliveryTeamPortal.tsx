@@ -37,6 +37,7 @@ import { cleanOutletDisplayName } from '../../utils/franchiseUtils';
 import { formatTotalOunces } from '../../utils/formatOunces';
 import { useAuth } from '../../context/AuthContext';
 import AdminLogin from '../Admin/AdminLogin';
+import { DeliverySidebarNav, type DeliverySection } from './DeliverySidebarNav';
 
 export const DeliveryTeamPortal: React.FC = () => {
   const { isAuthenticated, isDelivery, isSupplier, isSuperadmin, isLoading, logout } = useAuth();
@@ -54,6 +55,7 @@ export const DeliveryTeamPortal: React.FC = () => {
   const [trips, setTrips] = useState<VehicleDispatch[]>([]);
   const [activeTrip, setActiveTrip] = useState<VehicleDispatch | null>(null);
   const [isAllInOne, setIsAllInOne] = useState<boolean>(true);
+  const [activeSection, setActiveSection] = useState<DeliverySection>('dashboard');
   const [mobileTab, setMobileTab] = useState<'manifest' | 'history' | 'crew' | 'support'>('manifest');
   const [isSupportModalOpen, setIsSupportModalOpen] = useState<boolean>(false);
   const crewSectionRef = useRef<HTMLDivElement | null>(null);
@@ -784,14 +786,6 @@ export const DeliveryTeamPortal: React.FC = () => {
       <header className="sticky top-0 z-40 bg-[#8DBCC7] border-b border-[#73a7b3] px-4 py-3 shadow-xs">
         <div className="max-w-4xl mx-auto flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
-            <Link
-              to="/"
-              className="p-2 rounded-xl bg-[#A4CCD9] hover:bg-[#C4E1E6] text-[#0F172A] border border-[#73a7b3] transition-colors cursor-pointer"
-              title="Return to Home"
-            >
-              <ArrowLeft className="w-4 h-4" />
-            </Link>
-
             <div className="w-9 h-9 rounded-2xl bg-[#0F172A] flex items-center justify-center shadow-xs text-[#EBFFD8]">
               <Truck className="w-5 h-5" />
             </div>
@@ -828,8 +822,25 @@ export const DeliveryTeamPortal: React.FC = () => {
         </div>
       </header>
 
-      {/* Main Container */}
-      <main className="max-w-4xl mx-auto p-4 sm:p-6 pb-24 md:pb-6 w-full flex-1 space-y-4 sm:space-y-5">
+      {/* Main Layout with Responsive Sidenavbar + Content */}
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 pb-24 md:pb-8 w-full flex-1 flex flex-col md:flex-row gap-4 sm:gap-6">
+        <DeliverySidebarNav
+          activeSection={activeSection}
+          onSectionChange={(sec) => {
+            setActiveSection(sec);
+            setMobileTab(sec === 'dashboard' ? 'manifest' : sec === 'previous-orders' ? 'history' : 'crew');
+          }}
+          teamName={team?.team_name}
+          driverName={team?.driver_name}
+          vehicleRegNo={team?.vehicle_registration_no || regNo}
+          counts={{
+            currentOrders: activeTrips.length,
+            previousOrders: completedTrips.length,
+          }}
+          onLogout={logout}
+        />
+
+      <main className="flex-1 min-w-0 w-full space-y-4 sm:space-y-5">
         {/* Alerts */}
         {successMsg && (
           <div className="p-3.5 rounded-2xl bg-[#EBFFD8] border border-[#8DBCC7] text-[#14532D] text-xs font-semibold flex items-center justify-between">
@@ -850,8 +861,8 @@ export const DeliveryTeamPortal: React.FC = () => {
           </div>
         )}
 
-        {/* Vehicle & Team Profile Card */}
-        {team && (
+        {/* Vehicle & Team Profile Card (Section 3: Vehicle & Crew) */}
+        {activeSection === 'crew' && team && (
           <div
             ref={crewSectionRef}
             className="p-4 sm:p-5 rounded-3xl bg-white border border-[#A4CCD9] shadow-xs space-y-3 relative overflow-hidden"
@@ -932,6 +943,7 @@ export const DeliveryTeamPortal: React.FC = () => {
           </div>
         )}
 
+        {activeSection === 'dashboard' && (
         <div ref={manifestSectionRef} className="space-y-4">
 
         {/* Multi-Trip / Manifest Selector when team has multiple active runs */}
@@ -1054,7 +1066,7 @@ export const DeliveryTeamPortal: React.FC = () => {
                   <span>Stocks Loaded / Assigned on Truck</span>
                 </span>
                 <span className="text-xs font-mono font-bold text-[#164E63] bg-[#EBFFD8] px-2.5 py-1 rounded-lg border border-[#8DBCC7]">
-                  {effectiveTrip.total_cases} Total Cases{totalFreeCases > 0 ? ` (+${totalFreeCases} Free)` : ''}
+                  {effectiveTrip.total_cases} Total Cases{totalFreeCases > 0 ? ` (+${totalFreeCases} Free Bottles)` : ''}
                 </span>
               </div>
 
@@ -1074,7 +1086,7 @@ export const DeliveryTeamPortal: React.FC = () => {
                       <span className="truncate">{freeCargo.brand}</span>
                     </span>
                     <span className="font-mono text-xs font-black px-2 py-0.5 rounded-md bg-amber-200 text-amber-950 border border-amber-400 shrink-0">
-                      +{freeCargo.cases} FREE
+                      +{freeCargo.cases} FREE BTL
                     </span>
                   </div>
                 ))}
@@ -1108,7 +1120,7 @@ export const DeliveryTeamPortal: React.FC = () => {
                     className="w-4 h-4 rounded text-[#164E63] focus:ring-[#8DBCC7] bg-white border-[#8DBCC7] cursor-pointer"
                   />
                   <span>
-                    I confirm this delivery order and that all <strong className="text-[#0F172A] font-bold">{effectiveTrip.total_cases} beverage cases{totalFreeCases > 0 ? ` + ${totalFreeCases} free cases` : ''}</strong> have been inspected and boarded on vehicle.
+                    I confirm this delivery order and that all <strong className="text-[#0F172A] font-bold">{effectiveTrip.total_cases} beverage cases{totalFreeCases > 0 ? ` + ${totalFreeCases} free bottles` : ''}</strong> have been inspected and boarded on vehicle.
                   </span>
                 </label>
 
@@ -1226,6 +1238,7 @@ export const DeliveryTeamPortal: React.FC = () => {
             {/* ======================================================== */}
             {/* STEP 3: OUTLET STOPS & QUANTITY CONFIRMATION CHECKLIST  */}
             {/* ======================================================== */}
+            {effectiveTrip.status !== 'DISPATCHED' && (
             <div className="space-y-3 pt-2">
               <div className="flex items-center justify-between">
                 <h4 className="font-oswald text-sm font-bold uppercase tracking-wider text-[#0F172A] flex items-center gap-2">
@@ -1412,7 +1425,7 @@ export const DeliveryTeamPortal: React.FC = () => {
                                 return freeSum > 0 ? <span className="ml-1 text-xs text-amber-800">(+{freeSum} Free)</span> : null;
                               })()}
                             </span>
-                            {!isCancelled && !isConfirmedByOutlet && !isOfferDenied && (
+                            {effectiveTrip.status === 'DELIVERING' && !isCancelled && !isConfirmedByOutlet && !isOfferDenied && (
                               <div className="mt-1.5">
                                 <button
                                   type="button"
@@ -1708,56 +1721,58 @@ export const DeliveryTeamPortal: React.FC = () => {
                 </div>
               )}
             </div>
+            )}
           </div>
         ) : (
-          /* Front Page Cleared: Ready for New Deliveries */
-          <div className="space-y-3">
-            <div className="p-6 sm:p-10 text-center bg-white rounded-3xl border border-[#8DBCC7] shadow-xs space-y-4">
-              <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full bg-[#EBFFD8] border-2 border-emerald-600 flex items-center justify-center mx-auto text-[#14532D] shadow-sm">
-                <Check className="w-7 h-7 sm:w-8 sm:h-8 text-emerald-700 stroke-[2.5]" />
+          /* Front Page Cleared: Compact Ready for New Deliveries */
+          <div className="space-y-2.5">
+            <div className="p-4 sm:px-5 sm:py-4 bg-white rounded-2xl border border-[#8DBCC7] shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-full bg-[#EBFFD8] border border-emerald-600 flex items-center justify-center shrink-0 text-[#14532D]">
+                  <Check className="w-5 h-5 text-emerald-700 stroke-[2.5]" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="font-oswald text-base font-bold text-[#0F172A]">
+                      All Route Deliveries Completed!
+                    </h3>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold uppercase bg-[#EBFFD8] text-[#14532D] border border-[#8DBCC7]">
+                      Ready
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[#334155] truncate">
+                    Vehicle <strong className="text-[#0F172A] font-mono">{team?.vehicle_registration_no}</strong> finished its assigned runs. Awaiting new dispatches.
+                  </p>
+                </div>
               </div>
 
-              <div className="space-y-1.5">
-                <span className="px-3 py-1 rounded-full text-[11px] font-mono font-bold uppercase bg-[#EBFFD8] text-[#14532D] border border-[#8DBCC7] inline-flex items-center gap-1">
-                  <Check className="w-3 h-3" />
-                  <span>READY FOR NEW DELIVERIES</span>
+              <div className="flex items-center gap-2 shrink-0 text-[11px]">
+                <span className="px-2.5 py-1 rounded-xl bg-[#EBFFD8]/60 border border-[#8DBCC7] text-[#14532D] font-bold inline-flex items-center gap-1">
+                  <Truck className="w-3 h-3 shrink-0" />
+                  <span>Available</span>
                 </span>
-                <h3 className="font-oswald text-xl font-bold text-[#0F172A]">
-                  All Route Deliveries Completed!
-                </h3>
-                <p className="text-xs text-[#334155] max-w-lg mx-auto leading-relaxed font-medium">
-                  Vehicle <strong className="text-[#0F172A] font-mono">{team?.vehicle_registration_no}</strong> has finished its assigned runs. Awaiting new dispatches from the Supplier.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-2 sm:flex sm:items-center sm:justify-center gap-2 sm:gap-3 pt-1 text-xs">
-                <span className="px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-xl bg-[#EBFFD8]/60 border border-[#8DBCC7] text-[#14532D] font-bold flex items-center justify-center gap-1.5 truncate">
-                  <Truck className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">Status: Available</span>
-                </span>
-                <span className="px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-xl bg-[#EBFFD8] border border-[#8DBCC7] text-[#14532D] font-bold flex items-center justify-center gap-1.5 truncate">
-                  <Check className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">{completedTrips.length} Completed {completedTrips.length === 1 ? 'Run' : 'Runs'}</span>
+                <span className="px-2.5 py-1 rounded-xl bg-[#EBFFD8] border border-[#8DBCC7] text-[#14532D] font-bold inline-flex items-center gap-1">
+                  <Check className="w-3 h-3 shrink-0" />
+                  <span>{completedTrips.length} Completed</span>
                 </span>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => fetchPortalData(currentRegNoRef.current)}
-              disabled={loading}
-              className="w-full py-2.5 px-4 rounded-xl bg-white hover:bg-[#EBFFD8] text-[#0F172A] border border-[#8DBCC7] font-bold text-xs flex items-center justify-center gap-2 shadow-2xs transition-all cursor-pointer active:scale-[0.99] disabled:opacity-60"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-              <span>Refresh for New Orders</span>
-            </button>
+            {loading && (
+              <div className="w-full py-2 px-4 rounded-xl bg-white text-[#0F172A] border border-[#8DBCC7] font-bold text-xs flex items-center justify-center gap-2 shadow-2xs">
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                <span>Refreshing Orders...</span>
+              </div>
+            )}
           </div>
         )}
         </div>
+        )}
 
         {/* ======================================================== */}
         {/* COMPLETED DELIVERIES & TRIP HISTORY ARCHIVE SECTION      */}
         {/* ======================================================== */}
+        {activeSection === 'previous-orders' && (
         <div
           ref={historySectionRef}
           className="p-4 sm:p-5 rounded-3xl bg-white border border-[#A4CCD9] shadow-xs space-y-4"
@@ -1785,7 +1800,20 @@ export const DeliveryTeamPortal: React.FC = () => {
 
             {completedTrips.length > 0 && (
               <span className="text-[11px] sm:text-xs font-mono font-bold text-[#14532D] bg-[#EBFFD8] px-2.5 sm:px-3 py-1 rounded-full sm:rounded-xl border border-[#8DBCC7] shrink-0">
-                Total Delivered: {completedTrips.reduce((acc, t) => acc + (t.total_cases || 0), 0)} Cases
+                Total Delivered:{' '}
+                {completedTrips.reduce((acc, t) => {
+                  const arr = Array.isArray(t.items) ? t.items : [];
+                  if (arr.length === 0) return acc + Number(t.total_cases || 0);
+                  return (
+                    acc +
+                    arr.reduce((sum: number, it: any) => {
+                      const st = String(it.stop_status || '').toUpperCase();
+                      if (st === 'CANCELLED' || st === 'OFFER_DENIED') return sum;
+                      return sum + Number(it.driver_delivered_cases ?? it.assigned_cases ?? it.demanded_cases ?? 0);
+                    }, 0)
+                  );
+                }, 0)}{' '}
+                Cases
               </span>
             )}
           </div>
@@ -1806,6 +1834,14 @@ export const DeliveryTeamPortal: React.FC = () => {
                 const distinctOutlets = Array.from(new Set(itemsList.map((it: any) => it.outlet_id))).length;
                 const deliveredOutlets = Array.from(new Set(itemsList.filter((it: any) => it.delivery_status === 'DELIVERED').map((it: any) => it.outlet_id))).length;
                 const deliveredDate = trip.delivered_at || trip.updated_at || trip.dispatched_at;
+                const actualSuppliedCases =
+                  itemsList.length === 0
+                    ? Number(trip.total_cases || 0)
+                    : itemsList.reduce((sum: number, it: any) => {
+                        const st = String(it.stop_status || '').toUpperCase();
+                        if (st === 'CANCELLED' || st === 'OFFER_DENIED') return sum;
+                        return sum + Number(it.driver_delivered_cases ?? it.assigned_cases ?? it.demanded_cases ?? 0);
+                      }, 0);
 
                 return (
                   <div
@@ -1837,7 +1873,7 @@ export const DeliveryTeamPortal: React.FC = () => {
                           </span>
                           <span className="flex items-center gap-1 truncate">
                             <Boxes className="w-3.5 h-3.5 text-[#164E63] shrink-0" />
-                            <span className="truncate">{trip.total_cases} Cases Supplied</span>
+                            <span className="truncate">{actualSuppliedCases} Cases Supplied</span>
                           </span>
                           <span className="flex items-center gap-1 truncate">
                             <Store className="w-3.5 h-3.5 text-[#164E63] shrink-0" />
@@ -1925,7 +1961,9 @@ export const DeliveryTeamPortal: React.FC = () => {
             </div>
           )}
         </div>
+        )}
       </main>
+      </div>
 
       {/* MODAL: Offer Onboarded Stock to Nearby Outlets */}
       {isOfferModalOpen && (
@@ -2053,48 +2091,51 @@ export const DeliveryTeamPortal: React.FC = () => {
           <button
             type="button"
             onClick={() => {
+              setActiveSection('dashboard');
               setMobileTab('manifest');
               manifestSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
             }}
             className={`relative flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-colors cursor-pointer ${
-              mobileTab === 'manifest' ? 'text-[#0F172A]' : 'text-[#475569]'
+              activeSection === 'dashboard' ? 'text-[#0F172A]' : 'text-[#475569]'
             }`}
           >
-            {mobileTab === 'manifest' && (
+            {activeSection === 'dashboard' && (
               <span className="absolute top-0 inset-x-4 h-0.5 bg-[#0F172A] rounded-b-full" />
             )}
             <Truck className="w-5 h-5" />
-            <span>Manifest</span>
+            <span>Dashboard</span>
           </button>
 
           <button
             type="button"
             onClick={() => {
+              setActiveSection('previous-orders');
               setMobileTab('history');
               historySectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
             }}
             className={`relative flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-colors cursor-pointer ${
-              mobileTab === 'history' ? 'text-[#0F172A]' : 'text-[#475569]'
+              activeSection === 'previous-orders' ? 'text-[#0F172A]' : 'text-[#475569]'
             }`}
           >
-            {mobileTab === 'history' && (
+            {activeSection === 'previous-orders' && (
               <span className="absolute top-0 inset-x-4 h-0.5 bg-[#0F172A] rounded-b-full" />
             )}
             <History className="w-5 h-5" />
-            <span>Trip History</span>
+            <span>Previous Orders</span>
           </button>
 
           <button
             type="button"
             onClick={() => {
+              setActiveSection('crew');
               setMobileTab('crew');
               crewSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
             }}
             className={`relative flex flex-col items-center justify-center gap-1 text-[11px] font-bold transition-colors cursor-pointer ${
-              mobileTab === 'crew' ? 'text-[#0F172A]' : 'text-[#475569]'
+              activeSection === 'crew' ? 'text-[#0F172A]' : 'text-[#475569]'
             }`}
           >
-            {mobileTab === 'crew' && (
+            {activeSection === 'crew' && (
               <span className="absolute top-0 inset-x-4 h-0.5 bg-[#0F172A] rounded-b-full" />
             )}
             <Users className="w-5 h-5" />

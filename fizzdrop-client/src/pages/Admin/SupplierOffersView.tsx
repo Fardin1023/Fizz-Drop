@@ -415,7 +415,7 @@ export const SupplierOffersView: React.FC<SupplierOffersViewProps> = ({
                         )}
                         <div>
                           <span className="text-[10px] font-extrabold uppercase px-1.5 py-0.5 bg-emerald-600 text-white rounded-sm shadow-xs">
-                            {offer.free_quantity_cases} BONUS CASE(S)
+                            {offer.free_quantity_cases} FREE BOTTLE(S)
                           </span>
                           <p className="text-xs font-bold text-emerald-950 mt-0.5">
                             {offer.free_product_name}

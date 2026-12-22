@@ -163,6 +163,37 @@ public class SalesManagementController {
                     : 0;
             card.put("achievement_percentage", Math.min(100, Math.max(0, dAchievement)));
 
+            // Sales Officers under this ASM and cases sold by each SO
+            List<Map<String, Object>> asmSoList = new ArrayList<>();
+            try {
+                List<Map<String, Object>> soRows = jdbcTemplate.queryForList(
+                        "SELECT id, officer_code, name, assigned_area FROM sales_officers " +
+                        "WHERE asm_id = ? OR (asm_id IS NULL AND district_id = ?) ORDER BY officer_code ASC",
+                        asm.getId(), asm.getDistrictId()
+                );
+                for (Map<String, Object> soRow : soRows) {
+                    Long soId = ((Number) soRow.get("id")).longValue();
+                    Integer reqSold = jdbcTemplate.queryForObject(
+                            "SELECT COALESCE(SUM(quantity), 0) FROM outlet_requisitions WHERE sales_officer_id = ? AND requisition_code NOT LIKE 'SO-REQ-%' AND outlet_id IS NOT NULL",
+                            Integer.class, soId
+                    );
+                    Integer psrSold = jdbcTemplate.queryForObject(
+                            "SELECT COALESCE(SUM(quantity), 0) FROM psr_orders WHERE sales_officer_id = ? AND status != 'CANCELLED'",
+                            Integer.class, soId
+                    );
+                    int casesSold = Math.max(reqSold != null ? reqSold : 0, psrSold != null ? psrSold : 0);
+                    Map<String, Object> soSummary = new HashMap<>();
+                    soSummary.put("id", soId);
+                    soSummary.put("officer_code", soRow.get("officer_code"));
+                    soSummary.put("name", soRow.get("name"));
+                    soSummary.put("assigned_area", soRow.get("assigned_area"));
+                    soSummary.put("cases_sold", casesSold);
+                    asmSoList.add(soSummary);
+                }
+            } catch (Exception ignored) {}
+            card.put("so_count", asmSoList.size());
+            card.put("sales_officers", asmSoList);
+
             // Latest report for this ASM
             List<SalesManagerReport> asmReports = reportRepository.findByAsmIdOrderBySubmittedAtDesc(asm.getId());
             card.put("reports_count", asmReports.size());

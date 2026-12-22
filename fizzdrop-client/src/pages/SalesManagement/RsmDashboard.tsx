@@ -39,6 +39,7 @@ import rsmLogo from '../../assets/img/rsm-logo.jpg';
 import DeliveryFleetMap, { type VehicleDispatch } from '../../components/Map/DeliveryFleetMap';
 import { useAuth } from '../../context/AuthContext';
 import AdminLogin from '../Admin/AdminLogin';
+import { RsmSidebarNav, type RsmTab } from './RsmSidebarNav';
 
 interface RegionalSalesManager {
   id: number;
@@ -149,6 +150,7 @@ export const RsmDashboard: React.FC = () => {
   const [productDemands, setProductDemands] = useState<ProductDemandItem[]>([]);
   const [reports, setReports] = useState<SalesManagerReport[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isRsmInfoOpen, setIsRsmInfoOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedReportModal, setSelectedReportModal] = useState<SalesManagerReport | null>(null);
 
@@ -395,8 +397,75 @@ export const RsmDashboard: React.FC = () => {
           <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap">
             {/* Logged-in Division / RSM Identity */}
             {selectedRsm && (
-              <div className="bg-white text-[#163A3C] text-xs font-bold rounded-xl border border-[#CDE2E3] px-3.5 py-2 shadow-xs">
-                {selectedRsm.division} Division • {selectedRsm.name} ({selectedRsm.code})
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setIsRsmInfoOpen((prev) => !prev)}
+                  className="bg-white hover:bg-[#DCF1F2]/60 text-[#163A3C] text-xs font-bold rounded-xl border border-[#CDE2E3] px-3.5 py-2 shadow-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors"
+                  title="Click to view RSM details & target progress"
+                >
+                  <span>
+                    {selectedRsm.division} Division • {selectedRsm.name} ({selectedRsm.code})
+                  </span>
+                  <ChevronDown className={`w-3.5 h-3.5 text-[#48686A] transition-transform ${isRsmInfoOpen ? 'rotate-180' : ''}`} />
+                </button>
+
+                {isRsmInfoOpen && (
+                  <div className="absolute right-0 top-full mt-2 w-80 max-w-[90vw] bg-white border border-[#CDE2E3] rounded-2xl shadow-2xl p-4 z-50 space-y-3 text-left">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="text-[10px] font-mono font-black uppercase px-2 py-0.5 rounded bg-[#163A3C] text-[#E5FAFB]">
+                            {selectedRsm.code}
+                          </span>
+                          <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-[#DCF1F2] text-[#163A3C] border border-[#CDE2E3]">
+                            {asms.length} Assigned Districts
+                          </span>
+                        </div>
+                        <h4 className="text-sm font-black text-[#112627] mt-1">{selectedRsm.name}</h4>
+                        <p className="text-[11px] font-semibold text-[#2A969C]">
+                          {selectedRsm.division} Regional Division
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setIsRsmInfoOpen(false)}
+                        className="text-xs font-bold text-[#48686A] hover:text-[#112627] px-1.5 py-0.5 rounded cursor-pointer"
+                      >
+                        ✕
+                      </button>
+                    </div>
+
+                    <div className="text-[11px] text-[#3B5759] space-y-1 pt-2 border-t border-[#CDE2E3]/70">
+                      <div>
+                        Email: <strong className="text-[#163A3C]">{selectedRsm.email}</strong>
+                      </div>
+                      <div>
+                        Phone: <strong className="text-[#163A3C]">{selectedRsm.phone}</strong>
+                      </div>
+                      <div>
+                        Districts Covered: <strong className="text-[#2A969C]">{asms.length} Area Sales Managers (ASMs)</strong>
+                      </div>
+                    </div>
+
+                    <div className="bg-[#F4FDFE] border border-[#CDE2E3] rounded-xl p-2.5 space-y-1.5">
+                      <div className="flex items-center justify-between text-[10px] font-bold uppercase text-[#48686A]">
+                        <span>Monthly Target</span>
+                        <span className="font-mono text-[#112627] font-extrabold">৳{targetAmount.toLocaleString()}</span>
+                      </div>
+                      <div className="w-full h-2 bg-[#DCF1F2] rounded-full overflow-hidden">
+                        <div
+                          className="h-full bg-gradient-to-r from-[#36A4AB] to-[#163A3C] rounded-full"
+                          style={{ width: `${achievementPct}%` }}
+                        />
+                      </div>
+                      <div className="flex items-center justify-between text-[10px] font-mono">
+                        <span className="text-[#48686A]">Achieved: ৳{currentRevenue.toLocaleString()}</span>
+                        <span className="font-black text-[#163A3C]">{achievementPct}%</span>
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -422,9 +491,26 @@ export const RsmDashboard: React.FC = () => {
       </header>
 
       {/* Main Content Body */}
-      <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 space-y-6">
+      <div className="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 flex flex-col md:flex-row gap-5">
+        <RsmSidebarNav
+          activeTab={(activeTab as RsmTab) || 'asms'}
+          onTabChange={(tab) => setActiveTab(tab)}
+          rsmName={selectedRsm?.name}
+          divisionName={selectedRsm?.division}
+          counts={{
+            asms: asms.length,
+            reports: reports.length,
+          }}
+          asmPreviews={asms.map((a) => ({
+            id: a.id,
+            name: a.name,
+            district_name: a.district_name,
+          }))}
+          onLogout={logout}
+        />
+        <main className="flex-1 min-w-0 w-full space-y-6">
         {/* Banner: Assigned Regional Sales Manager & Division Identity */}
-        <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-white via-[#F4FDFE] to-[#DCF1F2] border border-[#CDE2E3] p-6 shadow-sm space-y-4">
+        <div className="hidden">
           <div className="absolute right-0 top-0 -mt-10 -mr-10 w-72 h-72 rounded-full bg-[#36A4AB]/10 blur-3xl pointer-events-none" />
           <div className="absolute left-1/3 bottom-0 -mb-10 w-60 h-60 rounded-full bg-[#DCF1F2]/60 blur-3xl pointer-events-none" />
 
@@ -481,109 +567,8 @@ export const RsmDashboard: React.FC = () => {
           </div>
         </div>
 
-        {/* 4 Animated KPI Cards (Sales, Demands, Profit, Loss) */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-          {/* Card 1: Total Sales */}
-          <div className="p-5 rounded-3xl bg-white border border-[#CDE2E3] shadow-xs relative overflow-hidden group hover:border-[#36A4AB] transition-all duration-300">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#48686A]">Total Division Sales</span>
-              <div className="w-9 h-9 rounded-xl bg-[#DCF1F2] text-[#163A3C] flex items-center justify-center">
-                <Truck className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-3">
-              <div className="flex items-baseline gap-2">
-                <span className="text-2xl font-black font-mono text-[#112627] tracking-tight">
-                  {(summary.total_sales_cases ?? 0).toLocaleString()}
-                </span>
-                <span className="text-xs text-[#48686A] font-medium">Cases</span>
-              </div>
-              <p className="text-xs text-[#2A969C] font-mono font-bold mt-1">
-                ৳{(summary.total_revenue ?? 0).toLocaleString()} Revenue
-              </p>
-            </div>
-            <div className="mt-3 pt-3 border-t border-[#CDE2E3] flex items-center justify-between text-[10px] text-[#48686A]">
-              <span>Across {asms.length} Districts</span>
-              <span className="text-[#163A3C] font-bold">{summary.total_sos ?? 0} Active SOs</span>
-            </div>
-          </div>
-
-          {/* Card 2: Product Demands */}
-          <div className="p-5 rounded-3xl bg-white border border-[#CDE2E3] shadow-xs relative overflow-hidden group hover:border-[#36A4AB] transition-all duration-300">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#48686A]">Product Demands</span>
-              <div className="w-9 h-9 rounded-xl bg-[#DCF1F2] text-[#163A3C] flex items-center justify-center">
-                <Package className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-3">
-              <div className="flex items-baseline gap-2">
-                <span className="text-2xl font-black font-mono text-[#112627] tracking-tight">
-                  {(summary.total_product_demands_cases ?? 0).toLocaleString()}
-                </span>
-                <span className="text-xs text-[#48686A] font-medium">Cases Req.</span>
-              </div>
-              <p className="text-xs text-[#2A969C] font-mono font-bold mt-1">
-                {productDemands.length} Beverage Lines
-              </p>
-            </div>
-            <div className="mt-3 pt-3 border-t border-[#CDE2E3] flex items-center justify-between text-[10px] text-[#48686A]">
-              <span>Wholesale Market Demand</span>
-              <span className="text-[#163A3C] font-bold">{summary.total_outlets ?? 0} Retail Outlets</span>
-            </div>
-          </div>
-
-          {/* Card 3: Overall Profit */}
-          <div className="p-5 rounded-3xl bg-white border border-[#CDE2E3] shadow-xs relative overflow-hidden group hover:border-[#36A4AB] transition-all duration-300">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#48686A]">Overall Profit</span>
-              <div className="w-9 h-9 rounded-xl bg-[#DCF1F2] text-[#163A3C] flex items-center justify-center">
-                <TrendingUp className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-3">
-              <div className="flex items-baseline gap-2">
-                <span className="text-2xl font-black font-mono text-[#167a68] tracking-tight">
-                  ৳{(summary.overall_profit ?? 0).toLocaleString()}
-                </span>
-              </div>
-              <p className="text-xs text-[#48686A] font-medium mt-1">
-                Wholesale Channel Gross Margin
-              </p>
-            </div>
-            <div className="mt-3 pt-3 border-t border-[#CDE2E3] flex items-center justify-between text-[10px] text-[#48686A]">
-              <span>Operating Margin</span>
-              <span className="text-[#163A3C] font-bold font-mono">12.5% avg</span>
-            </div>
-          </div>
-
-          {/* Card 4: Overall Loss */}
-          <div className="p-5 rounded-3xl bg-white border border-[#CDE2E3] shadow-xs relative overflow-hidden group hover:border-[#36A4AB] transition-all duration-300">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-[#48686A]">Overall Loss</span>
-              <div className="w-9 h-9 rounded-xl bg-[#DCF1F2] text-[#163A3C] flex items-center justify-center">
-                <TrendingDown className="w-4 h-4" />
-              </div>
-            </div>
-            <div className="mt-3">
-              <div className="flex items-baseline gap-2">
-                <span className="text-2xl font-black font-mono text-[#b91c1c] tracking-tight">
-                  ৳{(summary.overall_loss ?? 0).toLocaleString()}
-                </span>
-              </div>
-              <p className="text-xs text-[#48686A] font-medium mt-1">
-                Returns, Expired & Damaged Claims
-              </p>
-            </div>
-            <div className="mt-3 pt-3 border-t border-[#CDE2E3] flex items-center justify-between text-[10px] text-[#48686A]">
-              <span>Write-off Risk</span>
-              <span className="text-[#163A3C] font-bold font-mono">Low</span>
-            </div>
-          </div>
-        </div>
-
         {/* Tab Navigation Pill Bar */}
-        <div className="flex flex-wrap items-center gap-2 border-b border-[#CDE2E3] pb-3">
+        <div className="hidden">
           <button
             type="button"
             onClick={() => setActiveTab('asms')}
@@ -668,112 +653,119 @@ export const RsmDashboard: React.FC = () => {
               </div>
             </div>
 
-            {/* Grid of ASM District Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {filteredAsms.map((asm) => (
-                <div
-                  key={asm.id}
-                  className="rounded-3xl bg-white border border-[#CDE2E3] hover:border-[#36A4AB] p-5 shadow-xs space-y-4 hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between"
-                >
-                  <div className="space-y-3">
-                    {/* Header: District Name & ASM Badge */}
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="flex items-center gap-1.5 text-[#2A969C] text-xs font-bold">
-                          <MapPin className="w-3.5 h-3.5" />
-                          <span>{asm.district_name} District</span>
+                        {/* District ASMs Table (with SO Count & Cases Sold per SO) */}
+            <div className="bg-white rounded-3xl border border-[#CDE2E3] shadow-xs overflow-hidden">
+              {/* Mobile Cards */}
+              <div className="md:hidden divide-y divide-[#CDE2E3]/70">
+                {filteredAsms.map((asm: any) => {
+                  const soList: any[] = Array.isArray(asm.sales_officers) ? asm.sales_officers : [];
+                  return (
+                    <div key={`m-asm-${asm.id}`} className="p-4 space-y-2.5 text-xs">
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="font-mono text-[10px] font-black text-[#2A969C]">{asm.code} • {asm.district_name}</div>
+                          <div className="font-black text-sm text-[#112627]">{asm.name}</div>
+                          <div className="text-[11px] text-[#48686A]">{asm.phone}</div>
                         </div>
-                        <h4 className="text-base font-black text-[#112627] tracking-tight mt-0.5">
-                          {asm.name}
-                        </h4>
+                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-[#DCF1F2] text-[#163A3C] border border-[#CDE2E3]">
+                          {asm.so_count ?? soList.length} SOs
+                        </span>
                       </div>
-                      <span className="font-mono text-[10px] font-black px-2 py-0.5 rounded-lg bg-[#DCF1F2] text-[#163A3C] border border-[#CDE2E3]">
-                        {asm.code}
-                      </span>
-                    </div>
 
-                    <p className="text-[11px] text-[#48686A]">
-                      {asm.email} • {asm.phone}
-                    </p>
+                      <div className="p-2.5 rounded-xl bg-[#F4FDFE] border border-[#CDE2E3] space-y-1">
+                        <div className="text-[10px] font-bold uppercase text-[#48686A]">Sales Officers &amp; Cases Sold</div>
+                        {soList.length === 0 ? (
+                          <div className="text-[11px] text-[#67888A] italic">No SOs assigned</div>
+                        ) : (
+                          soList.map((so: any) => (
+                            <div key={`m-so-${so.id}`} className="flex items-center justify-between text-[11px]">
+                              <span className="font-semibold text-[#163A3C]">{so.name} ({so.officer_code})</span>
+                              <span className="font-mono font-bold text-[#2A969C]">{Number(so.cases_sold || 0)} cs</span>
+                            </div>
+                          ))
+                        )}
+                      </div>
 
-                    {/* Sales & Demands Matrix */}
-                    <div className="grid grid-cols-2 gap-2 p-3 rounded-2xl bg-[#F4FDFE] border border-[#CDE2E3] text-xs font-mono">
-                      <div>
-                        <span className="text-[10px] text-[#67888A] block uppercase font-bold">Sales Volume</span>
-                        <span className="font-black text-[#112627]">{asm.total_sales_cases} cs</span>
-                        <span className="text-[10px] text-[#2A969C] block font-bold">৳{asm.total_revenue.toLocaleString()}</span>
-                      </div>
-                      <div>
-                        <span className="text-[10px] text-[#67888A] block uppercase font-bold">Profit / Loss</span>
-                        <span className="font-black text-[#167a68]">৳{asm.overall_profit.toLocaleString()}</span>
-                        <span className="text-[10px] text-[#b91c1c] block font-bold">-৳{asm.overall_loss.toLocaleString()}</span>
-                      </div>
-                    </div>
-
-                    {/* Target Achievement Progress */}
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between text-[10px] font-bold text-[#48686A]">
-                        <span>District Target: ৳{Number(asm.target_sales).toLocaleString()}</span>
-                        <span className="text-[#112627] font-mono font-bold">{asm.achievement_percentage}%</span>
-                      </div>
-                      <div className="w-full h-1.5 bg-[#DCF1F2] rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-gradient-to-r from-[#36A4AB] to-[#163A3C] rounded-full transition-all duration-500"
-                          style={{ width: `${asm.achievement_percentage}%` }}
-                        />
+                      <div className="flex items-center justify-between pt-1">
+                        <div className="font-mono text-[11px]">
+                          <strong className="text-[#112627]">{asm.total_sales_cases} cs</strong> •{' '}
+                          <strong className="text-[#167a68]">৳{Number(asm.overall_profit || 0).toLocaleString()}</strong>
+                        </div>
                       </div>
                     </div>
-                  </div>
+                  );
+                })}
+              </div>
 
-                  {/* Actions & Report Status */}
-                  <div className="pt-3 border-t border-[#CDE2E3] flex items-center justify-between gap-2">
-                    {asm.has_submitted_report ? (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#167a68] bg-[#DCF1F2] border border-[#CDE2E3] px-2 py-0.5 rounded-full">
-                        <CheckCircle2 className="w-3 h-3 text-[#167a68]" />
-                        <span>Report Received</span>
-                      </span>
-                    ) : (
-                      <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#b45309] bg-[#fef3c7] border border-[#fde68a] px-2 py-0.5 rounded-full">
-                        <Clock className="w-3 h-3 text-[#b45309]" />
-                        <span>Awaiting Report</span>
-                      </span>
-                    )}
-
-                    <div className="flex items-center gap-1.5">
-                      {asm.latest_report && (
-                        <button
-                          type="button"
-                          onClick={() => setSelectedReportModal(asm.latest_report)}
-                          className="px-2.5 py-1 rounded-xl bg-white hover:bg-[#DCF1F2] text-[#163A3C] border border-[#CDE2E3] text-[11px] font-bold transition cursor-pointer flex items-center gap-1 shadow-xs"
-                          title="View Combined Report"
-                        >
-                          <Eye className="w-3 h-3 text-[#2A969C]" />
-                          <span>Report</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setSelectedAsmFilter(asm.id);
-                          setActiveTab('fleet-map');
-                        }}
-                        className="px-2.5 py-1 rounded-xl bg-[#DCF1F2] hover:bg-[#CDE2E3] text-[#163A3C] border border-[#CDE2E3] text-[11px] font-bold transition cursor-pointer flex items-center gap-1 shadow-xs"
-                        title={`Track live delivery movements for ${asm.name} (${asm.district_name})`}
-                      >
-                        <Navigation className="w-3 h-3 text-[#2A969C]" />
-                        <span>Fleet</span>
-                      </button>
-                      <Link
-                        to={`/asm?asmId=${asm.id}`}
-                        className="px-2.5 py-1 rounded-xl bg-[#163A3C] hover:bg-[#235356] text-white text-[11px] font-bold transition cursor-pointer flex items-center gap-1 shadow-xs"
-                      >
-                        <span>Open ASM</span>
-                        <ArrowUpRight className="w-3 h-3 text-[#E5FAFB]" />
-                      </Link>
-                    </div>
-                  </div>
-                </div>
-              ))}
+              {/* Desktop Table */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-[#163A3C] text-[#E5FAFB]">
+                      <th className="py-3 px-3.5 font-bold border border-[#235356] whitespace-nowrap">ASM Code &amp; Name</th>
+                      <th className="py-3 px-3.5 font-bold border border-[#235356]">District</th>
+                      <th className="py-3 px-3.5 font-bold border border-[#235356] text-center whitespace-nowrap">SO Count</th>
+                      <th className="py-3 px-3.5 font-bold border border-[#235356]">Sales Officers &amp; Cases Sold</th>
+                      <th className="py-3 px-3.5 font-bold border border-[#235356] text-right whitespace-nowrap">Total Sales</th>
+                      <th className="py-3 px-3.5 font-bold border border-[#235356] text-right whitespace-nowrap">Profit / Loss</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredAsms.map((asm: any) => {
+                      const soList: any[] = Array.isArray(asm.sales_officers) ? asm.sales_officers : [];
+                      return (
+                        <tr key={asm.id} className="hover:bg-[#F4FDFE] transition-colors">
+                          <td className="py-3 px-3.5 border border-[#CDE2E3] whitespace-nowrap align-top">
+                            <div className="font-mono text-[10px] font-black text-[#2A969C]">{asm.code}</div>
+                            <div className="font-black text-[#112627]">{asm.name}</div>
+                            <div className="text-[10px] text-[#48686A] font-mono">{asm.phone}</div>
+                          </td>
+                          <td className="py-3 px-3.5 border border-[#CDE2E3] whitespace-nowrap align-top">
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#DCF1F2] text-[#163A3C] font-bold text-[11px]">
+                              <MapPin className="w-3 h-3 text-[#2A969C]" />
+                              {asm.district_name}
+                            </span>
+                          </td>
+                          <td className="py-3 px-3.5 border border-[#CDE2E3] text-center align-top whitespace-nowrap">
+                            <span className="px-2.5 py-1 rounded-full bg-[#DCF1F2] text-[#163A3C] border border-[#CDE2E3] font-mono font-black text-xs">
+                              {asm.so_count ?? soList.length} SO{(asm.so_count ?? soList.length) === 1 ? '' : 's'}
+                            </span>
+                          </td>
+                          <td className="py-3 px-3.5 border border-[#CDE2E3] align-top">
+                            {soList.length === 0 ? (
+                              <span className="text-[11px] text-[#67888A] italic">No SOs assigned</span>
+                            ) : (
+                              <div className="space-y-1">
+                                {soList.map((so: any) => (
+                                  <div
+                                    key={`so-${asm.id}-${so.id}`}
+                                    className="flex items-center justify-between gap-3 px-2.5 py-1 rounded-lg bg-[#F4FDFE] border border-[#CDE2E3]/80 text-[11px]"
+                                  >
+                                    <span className="font-semibold text-[#112627]">
+                                      {so.name} <span className="font-mono text-[10px] text-[#48686A]">({so.officer_code})</span>
+                                    </span>
+                                    <span className="font-mono font-black text-[#2A969C] whitespace-nowrap">
+                                      {Number(so.cases_sold || 0)} cs
+                                    </span>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </td>
+                          <td className="py-3 px-3.5 border border-[#CDE2E3] text-right font-mono align-top whitespace-nowrap">
+                            <div className="font-black text-[#112627]">{asm.total_sales_cases} cs</div>
+                            <div className="text-[10px] text-[#2A969C] font-bold">৳{Number(asm.total_revenue || 0).toLocaleString()}</div>
+                          </td>
+                          <td className="py-3 px-3.5 border border-[#CDE2E3] text-right font-mono align-top whitespace-nowrap">
+                            <div className="font-black text-[#167a68]">৳{Number(asm.overall_profit || 0).toLocaleString()}</div>
+                            <div className="text-[10px] text-[#b91c1c] font-bold">-৳{Number(asm.overall_loss || 0).toLocaleString()}</div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
         )}
@@ -877,80 +869,101 @@ export const RsmDashboard: React.FC = () => {
               </p>
             </div>
 
-            <div className="space-y-3">
-              {reports.map((rep) => (
-                <div
-                  key={rep.id}
-                  className="p-5 rounded-3xl bg-white border border-[#CDE2E3] hover:border-[#36A4AB] transition space-y-3 shadow-xs"
-                >
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-black uppercase px-2.5 py-0.5 rounded-lg bg-[#163A3C] text-white font-mono shadow-xs">
-                        {rep.district_name} District
-                      </span>
-                      <span className="text-xs text-[#48686A] font-medium">Period: {rep.reporting_period}</span>
-                    </div>
-                    <span className="text-[11px] font-mono text-[#67888A]">
-                      Submitted: {new Date(rep.submitted_at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
-                    </span>
-                  </div>
-
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3.5 rounded-2xl bg-[#F4FDFE] border border-[#CDE2E3] font-mono text-xs">
-                    <div>
-                      <span className="text-[10px] text-[#67888A] block uppercase font-bold">Sales Volume</span>
-                      <span className="font-bold text-[#112627]">{rep.total_sales_cases} Cases</span>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-[#67888A] block uppercase font-bold">Revenue</span>
-                      <span className="font-bold text-[#2A969C]">৳{Number(rep.total_revenue).toLocaleString()}</span>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-[#67888A] block uppercase font-bold">Overall Profit</span>
-                      <span className="font-bold text-[#167a68]">৳{Number(rep.overall_profit).toLocaleString()}</span>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-[#67888A] block uppercase font-bold">Overall Loss</span>
-                      <span className="font-bold text-[#b91c1c]">৳{Number(rep.overall_loss).toLocaleString()}</span>
-                    </div>
-                  </div>
-
-                  {rep.notes && (
-                    <div className="p-3 rounded-xl bg-[#F4FDFE] text-xs text-[#3B5759] italic border border-[#CDE2E3]">
-                      "{rep.notes}"
-                    </div>
-                  )}
-
-                  <div className="flex items-center justify-between pt-1">
-                    <span className="text-[10px] text-[#167a68] font-bold uppercase tracking-wider flex items-center gap-1">
-                      <CheckCircle2 className="w-3 h-3 text-[#167a68]" />
-                      <span>Transmitted & Verified to RSM</span>
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedReportModal(rep)}
-                      className="px-3 py-1.5 rounded-xl bg-[#163A3C] hover:bg-[#235356] text-white text-xs font-bold transition cursor-pointer flex items-center gap-1 shadow-xs"
-                    >
-                      <Eye className="w-3.5 h-3.5 text-[#E5FAFB]" />
-                      <span>Inspect Breakdown</span>
-                    </button>
-                  </div>
-                </div>
-              ))}
-
-              {reports.length === 0 && (
-                <div className="p-12 text-center rounded-3xl bg-white border border-[#CDE2E3] text-[#67888A] space-y-2 shadow-xs">
+                        {/* Reports Table with View Button */}
+            <div className="bg-white rounded-3xl border border-[#CDE2E3] shadow-xs overflow-hidden">
+              {reports.length === 0 ? (
+                <div className="p-12 text-center text-[#67888A] space-y-2">
                   <FileText className="w-8 h-8 text-[#48686A] mx-auto" />
                   <p className="font-bold text-sm text-[#112627]">No Combined Reports Received Yet</p>
                   <p className="text-xs text-[#48686A]">
                     Area Sales Managers can generate and submit consolidated reports from the ASM District Portal.
                   </p>
-                  <Link
-                    to="/asm"
-                    className="inline-block mt-2 px-4 py-2 rounded-xl bg-[#163A3C] hover:bg-[#235356] text-white text-xs font-bold shadow-xs"
-                  >
-                    Go to ASM Portal to Submit Report
-                  </Link>
                 </div>
+              ) : (
+                <>
+                  {/* Mobile Cards */}
+                  <div className="md:hidden divide-y divide-[#CDE2E3]/70">
+                    {reports.map((rep) => (
+                      <div key={`m-rep-${rep.id}`} className="p-4 space-y-2 text-xs">
+                        <div className="flex items-start justify-between gap-2">
+                          <div>
+                            <div className="font-black text-[#112627]">{rep.district_name} District</div>
+                            <div className="text-[11px] text-[#48686A]">
+                              Period: {rep.reporting_period} • {new Date(rep.submitted_at).toLocaleDateString()}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setSelectedReportModal(rep)}
+                            className="px-3 py-1.5 rounded-xl bg-[#163A3C] text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>View</span>
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-[#F4FDFE] border border-[#CDE2E3] font-mono text-[11px]">
+                          <div>Sales: <strong>{rep.total_sales_cases} cs</strong></div>
+                          <div>Rev: <strong className="text-[#2A969C]">৳{Number(rep.total_revenue).toLocaleString()}</strong></div>
+                          <div>Profit: <strong className="text-[#167a68]">৳{Number(rep.overall_profit).toLocaleString()}</strong></div>
+                          <div>Loss: <strong className="text-[#b91c1c]">৳{Number(rep.overall_loss).toLocaleString()}</strong></div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  {/* Desktop Table */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead>
+                        <tr className="bg-[#163A3C] text-[#E5FAFB]">
+                          <th className="py-3 px-3.5 font-bold border border-[#235356] whitespace-nowrap">Submitted Date</th>
+                          <th className="py-3 px-3.5 font-bold border border-[#235356]">ASM &amp; District</th>
+                          <th className="py-3 px-3.5 font-bold border border-[#235356]">Reporting Period</th>
+                          <th className="py-3 px-3.5 font-bold border border-[#235356] text-right whitespace-nowrap">Sales Volume</th>
+                          <th className="py-3 px-3.5 font-bold border border-[#235356] text-right whitespace-nowrap">Revenue</th>
+                          <th className="py-3 px-3.5 font-bold border border-[#235356] text-right whitespace-nowrap">Profit / Loss</th>
+                          <th className="py-3 px-3.5 font-bold border border-[#235356] text-center whitespace-nowrap">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {reports.map((rep) => (
+                          <tr key={rep.id} className="hover:bg-[#F4FDFE] transition-colors">
+                            <td className="py-3 px-3.5 border border-[#CDE2E3] font-mono text-[11px] text-[#48686A] whitespace-nowrap">
+                              {new Date(rep.submitted_at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' })}
+                            </td>
+                            <td className="py-3 px-3.5 border border-[#CDE2E3]">
+                              <div className="font-black text-[#112627]">{rep.district_name} District</div>
+                              {rep.asm_name && <div className="text-[11px] text-[#48686A]">{rep.asm_name}</div>}
+                            </td>
+                            <td className="py-3 px-3.5 border border-[#CDE2E3] font-semibold text-[#163A3C]">
+                              {rep.reporting_period}
+                            </td>
+                            <td className="py-3 px-3.5 border border-[#CDE2E3] text-right font-mono font-bold text-[#112627] whitespace-nowrap">
+                              {rep.total_sales_cases} Cases
+                            </td>
+                            <td className="py-3 px-3.5 border border-[#CDE2E3] text-right font-mono font-bold text-[#2A969C] whitespace-nowrap">
+                              ৳{Number(rep.total_revenue).toLocaleString()}
+                            </td>
+                            <td className="py-3 px-3.5 border border-[#CDE2E3] text-right font-mono whitespace-nowrap">
+                              <div className="font-bold text-[#167a68]">৳{Number(rep.overall_profit).toLocaleString()}</div>
+                              <div className="text-[10px] font-bold text-[#b91c1c]">-৳{Number(rep.overall_loss).toLocaleString()}</div>
+                            </td>
+                            <td className="py-3 px-3.5 border border-[#CDE2E3] text-center whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedReportModal(rep)}
+                                className="px-3 py-1.5 rounded-xl bg-[#163A3C] hover:bg-[#235356] text-white text-xs font-bold transition cursor-pointer inline-flex items-center gap-1.5 shadow-xs"
+                              >
+                                <Eye className="w-3.5 h-3.5 text-[#E5FAFB]" />
+                                <span>View</span>
+                              </button>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
               )}
             </div>
           </div>
@@ -961,67 +974,6 @@ export const RsmDashboard: React.FC = () => {
         {/* ========================================================================= */}
         {activeTab === 'fleet-map' && (
           <div className="space-y-5">
-            {/* 1. Header & Hierarchy Pipeline Banner */}
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 bg-white p-5 rounded-3xl border border-[#CDE2E3] shadow-xs">
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-xs font-mono font-black uppercase px-2.5 py-0.5 rounded-lg bg-[#163A3C] text-white shadow-xs">
-                    {selectedRsm?.code || 'RSM'} FLEET COMMAND
-                  </span>
-                  <span className="text-xs bg-[#DCF1F2] text-[#163A3C] border border-[#CDE2E3] px-2.5 py-0.5 rounded-lg font-bold flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-[#2A969C] animate-ping" />
-                    <span>{selectedRsm?.division} Regional Movement</span>
-                  </span>
-                  <span className="text-xs bg-[#DCF1F2] text-[#163A3C] border border-[#CDE2E3] px-2.5 py-0.5 rounded-lg font-mono font-bold">
-                    🔒 STRICT REGION ISOLATION
-                  </span>
-                </div>
-                <h3 className="text-xl font-black text-[#112627] tracking-tight flex items-center gap-2">
-                  <span>Regional Delivery Fleet Telemetry & Route Movements</span>
-                </h3>
-                <p className="text-xs text-[#3B5759] max-w-3xl">
-                  Live tracking of vehicle movements and transit dispatches flowing through your division's hierarchy:
-                  <strong className="text-[#163A3C]"> RSM ({selectedRsm?.division})</strong> ➔
-                  <strong className="text-[#2A969C]"> ASMs ({asms.length} Districts)</strong> ➔
-                  <strong className="text-[#163A3C]"> Sales Officers (SOs)</strong> ➔
-                  <strong className="text-[#2A969C]"> Regional Suppliers</strong> ➔
-                  <strong className="text-[#167a68]"> Delivery Teams & Vehicles</strong>.
-                  Movement from other regional managers is strictly excluded.
-                </p>
-              </div>
-
-              {/* Hierarchy Quick Filter & Refresh Controls */}
-              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 shrink-0">
-                {/* Filter by specific ASM */}
-                <div className="relative w-full sm:w-auto sm:min-w-[220px]">
-                  <select
-                    value={selectedAsmFilter || ''}
-                    onChange={(e) => {
-                      const val = e.target.value ? Number(e.target.value) : null;
-                      setSelectedAsmFilter(val);
-                      if (val) {
-                        const match = asms.find((a) => a.id === val);
-                        if (match) setSelectedDistrictId(match.district_id);
-                      } else {
-                        setSelectedDistrictId(null);
-                      }
-                    }}
-                    className="w-full bg-white border border-[#CDE2E3] text-xs rounded-xl px-3 py-2.5 text-[#163A3C] pr-8 focus:ring-2 focus:ring-[#36A4AB] focus:outline-none cursor-pointer appearance-none font-bold shadow-xs"
-                  >
-                    <option value="">All {asms.length} District ASMs</option>
-                    {asms.map((a) => (
-                      <option key={a.id} value={a.id}>
-                        {a.district_name} — {a.name} ({a.code})
-                      </option>
-                    ))}
-                  </select>
-                  <ChevronDown className="w-4 h-4 text-[#48686A] absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                </div>
-
-                <LoadingIndicator loading={loadingFleet} iconClassName="w-3.5 h-3.5 text-[#2A969C]" />
-              </div>
-            </div>
-
             {/* District Depot Switcher Bar */}
             <div className="bg-white p-4 rounded-3xl border border-[#CDE2E3] shadow-xs space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -1133,6 +1085,7 @@ export const RsmDashboard: React.FC = () => {
                 availableDistricts={availableDistricts}
                 suppliers={suppliers}
                 divisionName={selectedRsm?.division}
+                hideDistrictSwitcher
                 height="600px"
               />
             </div>
@@ -1231,6 +1184,7 @@ export const RsmDashboard: React.FC = () => {
           </div>
         )}
       </main>
+      </div>
 
       {/* MODAL: Full Report Breakdown Viewer */}
       {selectedReportModal && (

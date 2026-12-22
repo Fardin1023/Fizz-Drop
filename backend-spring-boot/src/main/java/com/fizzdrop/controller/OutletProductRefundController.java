@@ -67,7 +67,11 @@ public class OutletProductRefundController {
                     "unit_rate NUMBER(10,2) NOT NULL, " +
                     "refund_amount NUMBER(12,2) NOT NULL, " +
                     "reason VARCHAR2(2000) NOT NULL, " +
-                    "status VARCHAR2(40) DEFAULT 'PENDING' NOT NULL, " +
+                    "status VARCHAR2(40) DEFAULT 'PENDING_PSR' NOT NULL, " +
+                    "psr_id NUMBER(19), " +
+                    "psr_name VARCHAR2(200), " +
+                    "psr_remarks VARCHAR2(2000), " +
+                    "psr_forwarded_at TIMESTAMP, " +
                     "supplier_remarks VARCHAR2(2000), " +
                     "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL, " +
                     "updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL, " +
@@ -77,20 +81,54 @@ public class OutletProductRefundController {
             } catch (Exception e) {
                 System.err.println("[OutletProductRefundController] Table creation note: " + e.getMessage());
             }
+            String[] alters = {
+                "ALTER TABLE outlet_product_refunds ADD (psr_id NUMBER(19))",
+                "ALTER TABLE outlet_product_refunds ADD (psr_name VARCHAR2(200))",
+                "ALTER TABLE outlet_product_refunds ADD (psr_remarks VARCHAR2(2000))",
+                "ALTER TABLE outlet_product_refunds ADD (psr_forwarded_at TIMESTAMP)"
+            };
+            for (String ddl : alters) {
+                try { jdbcTemplate.execute(ddl); } catch (Exception ignored) {}
+            }
             tableEnsured = true;
+            repairMismatchedSuppliers();
         }
+    }
+
+    private void repairMismatchedSuppliers() {
+        try {
+            List<Map<String, Object>> pendingRows = jdbcTemplate.queryForList(
+                "SELECT id, outlet_id, supplier_id FROM outlet_product_refunds WHERE status IN ('PENDING_PSR', 'PENDING_SUPPLIER', 'PENDING')"
+            );
+            for (Map<String, Object> row : pendingRows) {
+                if (row.get("id") == null || row.get("outlet_id") == null) continue;
+                Long id = ((Number) row.get("id")).longValue();
+                Long outletId = ((Number) row.get("outlet_id")).longValue();
+                Long storedSupplierId = row.get("supplier_id") != null ? ((Number) row.get("supplier_id")).longValue() : null;
+                SupplierProfile resolved = resolveSupplierForOutlet(outletId);
+                if (resolved != null && !resolved.getId().equals(storedSupplierId)) {
+                    Long newUserId = resolved.getUserId() != null ? resolved.getUserId() : 4L;
+                    Long newDistrictId = resolved.getPrimaryDistrictId() != null ? resolved.getPrimaryDistrictId() : 1L;
+                    jdbcTemplate.update(
+                        "UPDATE outlet_product_refunds SET supplier_id = ?, supplier_user_id = ?, district_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                        resolved.getId(), newUserId, newDistrictId, id
+                    );
+                }
+            }
+        } catch (Exception ignored) {}
     }
 
     private SupplierProfile resolveSupplierForOutlet(Long outletId) {
         Long districtId = null;
+        Long assignedPsrId = null;
         Long supplierId = null;
         try {
             List<Map<String, Object>> outRows = jdbcTemplate.queryForList(
-                "SELECT district_id, supplier_id FROM outlets WHERE outlet_id = ?", outletId
+                "SELECT district_id, assigned_psr_id FROM outlets WHERE outlet_id = ?", outletId
             );
             if (!outRows.isEmpty()) {
-                if (outRows.get(0).get("supplier_id") != null) {
-                    supplierId = ((Number) outRows.get(0).get("supplier_id")).longValue();
+                if (outRows.get(0).get("assigned_psr_id") != null) {
+                    assignedPsrId = ((Number) outRows.get(0).get("assigned_psr_id")).longValue();
                 }
                 if (outRows.get(0).get("district_id") != null) {
                     districtId = ((Number) outRows.get(0).get("district_id")).longValue();
@@ -98,13 +136,34 @@ public class OutletProductRefundController {
             }
         } catch (Exception ignored) {}
 
+        if (assignedPsrId != null) {
+            try {
+                List<Map<String, Object>> psrRows = jdbcTemplate.queryForList(
+                    "SELECT supplier_id FROM pre_sales_officers WHERE id = ?", assignedPsrId
+                );
+                if (!psrRows.isEmpty() && psrRows.get(0).get("supplier_id") != null) {
+                    supplierId = ((Number) psrRows.get(0).get("supplier_id")).longValue();
+                }
+            } catch (Exception ignored) {}
+        }
+
         if (supplierId != null) {
             Optional<SupplierProfile> byId = supplierProfileRepository.findById(supplierId);
             if (byId.isPresent()) return byId.get();
         }
         if (districtId != null) {
-            for (SupplierProfile sp : supplierProfileRepository.findAll()) {
+            List<SupplierProfile> allSuppliers = supplierProfileRepository.findAll();
+            for (SupplierProfile sp : allSuppliers) {
                 if (districtId.equals(sp.getPrimaryDistrictId())) return sp;
+            }
+            String dStr = String.valueOf(districtId);
+            for (SupplierProfile sp : allSuppliers) {
+                String covered = sp.getCoveredDistrictIds();
+                if (covered != null && !covered.isBlank()) {
+                    for (String part : covered.split(",")) {
+                        if (dStr.equals(part.trim())) return sp;
+                    }
+                }
             }
         }
         List<SupplierProfile> all = supplierProfileRepository.findAll();
@@ -158,17 +217,32 @@ public class OutletProductRefundController {
             }
 
             String outletName = "Outlet #" + outletId;
+            Long assignedPsrId = null;
+            String assignedPsrName = null;
             try {
                 List<Map<String, Object>> oRows = jdbcTemplate.queryForList(
-                    "SELECT outlet_name, branch_name FROM outlets WHERE outlet_id = ?", outletId
+                    "SELECT outlet_name, branch_name, assigned_psr_id FROM outlets WHERE outlet_id = ?", outletId
                 );
                 if (!oRows.isEmpty()) {
                     outletName = String.valueOf(oRows.get(0).getOrDefault("outlet_name", outletName));
                     if (oRows.get(0).get("branch_name") != null) {
                         outletName += " — " + oRows.get(0).get("branch_name");
                     }
+                    if (oRows.get(0).get("assigned_psr_id") != null) {
+                        assignedPsrId = ((Number) oRows.get(0).get("assigned_psr_id")).longValue();
+                    }
                 }
             } catch (Exception ignored) {}
+            if (assignedPsrId != null) {
+                try {
+                    List<Map<String, Object>> pRows = jdbcTemplate.queryForList(
+                        "SELECT name FROM pre_sales_officers WHERE id = ?", assignedPsrId
+                    );
+                    if (!pRows.isEmpty() && pRows.get(0).get("name") != null) {
+                        assignedPsrName = pRows.get(0).get("name").toString();
+                    }
+                } catch (Exception ignored) {}
+            }
 
             int liveStock = 0;
             try {
@@ -221,32 +295,36 @@ public class OutletProductRefundController {
 
             jdbcTemplate.update(
                 "INSERT INTO outlet_product_refunds " +
-                "(refund_code, outlet_id, outlet_name, supplier_id, supplier_user_id, district_id, product_id, product_name, product_category, size_volume, " +
+                "(refund_code, outlet_id, outlet_name, supplier_id, supplier_user_id, district_id, psr_id, psr_name, product_id, product_name, product_category, size_volume, " +
                 "current_stock_at_request, refund_quantity, quantity_oz, unit_rate, refund_amount, reason, status, created_at, updated_at) " +
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
-                refundCode, outletId, outletName, supplierId, supplierUserId, districtId, productId, productName, productCategory, sizeVolume,
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING_PSR', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)",
+                refundCode, outletId, outletName, supplierId, supplierUserId, districtId, assignedPsrId, assignedPsrName, productId, productName, productCategory, sizeVolume,
                 liveStock, refundQty, quantityOz, unitRate, refundAmount, reason
             );
 
-            try {
-                AppNotification supNotif = new AppNotification();
-                supNotif.setRecipientRole("SUPPLIER");
-                supNotif.setRecipientUserId(supplierUserId);
-                supNotif.setTitle("Outlet Product Refund Request (" + refundQty + " units)");
-                supNotif.setMessage(outletName + " requested a refund of " + refundQty + " units of " + productName +
-                        " (৳" + String.format(Locale.US, "%.2f", refundAmount.doubleValue()) + "). Reason: " + reason);
-                supNotif.setType("OUTLET_PRODUCT_REFUND");
-                supNotif.setReferenceCode(refundCode);
-                supNotif.setReferenceId(outletId);
-                notificationRepository.save(supNotif);
-            } catch (Exception ignored) {}
+            // Notify the Outlet's assigned PSR first (PSR will review and forward to Supplier)
+            if (assignedPsrId != null) {
+                try {
+                    AppNotification psrNotif = new AppNotification();
+                    psrNotif.setRecipientRole("PSR");
+                    psrNotif.setRecipientUserId(assignedPsrId);
+                    psrNotif.setTitle("Outlet Refund Request (" + refundQty + " units)");
+                    psrNotif.setMessage(outletName + " requested a refund of " + refundQty + " units of " + productName +
+                            " (৳" + String.format(Locale.US, "%.2f", refundAmount.doubleValue()) + "). Reason: " + reason);
+                    psrNotif.setType("OUTLET_PRODUCT_REFUND_TO_PSR");
+                    psrNotif.setReferenceCode(refundCode);
+                    psrNotif.setReferenceId(outletId);
+                    notificationRepository.save(psrNotif);
+                } catch (Exception ignored) {}
+            }
 
             return ResponseEntity.ok(Map.of(
                 "success", true,
                 "refund_code", refundCode,
                 "refund_amount", refundAmount,
                 "quantity_oz", quantityOz,
-                "message", "Refund request (" + refundCode + ") submitted to Supplier for review."
+                "status", "PENDING_PSR",
+                "message", "Refund request (" + refundCode + ") submitted to your PSR for verification and forwarding to Supplier."
             ));
         } catch (Exception e) {
             return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
@@ -264,6 +342,118 @@ public class OutletProductRefundController {
         return ResponseEntity.ok(rows);
     }
 
+    @GetMapping("/psr/outlet-product-refunds")
+    public ResponseEntity<List<Map<String, Object>>> getPsrOutletProductRefunds(
+            @RequestParam(required = false) Long psrId) {
+        ensureTable();
+        if (psrId == null) {
+            return ResponseEntity.ok(Collections.emptyList());
+        }
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+            "SELECT r.* FROM outlet_product_refunds r " +
+            "LEFT JOIN outlets o ON r.outlet_id = o.outlet_id " +
+            "WHERE r.psr_id = ? OR o.assigned_psr_id = ? " +
+            "ORDER BY r.id DESC",
+            psrId, psrId
+        );
+        return ResponseEntity.ok(rows);
+    }
+
+    @PostMapping("/psr/outlet-product-refunds/{id}/forward")
+    public ResponseEntity<?> forwardOutletProductRefundToSupplier(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, Object> body) {
+        ensureTable();
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+            "SELECT * FROM outlet_product_refunds WHERE id = ?", id
+        );
+        if (rows.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ApiResponse.fail("Outlet refund request not found."));
+        }
+        Map<String, Object> req = rows.get(0);
+        String currentStatus = String.valueOf(req.getOrDefault("status", "")).toUpperCase();
+        if (!"PENDING_PSR".equals(currentStatus) && !"PENDING".equals(currentStatus)) {
+            return ResponseEntity.badRequest().body(ApiResponse.fail("This refund request has already been processed (" + currentStatus + ")."));
+        }
+
+        String decision = (body != null && body.get("decision") != null)
+                ? body.get("decision").toString().trim().toUpperCase()
+                : "FORWARD";
+        String remarks = (body != null && body.get("remarks") != null)
+                ? body.get("remarks").toString().trim()
+                : "";
+
+        Long outletId = ((Number) req.get("outlet_id")).longValue();
+        Long supplierUserId = req.get("supplier_user_id") != null ? ((Number) req.get("supplier_user_id")).longValue() : 4L;
+        String outletName = String.valueOf(req.getOrDefault("outlet_name", "Outlet #" + outletId));
+        String productName = String.valueOf(req.getOrDefault("product_name", "Product"));
+        String refundCode = String.valueOf(req.getOrDefault("refund_code", "OPR-" + id));
+        String reason = String.valueOf(req.getOrDefault("reason", ""));
+        int refundQty = ((Number) req.get("refund_quantity")).intValue();
+        BigDecimal refundAmount = req.get("refund_amount") != null
+                ? new BigDecimal(req.get("refund_amount").toString())
+                : BigDecimal.ZERO;
+
+        if ("REJECT".equals(decision)) {
+            String finalRemarks = remarks.isEmpty() ? "Rejected by PSR during field verification" : remarks;
+            jdbcTemplate.update(
+                "UPDATE outlet_product_refunds SET status = 'REJECTED', psr_remarks = ?, decided_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                finalRemarks, id
+            );
+            try {
+                AppNotification outNotif = new AppNotification();
+                outNotif.setRecipientRole("OUTLET");
+                outNotif.setRecipientUserId(outletId);
+                outNotif.setTitle("Product Refund Rejected by PSR (" + refundCode + ")");
+                outNotif.setMessage("Your PSR rejected refund request for " + refundQty + " units of " + productName + ". Reason: " + finalRemarks);
+                outNotif.setType("OUTLET_PRODUCT_REFUND_REJECTED");
+                outNotif.setReferenceCode(refundCode);
+                outNotif.setReferenceId(id);
+                notificationRepository.save(outNotif);
+            } catch (Exception ignored) {}
+            return ResponseEntity.ok(Map.of(
+                "success", true,
+                "status", "REJECTED",
+                "message", "Outlet refund request rejected by PSR."
+            ));
+        }
+
+        SupplierProfile resolvedSupplier = resolveSupplierForOutlet(outletId);
+        Long finalSupplierId = resolvedSupplier != null ? resolvedSupplier.getId()
+                : (req.get("supplier_id") != null ? ((Number) req.get("supplier_id")).longValue() : 1L);
+        Long finalSupplierUserId = (resolvedSupplier != null && resolvedSupplier.getUserId() != null)
+                ? resolvedSupplier.getUserId()
+                : supplierUserId;
+        Long finalDistrictId = (resolvedSupplier != null && resolvedSupplier.getPrimaryDistrictId() != null)
+                ? resolvedSupplier.getPrimaryDistrictId()
+                : (req.get("district_id") != null ? ((Number) req.get("district_id")).longValue() : 1L);
+
+        String finalRemarks = remarks.isEmpty() ? "Verified by PSR and forwarded to Supplier" : remarks;
+        jdbcTemplate.update(
+            "UPDATE outlet_product_refunds SET status = 'PENDING_SUPPLIER', supplier_id = ?, supplier_user_id = ?, district_id = ?, psr_remarks = ?, psr_forwarded_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+            finalSupplierId, finalSupplierUserId, finalDistrictId, finalRemarks, id
+        );
+
+        try {
+            AppNotification supNotif = new AppNotification();
+            supNotif.setRecipientRole("SUPPLIER");
+            supNotif.setRecipientUserId(finalSupplierUserId);
+            supNotif.setTitle("Outlet Refund Forwarded by PSR (" + refundQty + " units)");
+            supNotif.setMessage("PSR forwarded refund request from " + outletName + " for " + refundQty + " units of " + productName +
+                    " (৳" + String.format(Locale.US, "%.2f", refundAmount.doubleValue()) + "). Outlet reason: " + reason);
+            supNotif.setType("OUTLET_PRODUCT_REFUND");
+            supNotif.setReferenceCode(refundCode);
+            supNotif.setReferenceId(id);
+            notificationRepository.save(supNotif);
+        } catch (Exception ignored) {}
+
+        return ResponseEntity.ok(Map.of(
+            "success", true,
+            "status", "PENDING_SUPPLIER",
+            "message", "Refund request (" + refundCode + ") forwarded to Supplier for final decision."
+        ));
+    }
+
     @GetMapping("/supplier/outlet-product-refunds")
     public ResponseEntity<List<Map<String, Object>>> getSupplierOutletProductRefunds(
             @RequestParam(required = false) Long userId,
@@ -274,7 +464,7 @@ public class OutletProductRefundController {
             return ResponseEntity.ok(Collections.emptyList());
         }
         List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-            "SELECT * FROM outlet_product_refunds WHERE supplier_id = ? ORDER BY id DESC",
+            "SELECT * FROM outlet_product_refunds WHERE supplier_id = ? AND status IN ('PENDING_SUPPLIER', 'APPROVED', 'REJECTED', 'PENDING') ORDER BY id DESC",
             sp.getId()
         );
         return ResponseEntity.ok(rows);
@@ -293,7 +483,7 @@ public class OutletProductRefundController {
         }
         Map<String, Object> req = rows.get(0);
         String currentStatus = String.valueOf(req.getOrDefault("status", "")).toUpperCase();
-        if (!"PENDING".equals(currentStatus)) {
+        if (!"PENDING_SUPPLIER".equals(currentStatus) && !"PENDING".equals(currentStatus)) {
             return ResponseEntity.badRequest().body(ApiResponse.fail("This refund request has already been processed (" + currentStatus + ")."));
         }
 
@@ -304,9 +494,12 @@ public class OutletProductRefundController {
         }
 
         Long outletId = ((Number) req.get("outlet_id")).longValue();
+        Long supplierId = ((Number) req.get("supplier_id")).longValue();
         Long districtId = req.get("district_id") != null ? ((Number) req.get("district_id")).longValue() : 1L;
+        Long psrId = req.get("psr_id") != null ? ((Number) req.get("psr_id")).longValue() : null;
         Long productId = ((Number) req.get("product_id")).longValue();
         int refundQty = ((Number) req.get("refund_quantity")).intValue();
+        String outletName = String.valueOf(req.getOrDefault("outlet_name", "Outlet #" + outletId));
         String productName = String.valueOf(req.getOrDefault("product_name", "Product #" + productId));
         String refundCode = String.valueOf(req.getOrDefault("refund_code", "OPR-" + id));
         BigDecimal refundAmount = req.get("refund_amount") != null
@@ -334,6 +527,79 @@ public class OutletProductRefundController {
             inv.setCurrentStock((inv.getCurrentStock() != null ? inv.getCurrentStock() : 0) + refundQty);
             districtInventoryRepository.save(inv);
 
+            // 3. Deduct refundAmount from Supplier's wallet & record DEBIT transaction in supplier_transactions
+            if (refundAmount.compareTo(BigDecimal.ZERO) > 0) {
+                try {
+                    List<Map<String, Object>> budgetRows = jdbcTemplate.queryForList(
+                        "SELECT id, COALESCE(allocated_budget, 0) - COALESCE(deducted_amount, 0) AS remaining FROM so_supplier_budgets " +
+                        "WHERE supplier_id = ? ORDER BY (COALESCE(allocated_budget, 0) - COALESCE(deducted_amount, 0)) DESC, id ASC",
+                        supplierId
+                    );
+                    if (!budgetRows.isEmpty()) {
+                        BigDecimal remainingToDeduct = refundAmount;
+                        for (Map<String, Object> bRow : budgetRows) {
+                            if (remainingToDeduct.compareTo(BigDecimal.ZERO) <= 0) break;
+                            Long bId = ((Number) bRow.get("id")).longValue();
+                            BigDecimal rem = new BigDecimal(bRow.get("remaining").toString()).max(BigDecimal.ZERO);
+                            if (rem.compareTo(BigDecimal.ZERO) > 0) {
+                                BigDecimal deductBy = rem.min(remainingToDeduct);
+                                jdbcTemplate.update(
+                                    "UPDATE so_supplier_budgets SET deducted_amount = COALESCE(deducted_amount, 0) + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                                    deductBy, bId
+                                );
+                                remainingToDeduct = remainingToDeduct.subtract(deductBy);
+                            }
+                        }
+                        if (remainingToDeduct.compareTo(BigDecimal.ZERO) > 0) {
+                            Long firstBId = ((Number) budgetRows.get(0).get("id")).longValue();
+                            jdbcTemplate.update(
+                                "UPDATE so_supplier_budgets SET deducted_amount = COALESCE(deducted_amount, 0) + ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                                remainingToDeduct, firstBId
+                            );
+                        }
+                        BigDecimal remWallet = jdbcTemplate.queryForObject(
+                            "SELECT GREATEST(COALESCE(SUM(allocated_budget), 0) - COALESCE(SUM(deducted_amount), 0), 0) FROM so_supplier_budgets WHERE supplier_id = ?",
+                            BigDecimal.class, supplierId
+                        );
+                        if (remWallet != null) {
+                            jdbcTemplate.update("UPDATE supplier_profiles SET wallet_balance = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?", remWallet, supplierId);
+                        }
+                    } else {
+                        jdbcTemplate.update(
+                            "UPDATE supplier_profiles SET wallet_balance = GREATEST(COALESCE(wallet_balance, 0) - ?, 0), updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+                            refundAmount, supplierId
+                        );
+                    }
+
+                    String supTxCode = "TXN-ORFD-" + System.currentTimeMillis() + "-" + (100 + new Random().nextInt(900));
+                    jdbcTemplate.update(
+                        "INSERT INTO supplier_transactions (transaction_code, supplier_id, reference_code, type, entry_type, amount, payment_method, description, status, created_at) " +
+                        "VALUES (?, ?, ?, 'OUTLET_REFUND_DEBIT', 'DEBIT', ?, 'WALLET_BUDGET', ?, 'COMPLETED', CURRENT_TIMESTAMP)",
+                        supTxCode, supplierId, refundCode, refundAmount,
+                        "Refunded " + refundQty + " units of " + productName + " to " + outletName + " (" + refundCode + ")"
+                    );
+                } catch (Exception ex) {
+                    System.err.println("[OutletProductRefundController] Supplier wallet debit/txn error: " + ex.getMessage());
+                }
+
+                // 4. Credit refundAmount to Outlet's wallet & record transaction in outlet_wallet_transactions
+                try {
+                    OutletWalletController.ensureOutletWalletRow(jdbcTemplate, outletId);
+                    jdbcTemplate.update(
+                        "UPDATE outlet_wallets SET wallet_balance = COALESCE(wallet_balance, 0) + ?, updated_at = CURRENT_TIMESTAMP WHERE outlet_id = ?",
+                        refundAmount, outletId
+                    );
+                    jdbcTemplate.update(
+                        "INSERT INTO outlet_wallet_transactions (outlet_id, tx_type, amount, reference_code, description, created_at) " +
+                        "VALUES (?, 'PRODUCT_REFUND_CREDIT', ?, ?, ?, CURRENT_TIMESTAMP)",
+                        outletId, refundAmount, refundCode,
+                        "Product refund approved for " + refundQty + " units of " + productName + " (" + refundCode + ")"
+                    );
+                } catch (Exception ex) {
+                    System.err.println("[OutletProductRefundController] Outlet wallet credit/txn error: " + ex.getMessage());
+                }
+            }
+
             String finalRemarks = remarks.isEmpty()
                     ? "Refund approved & " + refundQty + " units returned to supplier depot stock"
                     : remarks;
@@ -348,17 +614,33 @@ public class OutletProductRefundController {
                 outNotif.setRecipientUserId(outletId);
                 outNotif.setTitle("Product Refund Approved (" + refundCode + ")");
                 outNotif.setMessage("Supplier approved your refund of ৳" + String.format(Locale.US, "%.2f", refundAmount.doubleValue()) +
-                        " for " + refundQty + " units of " + productName + ". Your shelf stock has been updated.");
+                        " for " + refundQty + " units of " + productName + ". Amount credited to your wallet & stock updated.");
                 outNotif.setType("OUTLET_PRODUCT_REFUND_APPROVED");
                 outNotif.setReferenceCode(refundCode);
                 outNotif.setReferenceId(id);
                 notificationRepository.save(outNotif);
             } catch (Exception ignored) {}
 
+            if (psrId != null) {
+                try {
+                    AppNotification psrNotif = new AppNotification();
+                    psrNotif.setRecipientRole("PSR");
+                    psrNotif.setRecipientUserId(psrId);
+                    psrNotif.setTitle("Outlet Refund Approved (" + refundCode + ")");
+                    psrNotif.setMessage("Supplier approved " + outletName + "'s refund of " + refundQty + " units of " + productName +
+                            " (৳" + String.format(Locale.US, "%.2f", refundAmount.doubleValue()) + ").");
+                    psrNotif.setType("OUTLET_PRODUCT_REFUND_APPROVED");
+                    psrNotif.setReferenceCode(refundCode);
+                    psrNotif.setReferenceId(id);
+                    notificationRepository.save(psrNotif);
+                } catch (Exception ignored) {}
+            }
+
             return ResponseEntity.ok(Map.of(
                 "success", true,
                 "status", "APPROVED",
-                "message", "Refund approved! " + refundQty + " units deducted from outlet & returned to supplier depot stock."
+                "message", "Refund approved! " + refundQty + " units returned to supplier stock & ৳" +
+                        String.format(Locale.US, "%.2f", refundAmount.doubleValue()) + " transferred from supplier wallet to outlet wallet."
             ));
         } else {
             String finalRemarks = remarks.isEmpty() ? "Refund request rejected by Supplier" : remarks;

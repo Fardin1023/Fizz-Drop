@@ -1171,6 +1171,7 @@ public class DeliveryController {
         }).count();
 
         boolean singleItemTargeted = (targetProductId != null || targetRequisitionId != null);
+        int remainingOutletDeliveredPool = (deliveredCases != null && !singleItemTargeted) ? deliveredCases : -1;
 
         for (Map<String, Object> it : items) {
             Long outId = it.containsKey("outlet_id") && it.get("outlet_id") != null
@@ -1196,9 +1197,17 @@ public class DeliveryController {
                     it.put("driver_delivered_at", LocalDateTime.now().toString());
                     int defaultCases = it.containsKey("assigned_cases") && it.get("assigned_cases") != null
                             ? Integer.parseInt(it.get("assigned_cases").toString()) : 0;
-                    int itemCases = (deliveredCases != null && (singleItemTargeted || outletActiveItemsCount <= 1))
-                            ? deliveredCases
-                            : defaultCases;
+                    int itemCases;
+                    if (deliveredCases != null && singleItemTargeted) {
+                        itemCases = deliveredCases;
+                    } else if (deliveredCases != null && outletActiveItemsCount <= 1) {
+                        itemCases = deliveredCases;
+                    } else if (remainingOutletDeliveredPool >= 0) {
+                        itemCases = Math.min(defaultCases, remainingOutletDeliveredPool);
+                        remainingOutletDeliveredPool -= itemCases;
+                    } else {
+                        itemCases = defaultCases;
+                    }
                     it.put("driver_delivered_cases", itemCases);
                     it.put("driver_delivery_notes", notes);
                     totalCasesDelivered += itemCases;
@@ -1220,6 +1229,38 @@ public class DeliveryController {
                                     "UPDATE district_inventory SET current_stock = GREATEST(COALESCE(current_stock, 0) - ?, 0) WHERE district_id = ? AND product_id = ?",
                                     itemCases, delDistId, delProdId
                                 );
+                            }
+                            // Also deduct attached free bonus stocks (from item, outlet_requisitions, or psr_free_stock_claims) from Supplier's depot stock
+                            if (!Boolean.TRUE.equals(it.get("free_stock_deducted"))) {
+                                Long freePId = it.get("free_product_id") != null ? Long.parseLong(it.get("free_product_id").toString()) : null;
+                                int freeQ = it.get("free_quantity") != null ? Integer.parseInt(it.get("free_quantity").toString()) : 0;
+                                if ((freePId == null || freeQ <= 0) && delReqId != null) {
+                                    List<Map<String, Object>> fRows = jdbcTemplate.queryForList(
+                                        "SELECT free_product_id, free_quantity FROM outlet_requisitions WHERE id = ? AND free_product_id IS NOT NULL AND free_quantity > 0",
+                                        delReqId
+                                    );
+                                    if (!fRows.isEmpty()) {
+                                        freePId = ((Number) fRows.get(0).get("free_product_id")).longValue();
+                                        freeQ = ((Number) fRows.get(0).get("free_quantity")).intValue();
+                                    }
+                                }
+                                if ((freePId == null || freeQ <= 0) && delReqCode != null && !delReqCode.isEmpty()) {
+                                    List<Map<String, Object>> fClaimRows = jdbcTemplate.queryForList(
+                                        "SELECT free_product_id, free_quantity FROM psr_free_stock_claims WHERE order_code = ? AND free_product_id IS NOT NULL AND free_quantity > 0 ORDER BY id DESC LIMIT 1",
+                                        delReqCode
+                                    );
+                                    if (!fClaimRows.isEmpty()) {
+                                        freePId = ((Number) fClaimRows.get(0).get("free_product_id")).longValue();
+                                        freeQ = ((Number) fClaimRows.get(0).get("free_quantity")).intValue();
+                                    }
+                                }
+                                if (freePId != null && freePId > 0 && freeQ > 0) {
+                                    jdbcTemplate.update(
+                                        "UPDATE district_inventory SET current_stock = GREATEST(COALESCE(current_stock, 0) - ?, 0) WHERE district_id = ? AND product_id = ?",
+                                        freeQ, delDistId, freePId
+                                    );
+                                    it.put("free_stock_deducted", true);
+                                }
                             }
                             if (delReqId != null) {
                                 jdbcTemplate.update(
@@ -1700,7 +1741,8 @@ public class DeliveryController {
                                         freeQ, outletId, freePId
                                     );
                                 }
-                                if (!fromPsrClaim) {
+                                if (!Boolean.TRUE.equals(it.get("free_stock_deducted"))) {
+                                    it.put("free_stock_deducted", true);
                                     Optional<SupplierProfile> spOpt = supplierProfileRepository.findById(supplierId);
                                     if (spOpt.isPresent() && spOpt.get().getPrimaryDistrictId() != null) {
                                         Long distId = spOpt.get().getPrimaryDistrictId();

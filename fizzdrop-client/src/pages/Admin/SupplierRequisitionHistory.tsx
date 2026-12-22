@@ -1370,7 +1370,7 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
                                 <span>
                                   {grp.total_cases.toLocaleString()} cases
                                   {isBulk ? ` (${grp.items.length} products)` : ''}
-                                  {grp.free_cases > 0 ? ` (+${grp.free_cases} FREE)` : ''}
+                                  {grp.free_cases > 0 ? ` (+${grp.free_cases} FREE BTL)` : ''}
                                 </span>
                                 {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                               </button>

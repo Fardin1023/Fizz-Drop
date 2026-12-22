@@ -1,7 +1,7 @@
 import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import { useAuth } from '../../context/AuthContext';
 import React, { useState, useEffect, useMemo } from 'react';
-import { formatTotalOunces } from '../../utils/formatOunces';
+import { formatTotalOunces, getBottlesPerCase } from '../../utils/formatOunces';
 import {
   PackageCheck,
   Truck,
@@ -295,6 +295,7 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
             data.type === 'DELIVERY_RETURN_TO_DEPOT' ||
             data.type === 'OUTLET_ORDER_CANCELLED' ||
             data.type === 'SUPPLIER_WALLET_UPDATED' ||
+            data.type === 'SUPPLIER_PRODUCT_REFUND_DECIDED' ||
             data.type === 'PRICE_UPDATED' ||
             data.recipientRole === 'SUPPLIER')
         ) {
@@ -354,62 +355,6 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
 
   return (
     <div className="space-y-3 animate-fadeIn pb-8">
-      {/* Header Banner - Ultra-Compact Single Row */}
-      <div className="relative overflow-hidden rounded-xl bg-gradient-to-r from-blue-700 via-indigo-700 to-purple-800 py-2 px-3 sm:px-4 text-white shadow-xs border border-white/10">
-        <div className="absolute top-0 right-0 -mt-6 -mr-6 w-36 h-36 bg-white/10 rounded-full blur-2xl pointer-events-none" />
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
-            <h1 className="text-sm sm:text-base font-black font-oswald tracking-tight uppercase">
-              Superadmin Stock Tracking
-            </h1>
-            <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 backdrop-blur-md text-blue-100 text-[10px] font-semibold border border-white/20 whitespace-nowrap">
-              <Boxes className="w-2.5 h-2.5 text-blue-300" />
-              <span>Purchases Ledger</span>
-            </div>
-            {currentSupplier?.business_name && (
-              <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/25 backdrop-blur-md text-emerald-100 text-[10px] font-bold border border-emerald-400/30 truncate max-w-[180px]" title={currentSupplier.business_name}>
-                <Warehouse className="w-2.5 h-2.5 text-emerald-300 shrink-0" />
-                <span className="truncate">Depot: {currentSupplier.business_name}</span>
-              </div>
-            )}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-            {isSuperadmin && allSuppliers && allSuppliers.length > 1 && (
-              <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-white/20 hover:bg-white/25 border border-white/25 text-[11px] font-bold transition-all">
-                <Warehouse className="w-3 h-3 text-blue-200" />
-                <select
-                  value={selectedSupplierId || (currentSupplier?.id ?? '')}
-                  onChange={(e) => {
-                    const val = Number(e.target.value);
-                    setSelectedSupplierId(val);
-                    fetchData(val);
-                  }}
-                  className="bg-transparent text-white font-bold text-[11px] outline-none cursor-pointer pr-1 [&>option]:text-gray-900 max-w-[130px] truncate"
-                  title="Switch Supplier Hub / Depot"
-                >
-                  {allSuppliers.map((sup: any) => (
-                    <option key={sup.id} value={sup.id}>
-                      {sup.business_name || `Supplier #${sup.id}`}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            )}
-            <LoadingIndicator loading={Boolean(loading)} iconClassName="w-3 h-3" />
-            {onNavigateToRequisitions && (
-              <button
-                onClick={onNavigateToRequisitions}
-                className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-500 hover:bg-emerald-600 active:scale-95 text-white text-[11px] font-bold transition-all shadow-2xs cursor-pointer whitespace-nowrap"
-              >
-                <Store className="w-3 h-3" />
-                <span>Area Demands</span>
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-
       {/* Primary KPI Metrics Grid (3 Key Operational Indicators) */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
         {/* Card 0: Stock Purchased from Superadmin */}
@@ -685,7 +630,7 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
                 <tr>
                   <th className="py-3 px-4">Product Details</th>
                   <th className="py-3 px-3">Product Category</th>
-                  <th className="py-3 px-3 text-center">Purchased from Superadmin</th>
+                  <th className="py-3 px-3 text-center">Bottles Count</th>
                   <th className="py-3 px-3 text-right">Quantity Oz</th>
                   <th className="py-3 px-3 text-center">Current Depot Stock</th>
                   <th className="py-3 px-3 text-right">Wholesale Rate</th>
@@ -739,14 +684,23 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
                         </td>
 
                         <td className="py-3.5 px-3 text-center">
-                          <div className="inline-flex flex-col items-center">
-                            <span className="font-oswald text-sm font-black text-indigo-950 bg-indigo-50/70 border border-indigo-200 px-2.5 py-0.5 rounded-lg">
-                              {p.purchased_stock} cases
-                            </span>
-                            <span className="text-[9px] font-mono text-emerald-600 font-semibold mt-0.5">
-                              ✓ Fulfilled by Superadmin
-                            </span>
-                          </div>
+                          {(() => {
+                            const bpc = getBottlesPerCase(p.size_volume, (p as any).bottles_per_case);
+                            const totalBtl = p.current_depot_stock * bpc;
+                            return (
+                              <div
+                                className="relative group inline-flex flex-col items-center cursor-help"
+                                title={`Each case contains ${bpc} bottles`}
+                              >
+                                <span className="font-oswald text-sm font-black text-indigo-950 bg-indigo-50/70 border border-indigo-200 px-2.5 py-0.5 rounded-lg">
+                                  {totalBtl.toLocaleString()} bottles
+                                </span>
+                                <div className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 z-30 whitespace-nowrap px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[10px] font-mono font-semibold shadow-lg">
+                                  1 case = {bpc} bottles
+                                </div>
+                              </div>
+                            );
+                          })()}
                         </td>
 
                         <td className="py-3.5 px-3 text-right font-mono font-bold text-[#1B4332] whitespace-nowrap">
@@ -763,6 +717,9 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
                                 : 'text-emerald-700 bg-emerald-50 border-emerald-200'
                             }`}>
                               {p.current_depot_stock} cases
+                            </span>
+                            <span className="text-[10px] font-mono font-bold text-slate-600 mt-0.5">
+                              ({(p.current_depot_stock * getBottlesPerCase(p.size_volume, (p as any).bottles_per_case)).toLocaleString()} bottles)
                             </span>
                             <span className="text-[9px] text-slate-400 mt-0.5">
                               In Regional Depot

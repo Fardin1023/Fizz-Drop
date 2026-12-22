@@ -121,10 +121,18 @@ export const OutletRefundsSection: React.FC<{ outletId: number }> = ({ outletId 
         </span>
       );
     }
+    if (u === 'PENDING_SUPPLIER') {
+      return (
+        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+          <Clock className="w-3 h-3" />
+          Forwarded to Supplier
+        </span>
+      );
+    }
     return (
       <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
         <Clock className="w-3 h-3" />
-        Pending
+        {u === 'PENDING_PSR' ? 'Pending PSR Review' : 'Pending'}
       </span>
     );
   };
@@ -150,7 +158,8 @@ export const OutletRefundsSection: React.FC<{ outletId: number }> = ({ outletId 
           className="px-2.5 py-1.5 rounded-xl border border-[#E2C799] text-xs bg-[#FAF4EB]/60 font-medium text-[#2D2319]"
         >
           <option value="ALL">All Statuses</option>
-          <option value="PENDING">Pending</option>
+          <option value="PENDING_PSR">Pending PSR Review</option>
+          <option value="PENDING_SUPPLIER">Forwarded to Supplier</option>
           <option value="APPROVED">Approved</option>
           <option value="REJECTED">Rejected</option>
         </select>

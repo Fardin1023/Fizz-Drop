@@ -52,9 +52,13 @@ export const SupplierReturnedProducts: React.FC = () => {
   const fetchData = async () => {
     setLoading(true);
     const uid = user?.user_id || 4;
+    const sid = user?.supplier_profile?.supplier_id;
+    const params = new URLSearchParams();
+    params.set('userId', String(uid));
+    if (sid) params.set('supplierId', String(sid));
     const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
     try {
-      const res = await fetch(`http://localhost:8080/api/v1/supplier/outlet-product-refunds?userId=${uid}`, {
+      const res = await fetch(`http://localhost:8080/api/v1/supplier/outlet-product-refunds?${params.toString()}`, {
         headers,
       });
       if (res.ok) {
@@ -76,7 +80,11 @@ export const SupplierReturnedProducts: React.FC = () => {
       channel = new BroadcastChannel('fizzdrop_realtime_events');
       channel.onmessage = (event) => {
         const t = event.data?.type;
-        if (t === 'OUTLET_PRODUCT_REFUND_CREATED' || t === 'OUTLET_PRODUCT_REFUND_DECIDED') {
+        if (
+          t === 'OUTLET_PRODUCT_REFUND_CREATED' ||
+          t === 'OUTLET_PRODUCT_REFUND_FORWARDED' ||
+          t === 'OUTLET_PRODUCT_REFUND_DECIDED'
+        ) {
           fetchData();
         }
       };
@@ -84,7 +92,7 @@ export const SupplierReturnedProducts: React.FC = () => {
     return () => {
       if (channel) channel.close();
     };
-  }, [user?.user_id]);
+  }, [user?.user_id, user?.supplier_profile?.supplier_id]);
 
   const outletOptions = useMemo(() => {
     return Array.from(new Set(items.map((i) => i.outlet_name).filter(Boolean))).sort();
@@ -151,6 +159,9 @@ export const SupplierReturnedProducts: React.FC = () => {
       try {
         const ch = new BroadcastChannel('fizzdrop_realtime_events');
         ch.postMessage({ type: 'OUTLET_PRODUCT_REFUND_DECIDED' });
+        ch.postMessage({ type: 'SUPPLIER_WALLET_UPDATED' });
+        ch.postMessage({ type: 'OUTLET_WALLET_UPDATED' });
+        ch.postMessage({ type: 'STOCK_DISPATCHED' });
         ch.close();
       } catch {}
       fetchData();
@@ -212,7 +223,7 @@ export const SupplierReturnedProducts: React.FC = () => {
           className="px-2.5 py-1.5 rounded-xl border border-slate-200 text-xs bg-slate-50/50 font-medium text-slate-700"
         >
           <option value="ALL">All Statuses</option>
-          <option value="PENDING">Pending Review</option>
+          <option value="PENDING_SUPPLIER">Forwarded by PSR (Pending)</option>
           <option value="APPROVED">Approved (Returned)</option>
           <option value="REJECTED">Rejected</option>
         </select>
@@ -305,7 +316,7 @@ export const SupplierReturnedProducts: React.FC = () => {
                       <Eye className="w-3 h-3" />
                       <span>View Reason</span>
                     </button>
-                    {st === 'PENDING' && (
+                    {(st === 'PENDING' || st === 'PENDING_SUPPLIER') && (
                       <div className="flex items-center gap-1.5">
                         <button
                           type="button"
@@ -419,12 +430,12 @@ export const SupplierReturnedProducts: React.FC = () => {
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
                             <Clock className="w-3 h-3" />
-                            Pending
+                            {st === 'PENDING_SUPPLIER' ? 'Forwarded by PSR' : 'Pending'}
                           </span>
                         )}
                       </td>
                       <td className="py-2.5 px-3 text-right border border-slate-200 whitespace-nowrap align-top">
-                        {st === 'PENDING' ? (
+                        {(st === 'PENDING' || st === 'PENDING_SUPPLIER') ? (
                           <div className="inline-flex items-center gap-1.5">
                             <button
                               type="button"

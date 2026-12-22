@@ -109,6 +109,7 @@ interface DeliveryFleetMapProps {
   availableDistricts?: DistrictOption[];
   suppliers?: any[];
   divisionName?: string;
+  hideDistrictSwitcher?: boolean;
   currentSupplier?: any;
   currentSalesOfficer?: any;
   currentAsm?: {
@@ -742,6 +743,7 @@ export const DeliveryFleetMap: React.FC<DeliveryFleetMapProps> = ({
   availableDistricts,
   suppliers,
   divisionName,
+  hideDistrictSwitcher = false,
   currentSupplier,
   currentSalesOfficer,
   currentAsm,
@@ -2164,7 +2166,7 @@ export const DeliveryFleetMap: React.FC<DeliveryFleetMapProps> = ({
           )}
 
           {/* 64-District Depot Switcher Dropdown */}
-          {!currentSalesOfficer && (
+          {!currentSalesOfficer && !hideDistrictSwitcher && (
             <div className="relative">
               <select
                 value={internalDistrictId ?? (effectiveSupplier ? (districtDepots[0]?.districtId ?? '') : '')}

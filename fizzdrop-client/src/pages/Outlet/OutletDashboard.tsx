@@ -2086,7 +2086,7 @@ export const OutletDashboard: React.FC = () => {
                                   <Gift className="w-3.5 h-3.5 text-amber-700 shrink-0" />
                                   <span>
                                     Free Offer Included: <strong>{freeName}</strong> •{' '}
-                                    <span className="font-mono font-black text-amber-900">+{freeQty} cases FREE</span>
+                                    <span className="font-mono font-black text-amber-900">+{freeQty} bottles FREE</span>
                                   </span>
                                 </div>
                               );
@@ -2331,7 +2331,7 @@ export const OutletDashboard: React.FC = () => {
                         <span>PRODUCTS PURCHASED FROM PSR</span>
                       </h4>
                       <p className="text-[11px] text-[#6B5440]">
-                        Organized record of stock purchased through PSR with rate, quantity, total amount, and free cases
+                        Organized record of stock purchased through PSR with rate, quantity, total amount, and free bottles
                       </p>
                     </div>
                     {(() => {
@@ -2351,7 +2351,7 @@ export const OutletDashboard: React.FC = () => {
                           </span>
                           {totalFree > 0 && (
                             <span className="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-900 border border-amber-300 font-bold">
-                              +{totalFree} Free Cases
+                              +{totalFree} Free Bottles
                             </span>
                           )}
                           <span className="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200 font-black">
@@ -2400,7 +2400,7 @@ export const OutletDashboard: React.FC = () => {
                                 <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 border border-amber-300 text-amber-900 font-bold text-[10px]">
                                   <Gift className="w-3 h-3" />
                                   <span>
-                                    +{freeQty} Free Cases {freeName ? `(${freeName})` : ''}
+                                    +{freeQty} Free Bottles {freeName ? `(${freeName})` : ''}
                                   </span>
                                 </div>
                               )}
@@ -2420,7 +2420,7 @@ export const OutletDashboard: React.FC = () => {
                               <th className="py-3 px-4 text-center">Quantity</th>
                               <th className="py-3 px-4 text-right">Rate</th>
                               <th className="py-3 px-4 text-right">Amount</th>
-                              <th className="py-3 px-4">Free Cases</th>
+                              <th className="py-3 px-4">Free Bottles</th>
                               <th className="py-3 px-4 text-center">Status</th>
                             </tr>
                           </thead>

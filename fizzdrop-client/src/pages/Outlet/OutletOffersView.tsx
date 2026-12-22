@@ -155,7 +155,7 @@ export const OutletOffersView: React.FC<OutletOffersViewProps> = ({
                 </span>
               </div>
               <p className="text-xs text-[#6B5440] mt-1 max-w-2xl font-medium">
-                Official manufacturer & distributor trade promotions. Order qualifying cases of beverages (e.g., 10 cases of Pepsi) and receive free bonus stock (e.g., 1 or 2 cases of Aquafina Water) at 100% free of charge (৳0.00).
+                Official manufacturer & distributor trade promotions. Order qualifying cases of beverages (e.g., 10 cases of Pepsi) and receive free bonus bottles (e.g., 1 or 2 bottles of Aquafina Water) at 100% free of charge (৳0.00).
               </p>
             </div>
           </div>
@@ -339,7 +339,7 @@ export const OutletOffersView: React.FC<OutletOffersViewProps> = ({
                           )}
                           <div>
                             <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 bg-emerald-600 text-white rounded-md shadow-xs">
-                              {offer.free_quantity_cases} CASE(S) FREE
+                              {offer.free_quantity_cases} BOTTLE(S) FREE
                             </span>
                             <p className="text-xs font-bold text-emerald-950 mt-1 leading-tight">
                               {offer.free_product_name}
@@ -451,7 +451,7 @@ export const OutletOffersView: React.FC<OutletOffersViewProps> = ({
                       {selectedOffer.free_item_type === 'MERCHANDISE' ? '🎁 100% Free Merchandise Gift:' : '100% Free Bonus Stock:'}
                     </span>
                     <strong className="font-extrabold">
-                      {orderResult.free_cases} {selectedOffer.free_item_type === 'MERCHANDISE' ? 'Unit(s)' : 'Cases'} ({selectedOffer.free_product_name})
+                      {orderResult.free_cases} {selectedOffer.free_item_type === 'MERCHANDISE' ? 'Unit(s)' : 'Bottle(s)'} ({selectedOffer.free_product_name})
                     </strong>
                   </div>
                   <div className="flex justify-between pt-2 border-t border-[#E2C799]/50">
@@ -551,7 +551,7 @@ export const OutletOffersView: React.FC<OutletOffersViewProps> = ({
                         <span>
                           {isMerch
                             ? `🎁 Free Merchandise Gift (${freeCases} unit(s) of ${selectedOffer.free_product_name}):`
-                            : `Extra Bonus Stock (${freeCases} cases of ${selectedOffer.free_product_name}):`}
+                            : `Extra Bonus Stock (${freeCases} bottle(s) of ${selectedOffer.free_product_name}):`}
                         </span>
                         <span className="font-mono">৳0.00 (FREE)</span>
                       </div>

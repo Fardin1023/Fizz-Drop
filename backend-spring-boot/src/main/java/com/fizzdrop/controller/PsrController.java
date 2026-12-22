@@ -627,7 +627,7 @@ public class PsrController {
                         line.freeProductId, line.freeProductName, line.freeQuantity
                     );
 
-                    String freeTag = "[Free Offer: +" + line.freeQuantity + " cs " + line.freeProductName + " from supplier stash]";
+                    String freeTag = "[Free Offer: +" + line.freeQuantity + " bottles " + line.freeProductName + " from supplier stash]";
                     itemRemarks = (itemRemarks != null && !itemRemarks.trim().isEmpty())
                             ? (itemRemarks + " | " + freeTag)
                             : freeTag;

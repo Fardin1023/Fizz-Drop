@@ -666,13 +666,13 @@ export const SuperadminFreeStockManagement: React.FC = () => {
                                 key={pname}
                                 className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-900"
                               >
-                                {pname} <span className="font-mono">(+{qty} cs)</span>
+                                {pname} <span className="font-mono">(+{qty} bottles)</span>
                               </span>
                             ))}
                           </div>
                         </td>
                         <td className="py-2 px-3 text-right font-mono font-black text-emerald-700 border border-[#E5DECF] whitespace-nowrap">
-                          +{grp.totalFreeQty} cs
+                          +{grp.totalFreeQty} bottles
                         </td>
                         <td className="py-2 px-3 text-center border border-[#E5DECF] whitespace-nowrap">
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
@@ -697,7 +697,7 @@ export const SuperadminFreeStockManagement: React.FC = () => {
                               <span>
                                 {allottingGroupKey === grp.groupKey
                                   ? 'Allotting...'
-                                  : `Allot Free Stock (+${grp.totalFreeQty} cs)`}
+                                  : `Allot Free Stock (+${grp.totalFreeQty} bottles)`}
                               </span>
                             </button>
                           )}
@@ -709,7 +709,7 @@ export const SuperadminFreeStockManagement: React.FC = () => {
                             <div className="rounded-xl bg-white border border-[#D9CBB8] overflow-hidden">
                               <div className="px-3 py-1.5 bg-[#F2E6D5]/60 border-b border-[#D9CBB8] flex items-center justify-between text-[11px] font-bold text-[#101B14]">
                                 <span>Itemized Free Stock Orders — {grp.supplierName}</span>
-                                <span className="font-mono">Total: +{grp.totalFreeQty} cs</span>
+                                <span className="font-mono">Total: +{grp.totalFreeQty} bottles</span>
                               </div>
                               <table className="w-full text-left text-[11px] border-collapse">
                                 <thead className="bg-slate-50 text-[10px] uppercase text-slate-600 border-b border-slate-200">
@@ -739,7 +739,7 @@ export const SuperadminFreeStockManagement: React.FC = () => {
                                       </td>
                                       <td className="py-1.5 px-3 font-bold text-emerald-800">{c.free_product_name}</td>
                                       <td className="py-1.5 px-3 text-right font-mono font-black text-emerald-700 whitespace-nowrap">
-                                        +{Number(c.free_quantity || 0)} cs
+                                        +{Number(c.free_quantity || 0)} bottles
                                       </td>
                                     </tr>
                                   ))}
@@ -827,7 +827,7 @@ export const SuperadminFreeStockManagement: React.FC = () => {
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-gray-700 uppercase mb-1">
-                    Offered Cases *
+                    Offered Bottles *
                   </label>
                   <input
                     type="number"

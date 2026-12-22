@@ -1473,7 +1473,7 @@ export const SuperadminRequisitionsHub: React.FC = () => {
                   </span>
                 </div>
                 <p className="text-[11px] text-amber-900">
-                  This supplier&apos;s main stash was deducted for free cases given by PSRs to the outlets below. Checked items will be credited back to this supplier for free (৳0.00) when you approve this order:
+                  This supplier&apos;s main stash was deducted for free bottles given by PSRs to the outlets below. Checked items will be credited back to this supplier for free (৳0.00) when you approve this order:
                 </p>
                 <div className="space-y-1.5 max-h-40 overflow-y-auto">
                   {pendingFreeClaims.map((c: any) => {
@@ -1503,7 +1503,7 @@ export const SuperadminRequisitionsHub: React.FC = () => {
                           </span>
                         </div>
                         <span className="font-mono font-black text-emerald-700 shrink-0">
-                          +{c.free_quantity} cs FREE
+                          +{c.free_quantity} btl FREE
                         </span>
                       </label>
                     );

@@ -247,7 +247,7 @@ export const SupplierFreeLogsSection: React.FC = () => {
             Free Stock Given to Outlets &amp; Superadmin Compensations
           </h2>
           <p className="text-xs text-slate-500">
-            Real-time log of free cases deducted from your depot for outlet offers and compensated by Superadmin.
+            Real-time log of free bottles deducted from your depot for outlet offers and compensated by Superadmin.
           </p>
         </div>
 
@@ -582,7 +582,7 @@ export const SupplierFreeLogsSection: React.FC = () => {
                         {c.free_product_name}
                       </td>
                       <td className="py-2 px-3 text-right font-mono font-black text-amber-700 border border-slate-200 whitespace-nowrap">
-                        +{c.free_quantity} cs
+                        +{c.free_quantity} btl
                       </td>
                       <td className="py-2 px-3 text-center border border-slate-200 whitespace-nowrap">
                         <span

@@ -1837,6 +1837,23 @@ public class InventoryController {
                 } catch (Exception ignored) {}
             }
 
+            // Calculate approved product refunds returned by this supplier to Superadmin
+            Map<Long, Integer> supplierRefundedToSuperadminMap = new HashMap<>();
+            if (supplier != null) {
+                try {
+                    List<Map<String, Object>> refRows = jdbcTemplate.queryForList(
+                        "SELECT product_id, COALESCE(SUM(refund_quantity), 0) AS total_refunded " +
+                        "FROM supplier_product_refunds WHERE supplier_id = ? AND product_id IS NOT NULL AND UPPER(COALESCE(status, '')) = 'APPROVED' GROUP BY product_id",
+                        supplier.getId()
+                    );
+                    for (Map<String, Object> rr : refRows) {
+                        Long rpid = ((Number) rr.get("product_id")).longValue();
+                        int rqty = ((Number) rr.get("total_refunded")).intValue();
+                        supplierRefundedToSuperadminMap.put(rpid, rqty);
+                    }
+                } catch (Exception ignored) {}
+            }
+
             // Build Superadmin Purchased Inventory breakdown
             List<Map<String, Object>> superadminPurchasedInventory = new ArrayList<>();
             int totalPurchasedFromSuperadminCases = 0;
@@ -1848,14 +1865,17 @@ public class InventoryController {
             for (Product p : products) {
                 int purchased = superadminPurchasedMap.getOrDefault(p.getProductId(), 0);
                 int soldQty = supplierSoldPerProduct.getOrDefault(p.getProductId(), 0);
-                int freeQty = supplierFreePerProduct.getOrDefault(p.getProductId(), 0);
+                int freeBottles = supplierFreePerProduct.getOrDefault(p.getProductId(), 0);
+                int bpc = (p.getBottlesPerCase() != null && p.getBottlesPerCase() > 0) ? p.getBottlesPerCase() : 24;
+                int freeQty = freeBottles / bpc;
+                int refundedQty = supplierRefundedToSuperadminMap.getOrDefault(p.getProductId(), 0);
                 int depotStock;
                 if (supplier != null && supplier.getId().equals(1L)) {
                     // Legacy initial depot inventory seeded for Dhaka Metropolitan Hub
                     depotStock = districtStockMap.getOrDefault(p.getProductId(), 0);
                 } else {
-                    // For individual suppliers, depot stock is what they have purchased from Superadmin minus what they sold and free stock given
-                    depotStock = Math.max(0, purchased - soldQty - freeQty);
+                    // For individual suppliers, depot stock is what they have purchased from Superadmin minus what they sold, free stock given, and approved refunds returned to Superadmin
+                    depotStock = Math.max(0, purchased - soldQty - freeQty - refundedQty);
                 }
 
                 String cat = p.getCategory() != null && !p.getCategory().trim().isEmpty() ? p.getCategory().trim() : "Beverages";
@@ -1909,11 +1929,15 @@ public class InventoryController {
 
                 int superadminPurchased = superadminPurchasedMap.getOrDefault(p.getProductId(), 0);
                 int soldQty = supplierSoldPerProduct.getOrDefault(p.getProductId(), 0);
+                int freeBottles = supplierFreePerProduct.getOrDefault(p.getProductId(), 0);
+                int bpc = (p.getBottlesPerCase() != null && p.getBottlesPerCase() > 0) ? p.getBottlesPerCase() : 24;
+                int freeQty = freeBottles / bpc;
+                int refundedQty = supplierRefundedToSuperadminMap.getOrDefault(p.getProductId(), 0);
                 int depotStock;
                 if (supplier != null && supplier.getId().equals(1L)) {
                     depotStock = districtStockMap.getOrDefault(p.getProductId(), 0);
                 } else {
-                    depotStock = Math.max(0, superadminPurchased - soldQty);
+                    depotStock = Math.max(0, superadminPurchased - soldQty - freeQty - refundedQty);
                 }
                 pm.put("depot_stock", depotStock);
                 pm.put("superadmin_purchased_stock", superadminPurchased);

@@ -112,9 +112,134 @@ export function downloadTransactionCsv(
 /**
  * Opens a clean, branded transaction statement ready for printing or direct PDF saving.
  */
+export interface TransactionBreakdownMaps {
+  requisitionsByCode?: Record<string, any>;
+  dispatchesByCode?: Record<string, any>;
+  freeClaimsByCode?: Record<string, any[]>;
+}
+
+function buildBreakdownHtml(
+  tx: TransactionExportItem,
+  breakdowns?: TransactionBreakdownMaps
+): string {
+  const ref = String(tx.reference_code || '').trim();
+  if (!ref || !breakdowns) return '';
+
+  const matchedReq = breakdowns.requisitionsByCode?.[ref];
+  if (matchedReq && Array.isArray(matchedReq.items) && matchedReq.items.length > 0) {
+    const rows = matchedReq.items
+      .map((it: any) => {
+        const reqQty = Number(it.requested_quantity || 0);
+        const appQty = Number(
+          it.approved_quantity > 0 ? it.approved_quantity : matchedReq.status === 'PENDING' ? reqQty : 0
+        );
+        const rate = Number(it.base_price || 0);
+        return `
+          <tr>
+            <td style="padding:3px 6px;border:1px solid #e2e8f0;">${it.brand || ''} ${it.flavor_variant || it.product_name || 'Product'}</td>
+            <td style="padding:3px 6px;border:1px solid #e2e8f0;">${it.size_volume || 'Standard'}</td>
+            <td style="padding:3px 6px;border:1px solid #e2e8f0;text-align:right;font-family:monospace;">${appQty} cs</td>
+            <td style="padding:3px 6px;border:1px solid #e2e8f0;text-align:right;font-family:monospace;">${formatCurrency(rate)}</td>
+            <td style="padding:3px 6px;border:1px solid #e2e8f0;text-align:right;font-family:monospace;font-weight:700;">${formatCurrency(appQty * rate)}</td>
+          </tr>`;
+      })
+      .join('');
+    return `
+      <tr>
+        <td colspan="7" style="background:#f8fafc;padding:6px 12px 10px 24px;border-bottom:1px solid #cbd5e1;">
+          <div style="font-size:10px;font-weight:700;color:#1b4332;margin-bottom:4px;">Product Breakdown — ${ref}</div>
+          <table style="width:100%;border-collapse:collapse;font-size:10px;background:#fff;">
+            <thead>
+              <tr style="background:#ecfdf5;color:#065f46;">
+                <th style="padding:3px 6px;border:1px solid #d1fae5;text-align:left;">Product</th>
+                <th style="padding:3px 6px;border:1px solid #d1fae5;text-align:left;">Size</th>
+                <th style="padding:3px 6px;border:1px solid #d1fae5;text-align:right;">Cases</th>
+                <th style="padding:3px 6px;border:1px solid #d1fae5;text-align:right;">Rate</th>
+                <th style="padding:3px 6px;border:1px solid #d1fae5;text-align:right;">Subtotal</th>
+              </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </td>
+      </tr>`;
+  }
+
+  const matchedDispatch = breakdowns.dispatchesByCode?.[ref];
+  const dispItems = Array.isArray(matchedDispatch?.items) ? matchedDispatch.items : [];
+  if (matchedDispatch && dispItems.length > 0) {
+    const rows = dispItems
+      .map((it: any) => {
+        const qty = Number(it.driver_delivered_cases ?? it.assigned_cases ?? it.demanded_cases ?? 0);
+        const rate = Number(it.unit_price || 0);
+        return `
+          <tr>
+            <td style="padding:3px 6px;border:1px solid #e2e8f0;">${it.product_name || 'Product'}</td>
+            <td style="padding:3px 6px;border:1px solid #e2e8f0;">${it.outlet_name || 'Outlet'}</td>
+            <td style="padding:3px 6px;border:1px solid #e2e8f0;text-align:right;font-family:monospace;">${qty} cs</td>
+            <td style="padding:3px 6px;border:1px solid #e2e8f0;text-align:right;font-family:monospace;">${formatCurrency(rate)}</td>
+            <td style="padding:3px 6px;border:1px solid #e2e8f0;text-align:right;font-family:monospace;font-weight:700;">${formatCurrency(qty * rate)}</td>
+          </tr>`;
+      })
+      .join('');
+    return `
+      <tr>
+        <td colspan="7" style="background:#f8fafc;padding:6px 12px 10px 24px;border-bottom:1px solid #cbd5e1;">
+          <div style="font-size:10px;font-weight:700;color:#1e3a8a;margin-bottom:4px;">Dispatch Product Breakdown — ${ref}</div>
+          <table style="width:100%;border-collapse:collapse;font-size:10px;background:#fff;">
+            <thead>
+              <tr style="background:#eff6ff;color:#1e40af;">
+                <th style="padding:3px 6px;border:1px solid #dbeafe;text-align:left;">Product</th>
+                <th style="padding:3px 6px;border:1px solid #dbeafe;text-align:left;">Outlet</th>
+                <th style="padding:3px 6px;border:1px solid #dbeafe;text-align:right;">Cases</th>
+                <th style="padding:3px 6px;border:1px solid #dbeafe;text-align:right;">Rate</th>
+                <th style="padding:3px 6px;border:1px solid #dbeafe;text-align:right;">Subtotal</th>
+              </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </td>
+      </tr>`;
+  }
+
+  const freeClaims = breakdowns.freeClaimsByCode?.[ref];
+  if (Array.isArray(freeClaims) && freeClaims.length > 0) {
+    const rows = freeClaims
+      .map((c: any) => `
+        <tr>
+          <td style="padding:3px 6px;border:1px solid #e2e8f0;font-family:monospace;">${c.order_code || '—'}</td>
+          <td style="padding:3px 6px;border:1px solid #e2e8f0;">${c.outlet_name || 'Outlet'}</td>
+          <td style="padding:3px 6px;border:1px solid #e2e8f0;">${c.purchased_product_name || '—'} (${Number(c.purchased_quantity || 0)} cs)</td>
+          <td style="padding:3px 6px;border:1px solid #e2e8f0;font-weight:700;">${c.free_product_name || 'Free Product'}</td>
+          <td style="padding:3px 6px;border:1px solid #e2e8f0;text-align:right;font-family:monospace;font-weight:700;color:#047857;">+${Number(c.free_quantity || 0)} btl</td>
+        </tr>`)
+      .join('');
+    return `
+      <tr>
+        <td colspan="7" style="background:#f8fafc;padding:6px 12px 10px 24px;border-bottom:1px solid #cbd5e1;">
+          <div style="font-size:10px;font-weight:700;color:#065f46;margin-bottom:4px;">Free Stock Product Breakdown — ${ref}</div>
+          <table style="width:100%;border-collapse:collapse;font-size:10px;background:#fff;">
+            <thead>
+              <tr style="background:#ecfdf5;color:#065f46;">
+                <th style="padding:3px 6px;border:1px solid #d1fae5;text-align:left;">Order Code</th>
+                <th style="padding:3px 6px;border:1px solid #d1fae5;text-align:left;">Outlet</th>
+                <th style="padding:3px 6px;border:1px solid #d1fae5;text-align:left;">Purchased</th>
+                <th style="padding:3px 6px;border:1px solid #d1fae5;text-align:left;">Free Product</th>
+                <th style="padding:3px 6px;border:1px solid #d1fae5;text-align:right;">Free Qty</th>
+              </tr>
+            </thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </td>
+      </tr>`;
+  }
+
+  return '';
+}
+
 export function openPrintableTransactionStatement(
   summary: SupplierFinancialExportData,
-  supplier?: SupplierProfileExportData
+  supplier?: SupplierProfileExportData,
+  breakdowns?: TransactionBreakdownMaps
 ) {
   const printWindow = window.open('', '_blank');
   if (!printWindow) return;
@@ -438,6 +563,7 @@ export function openPrintableTransactionStatement(
                           </td>
                           <td style="color: #64748b; font-size: 10px;">${tx.description || '—'}</td>
                         </tr>
+                        ${buildBreakdownHtml(tx, breakdowns)}
                       `;
                       })
                       .join('')
@@ -476,7 +602,8 @@ export function openPrintableTransactionStatement(
  */
 export function downloadTransactionPdf(
   summary: SupplierFinancialExportData,
-  supplier?: SupplierProfileExportData
+  supplier?: SupplierProfileExportData,
+  breakdowns?: TransactionBreakdownMaps
 ) {
-  openPrintableTransactionStatement(summary, supplier);
+  openPrintableTransactionStatement(summary, supplier, breakdowns);
 }

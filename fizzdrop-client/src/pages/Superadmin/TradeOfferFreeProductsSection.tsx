@@ -510,7 +510,7 @@ export const TradeOfferFreeProductsSection: React.FC = () => {
                             {off.title}
                           </span>
                           <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-[#DEFDEF] text-emerald-900 border border-[#B8CBBE] shrink-0">
-                            +{off.free_quantity_cases} Free / {off.buy_quantity_cases} cs
+                            +{off.free_quantity_cases} Free btl / {off.buy_quantity_cases} cs
                           </span>
                         </div>
                       ))}
@@ -532,21 +532,21 @@ export const TradeOfferFreeProductsSection: React.FC = () => {
                   <div className="p-2 rounded-xl bg-emerald-50/70 border border-emerald-100">
                     <div className="text-[10px] font-bold text-emerald-800 uppercase">Remaining Pool</div>
                     <div className="text-sm font-black text-emerald-950 font-mono mt-0.5">
-                      {item.remaining_cases} <span className="text-[10px] font-normal">cases</span>
+                      {item.remaining_cases} <span className="text-[10px] font-normal">bottles</span>
                     </div>
                   </div>
 
                   <div className="p-2 rounded-xl bg-slate-50 border border-slate-100">
                     <div className="text-[10px] font-bold text-slate-500 uppercase">Supplied</div>
                     <div className="text-sm font-black text-slate-800 font-mono mt-0.5">
-                      {item.supplied_cases} <span className="text-[10px] font-normal">cases</span>
+                      {item.supplied_cases} <span className="text-[10px] font-normal">bottles</span>
                     </div>
                   </div>
 
                   <div className="p-2 rounded-xl bg-amber-50/60 border border-amber-100">
                     <div className="text-[10px] font-bold text-amber-800 uppercase">Total Offered</div>
                     <div className="text-sm font-black text-amber-950 font-mono mt-0.5">
-                      {item.offered_cases} <span className="text-[10px] font-normal">cases</span>
+                      {item.offered_cases} <span className="text-[10px] font-normal">bottles</span>
                     </div>
                   </div>
                 </div>
@@ -666,7 +666,7 @@ export const TradeOfferFreeProductsSection: React.FC = () => {
 
                 <div>
                   <label className="block text-xs font-bold text-[#101B14] mb-1">
-                    Free Stock Cases to Allot <span className="text-rose-600">*</span>
+                    Free Stock Bottles to Allot <span className="text-rose-600">*</span>
                   </label>
                   <input
                     type="number"
@@ -684,7 +684,7 @@ export const TradeOfferFreeProductsSection: React.FC = () => {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-bold text-[#101B14] mb-1">
-                    Promotional Subsidy Rate (৳ / Case) <span className="text-rose-600">*</span>
+                    Promotional Subsidy Rate (৳ / Bottle) <span className="text-rose-600">*</span>
                   </label>
                   <input
                     type="number"
@@ -733,7 +733,7 @@ export const TradeOfferFreeProductsSection: React.FC = () => {
                       {selectedCatalogProductObj.brand} {selectedCatalogProductObj.flavor_variant} ({selectedCatalogProductObj.size_volume || 'Std'})
                     </span>
                     <span className="font-mono text-emerald-800">
-                      +{newFreeCases} Cases Free Pool
+                      +{newFreeCases} Bottles Free Pool
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-[11px] text-slate-500 font-mono">
@@ -743,7 +743,7 @@ export const TradeOfferFreeProductsSection: React.FC = () => {
                   <div className="text-[10px] text-emerald-800 bg-emerald-100/60 p-1.5 rounded-lg border border-emerald-200 flex items-center gap-1.5 mt-1">
                     <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
                     <span>
-                      <strong>Strict Stock Isolation:</strong> Cases are credited exclusively to the <u>Free Stocks pool</u>. Central commercial inventory will NOT be reduced.
+                      <strong>Strict Stock Isolation:</strong> Bottles are credited exclusively to the <u>Free Stocks pool</u>. Central commercial inventory will NOT be reduced.
                     </span>
                   </div>
                 </div>
@@ -765,7 +765,7 @@ export const TradeOfferFreeProductsSection: React.FC = () => {
                   className="px-4 py-1.5 rounded-xl bg-[#324438] hover:bg-[#25332A] text-white text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1.5"
                 >
                   {submittingAdd && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
-                  <span>Add Product to Free Stocks (+{newFreeCases} Cases)</span>
+                  <span>Add Product to Free Stocks (+{newFreeCases} Bottles)</span>
                 </button>
               </div>
             </form>
@@ -785,7 +785,7 @@ export const TradeOfferFreeProductsSection: React.FC = () => {
                 <div>
                   <h4 className="text-sm font-black text-[#101B14]">Top Up Free Stock Pool</h4>
                   <p className="text-[11px] text-slate-500">
-                    Allot additional free promotional cases for trade offers
+                    Allot additional free promotional bottles for trade offers
                   </p>
                 </div>
               </div>
@@ -803,13 +803,13 @@ export const TradeOfferFreeProductsSection: React.FC = () => {
                 <div className="font-bold text-[#101B14]">{topUpModalProduct.product_name}</div>
                 <div className="text-slate-500 font-mono text-[11px]">SKU: {topUpModalProduct.sku}</div>
                 <div className="text-emerald-800 font-bold text-[11px] pt-1">
-                  Current Free Pool Remaining: {topUpModalProduct.remaining_cases} cases
+                  Current Free Pool Remaining: {topUpModalProduct.remaining_cases} bottles
                 </div>
               </div>
 
               <div>
                 <label className="block text-xs font-bold text-[#101B14] mb-1">
-                  Additional Free Cases to Add
+                  Additional Free Bottles to Add
                 </label>
                 <input
                   type="number"
@@ -821,7 +821,7 @@ export const TradeOfferFreeProductsSection: React.FC = () => {
                   className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm font-mono font-bold focus:outline-none focus:ring-1 focus:ring-[#324438]"
                 />
                 <p className="text-[10px] text-slate-500 mt-1">
-                  These cases will be credited exclusively to the free promotional stock ledger, ready to be granted to suppliers and sales officers for trade offers.
+                  These bottles will be credited exclusively to the free promotional stock ledger, ready to be granted to suppliers and sales officers for trade offers.
                 </p>
               </div>
 
@@ -840,7 +840,7 @@ export const TradeOfferFreeProductsSection: React.FC = () => {
                   className="px-4 py-1.5 rounded-xl bg-[#324438] hover:bg-[#25332A] text-white text-xs font-bold shadow-xs cursor-pointer flex items-center gap-1.5"
                 >
                   {submittingTopUp && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
-                  <span>Confirm Allotment (+{topUpCases} Cases)</span>
+                  <span>Confirm Allotment (+{topUpCases} Bottles)</span>
                 </button>
               </div>
             </form>

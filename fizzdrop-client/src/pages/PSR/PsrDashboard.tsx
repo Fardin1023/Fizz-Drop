@@ -104,6 +104,57 @@ export default function PsrDashboard() {
     }
   };
   const [data, setData] = useState<PsrData | null>(null);
+  const [outletRefundRequests, setOutletRefundRequests] = useState<any[]>([]);
+  const [forwardingRefundId, setForwardingRefundId] = useState<number | null>(null);
+  const [psrRefundRemarks, setPsrRefundRemarks] = useState<Record<number, string>>({});
+
+  const fetchOutletRefundRequests = useCallback(async (psrIdVal?: number) => {
+    const pid = psrIdVal || data?.psr?.id;
+    if (!pid) return;
+    try {
+      const res = await fetch(`http://localhost:8080/api/v1/psr/outlet-product-refunds?psrId=${pid}`);
+      if (res.ok) {
+        const list = await res.json();
+        setOutletRefundRequests(Array.isArray(list) ? list : []);
+      }
+    } catch {}
+  }, [data?.psr?.id]);
+
+  useEffect(() => {
+    if (data?.psr?.id) {
+      fetchOutletRefundRequests(data.psr.id);
+    }
+  }, [data?.psr?.id, fetchOutletRefundRequests]);
+
+  const handlePsrOutletRefundAction = async (refundId: number, decision: 'FORWARD' | 'REJECT') => {
+    setForwardingRefundId(refundId);
+    try {
+      const res = await fetch(`http://localhost:8080/api/v1/psr/outlet-product-refunds/${refundId}/forward`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          decision,
+          remarks: (psrRefundRemarks[refundId] || '').trim(),
+        }),
+      });
+      const resp = await res.json();
+      if (!res.ok || !resp.success) {
+        alert(resp.message || 'Failed to process refund request.');
+        return;
+      }
+      try {
+        const ch = new BroadcastChannel('fizzdrop_realtime_events');
+        ch.postMessage({ type: 'OUTLET_PRODUCT_REFUND_DECIDED' });
+        ch.postMessage({ type: 'SUPPLIER_WALLET_UPDATED' });
+        ch.close();
+      } catch {}
+      fetchOutletRefundRequests();
+    } catch {
+      alert('Network error processing refund request.');
+    } finally {
+      setForwardingRefundId(null);
+    }
+  };
   const assignedSubRoutesCount = useMemo(() => {
     const routes = new Set<string>();
     (data?.outlets || []).forEach((o: any) => {
@@ -337,13 +388,14 @@ export default function PsrDashboard() {
     // Periodic background sync so cross-browser / cross-device outlet requests appear automatically
     const pollInterval = setInterval(() => {
       loadDashboard(undefined, true);
+      fetchOutletRefundRequests();
     }, 4000);
 
     return () => {
       clearInterval(pollInterval);
       if (channel) channel.close();
     };
-  }, [loadDashboard]);
+  }, [loadDashboard, fetchOutletRefundRequests]);
 
   // Auto-refresh when popup notification arrives for this PSR
   useEffect(() => {
@@ -513,7 +565,7 @@ export default function PsrDashboard() {
 
       setActionSuccess(
         totalFreeCases > 0
-          ? `Order ${resJson.order_code} (${validLines.length} product(s)) recorded with +${totalFreeCases} free case(s) deducted from supplier stash!`
+          ? `Order ${resJson.order_code} (${validLines.length} product(s)) recorded with +${totalFreeCases} free bottle(s) deducted from supplier stash!`
           : `Order ${resJson.order_code} (${validLines.length} product(s)) recorded and sent to Supplier!`
       );
       try {
@@ -1198,7 +1250,37 @@ export default function PsrDashboard() {
           <div className="space-y-4">
             {/* Sales Officer Allotted Target Card */}
             {Boolean(data && data.psr && (data.psr.target_cases || 0) > 0) && data && (
-              <div className="bg-gradient-to-r from-[#d6ecff] via-[#e8f4ff] to-[#f7fbff] text-[#0F172A] border border-[#c4dde9] rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
+              <>
+                {/* Mobile Compact View: Target, Completed & Remaining only */}
+                <div className="sm:hidden bg-gradient-to-r from-[#d6ecff] via-[#e8f4ff] to-[#f7fbff] text-[#0F172A] border border-[#c4dde9] rounded-xl p-3 shadow-2xs space-y-2">
+                  <div className="grid grid-cols-3 gap-2 text-center">
+                    <div className="bg-[#f7fbff] border border-[#c4dde9] rounded-lg py-1.5 px-2">
+                      <span className="text-[9px] uppercase font-bold text-[#475569] block">Target</span>
+                      <span className="font-mono font-black text-xs text-[#0F172A]">{data.psr.target_cases} cs</span>
+                    </div>
+                    <div className="bg-[#f7fbff] border border-[#c4dde9] rounded-lg py-1.5 px-2">
+                      <span className="text-[9px] uppercase font-bold text-[#475569] block">Completed</span>
+                      <span className="font-mono font-black text-xs text-emerald-700">{data.psr.achieved_cases || 0} cs</span>
+                    </div>
+                    <div className="bg-[#f7fbff] border border-[#c4dde9] rounded-lg py-1.5 px-2">
+                      <span className="text-[9px] uppercase font-bold text-[#475569] block">Remaining</span>
+                      <span className="font-mono font-black text-xs text-[#0284c7]">
+                        {Math.max(0, data.psr.target_cases - (data.psr.achieved_cases || 0))} cs
+                      </span>
+                    </div>
+                  </div>
+                  <div className="w-full h-1.5 rounded-full bg-[#c4dde9] overflow-hidden">
+                    <div
+                      className="h-full bg-[#0F172A] rounded-full transition-all duration-500"
+                      style={{
+                        width: `${Math.min(100, Math.round(((data.psr.achieved_cases || 0) / data.psr.target_cases) * 100))}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+
+                {/* Desktop Full Target Card */}
+                <div className="hidden sm:block bg-gradient-to-r from-[#d6ecff] via-[#e8f4ff] to-[#f7fbff] text-[#0F172A] border border-[#c4dde9] rounded-2xl p-4 sm:p-5 shadow-xs space-y-3">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="flex items-center gap-3">
                     <div className="w-10 h-10 rounded-2xl bg-[#f7fbff] border border-[#c4dde9] flex items-center justify-center shrink-0 shadow-2xs">
@@ -1299,59 +1381,34 @@ export default function PsrDashboard() {
                   </div>
                 )}
               </div>
+              </>
             )}
 
-            <div className="bg-[#e8f4ff] border border-[#c4dde9] rounded-xl p-3.5 text-xs text-[#0F172A] flex items-center justify-between shadow-2xs">
-              <div className="flex items-center gap-2">
-                <Store className="h-4 w-4 text-[#0284c7] shrink-0" />
-                <span>
-                  <strong>Field Operating Rule:</strong> Conduct in-person visits to check cooler & shelf inventory at each shop on your sub-route before taking new replenishment orders.
-                </span>
-              </div>
-            </div>
-
-            {/* Sub-Route Switcher Buttons */}
+            {/* Sub-Route Dropdown Selector */}
             {subRouteOutletGroups.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 bg-[#f7fbff] border border-[#c4dde9] rounded-xl p-2.5 shadow-2xs">
-                <span className="text-[11px] font-bold uppercase tracking-wider text-[#475569] px-1.5 flex items-center gap-1.5">
-                  <MapPin className="h-3.5 w-3.5 text-[#0284c7]" />
-                  Sub-Routes:
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setSelectedSubRoute('ALL')}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer border ${
-                    selectedSubRoute === 'ALL'
-                      ? 'bg-[#0284c7] text-white border-[#0284c7] shadow-xs'
-                      : 'bg-white text-[#0F172A] border-[#c4dde9] hover:bg-[#e8f4ff]'
-                  }`}
+              <div className="flex items-center justify-between gap-2.5 bg-[#f7fbff] border border-[#c4dde9] rounded-xl p-2.5 shadow-2xs">
+                <label
+                  htmlFor="psr-subroute-select"
+                  className="text-[11px] font-bold uppercase tracking-wider text-[#475569] px-1 flex items-center gap-1.5 shrink-0"
                 >
-                  All Sub-Routes ({data?.outlets?.length || 0})
-                </button>
-                {subRouteOutletGroups.map((group) => {
-                  const isActive = selectedSubRoute === group.route;
-                  return (
-                    <button
-                      key={group.route}
-                      type="button"
-                      onClick={() => setSelectedSubRoute(group.route)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer border flex items-center gap-1.5 ${
-                        isActive
-                          ? 'bg-[#0284c7] text-white border-[#0284c7] shadow-xs'
-                          : 'bg-white text-[#0F172A] border-[#c4dde9] hover:bg-[#e8f4ff]'
-                      }`}
-                    >
-                      <span>{group.route}</span>
-                      <span
-                        className={`px-1.5 py-0.5 rounded-md text-[10px] font-mono font-black ${
-                          isActive ? 'bg-white/20 text-white' : 'bg-[#e8f4ff] text-[#0284c7]'
-                        }`}
-                      >
-                        {group.count}
-                      </span>
-                    </button>
-                  );
-                })}
+                  <MapPin className="h-3.5 w-3.5 text-[#0284c7]" />
+                  <span>Sub-Route:</span>
+                </label>
+                <select
+                  id="psr-subroute-select"
+                  value={selectedSubRoute}
+                  onChange={(e) => setSelectedSubRoute(e.target.value)}
+                  className="flex-1 min-w-0 px-3 py-2 rounded-lg text-xs font-bold bg-white text-[#0F172A] border border-[#c4dde9] focus:outline-none focus:ring-2 focus:ring-[#0284c7] cursor-pointer"
+                >
+                  <option value="ALL">
+                    All Sub-Routes ({data?.outlets?.length || 0} Outlets)
+                  </option>
+                  {subRouteOutletGroups.map((group) => (
+                    <option key={group.route} value={group.route}>
+                      {group.route} ({group.count} {group.count === 1 ? 'Outlet' : 'Outlets'})
+                    </option>
+                  ))}
+                </select>
               </div>
             )}
 
@@ -1802,92 +1859,122 @@ export default function PsrDashboard() {
 
         {/* Tab 3: Refund Requests */}
         {activeTab === 'refunds' && (
-          <div className="bg-[#f7fbff] border border-[#c4dde9] rounded-2xl overflow-hidden shadow-xs">
-            <div className="p-4 border-b border-[#c4dde9] bg-[#d6ecff]/30 flex items-center justify-between">
-              <div>
-                <h3 className="font-bold text-[#0F172A]">Outlet Refund & Damage Return Claims</h3>
-                <p className="text-xs text-[#475569]">
-                  Defective, broken, or expired stocks inspected in the field and logged for Sales Officer verification.
-                </p>
+          <div className="space-y-4">
+            {/* Outlet Product Refund Requests -> Forward to Supplier */}
+            <div className="bg-[#f7fbff] border border-[#c4dde9] rounded-2xl overflow-hidden shadow-xs">
+              <div className="p-4 border-b border-[#c4dde9] bg-[#d6ecff]/40 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="font-bold text-[#0F172A]">Outlet Product Refund Requests (Forward to Supplier)</h3>
+                  <p className="text-xs text-[#475569]">
+                    Outlets submit product return/refund requests here. Review their reason and forward to the Supplier for approval &amp; wallet refund.
+                  </p>
+                </div>
+                <span className="text-xs font-bold bg-[#d6ecff] text-[#0F172A] border border-[#c4dde9] px-3 py-1 rounded-full">
+                  {outletRefundRequests.filter((r) => String(r.status || '').toUpperCase() === 'PENDING_PSR').length} Pending PSR
+                </span>
               </div>
-              <span className="text-xs font-bold bg-[#d6ecff] text-[#0F172A] border border-[#c4dde9] px-3 py-1 rounded-full">
-                {data?.refunds?.length || 0} Claims
-              </span>
-            </div>
 
-            {(!data?.refunds || data.refunds.length === 0) ? (
-              <div className="p-12 text-center text-[#475569]">
-                <RotateCcw className="h-10 w-10 mx-auto mb-2 text-[#b7c4cd]" />
-                <p className="font-medium text-[#0F172A]">No refund claims recorded</p>
-                <p className="text-xs mt-1 text-[#475569]">If an outlet has damaged goods, log a refund from the Outlets tab.</p>
-              </div>
-            ) : (
-              <div className="overflow-x-auto">
-                <table className="w-full text-left text-xs sm:text-sm">
-                  <thead className="bg-[#e8f4ff] text-[#0F172A] font-bold border-b border-[#c4dde9]">
-                    <tr>
-                      <th className="p-3">Claim Code</th>
-                      <th className="p-3">Outlet Store</th>
-                      <th className="p-3">Defective Item</th>
-                      <th className="p-3 text-right">Units</th>
-                      <th className="p-3 text-right">Claim Amount</th>
-                      <th className="p-3">Reason</th>
-                      <th className="p-3 text-center">Status</th>
-                      <th className="p-3">SO Remarks</th>
-                      <th className="p-3">Logged At</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#c4dde9]/60">
-                    {data.refunds.map((ref: any, idx: number) => {
-                      const refId = ref.id ?? ref.ID ?? ref.refund_code ?? ref.REFUND_CODE ?? idx;
-                      const isSettled = ref.status === 'SETTLED' || ref.status === 'APPROVED_BY_SO';
-                      const isRejected = ref.status === 'REJECTED';
-                      return (
-                        <tr key={refId} className="hover:bg-[#d6ecff]/30 transition">
-                          <td className="p-3 font-mono font-bold text-[#0F172A]">
-                            {ref.refund_code}
-                          </td>
-                          <td className="p-3 font-semibold text-[#0F172A]">
-                            {ref.outlet_name}
-                          </td>
-                          <td className="p-3 font-medium text-[#0F172A]">{ref.product_name}</td>
-                          <td className="p-3 text-right font-bold text-rose-700">
-                            {ref.quantity}
-                          </td>
-                          <td className="p-3 text-right font-bold text-[#0F172A]">
-                            ৳{Number(ref.refund_amount).toLocaleString()}
-                          </td>
-                          <td className="p-3">
-                            <span className="px-2 py-0.5 rounded text-[11px] font-bold bg-[#e8f4ff] text-[#0F172A] border border-[#c4dde9]">
-                              {ref.reason}
-                            </span>
-                          </td>
-                          <td className="p-3 text-center">
-                            <span
-                              className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
-                                isSettled
-                                  ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
-                                  : isRejected
-                                  ? 'bg-rose-100 text-rose-800 border-rose-300'
-                                  : 'bg-[#d6ecff] text-[#0F172A] border-[#b7c4cd]'
-                              }`}
-                            >
-                              {ref.status}
-                            </span>
-                          </td>
-                          <td className="p-3 text-xs text-[#475569] italic max-w-xs truncate">
-                            {ref.so_remarks || 'Awaiting Sales Officer review'}
-                          </td>
-                          <td className="p-3 text-xs text-[#475569]">
-                            {ref.created_at ? new Date(ref.created_at).toLocaleDateString() : 'Today'}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            )}
+              {outletRefundRequests.length === 0 ? (
+                <div className="p-8 text-center text-xs text-[#475569]">
+                  No outlet product refund requests assigned to your route yet.
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-[#e8f4ff] text-[#0F172A] font-bold border-b border-[#c4dde9]">
+                      <tr>
+                        <th className="p-3">Code &amp; Date</th>
+                        <th className="p-3">Outlet</th>
+                        <th className="p-3">Product</th>
+                        <th className="p-3 text-center">Qty</th>
+                        <th className="p-3 text-right">Amount</th>
+                        <th className="p-3">Outlet Reason</th>
+                        <th className="p-3 text-center">Status</th>
+                        <th className="p-3 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#c4dde9]/60">
+                      {outletRefundRequests.map((req: any) => {
+                        const st = String(req.status || '').toUpperCase();
+                        const isPendingPsr = st === 'PENDING_PSR' || st === 'PENDING';
+                        return (
+                          <tr key={`opr-${req.id}`} className="hover:bg-[#d6ecff]/25">
+                            <td className="p-3 font-mono font-bold text-[#0F172A] whitespace-nowrap">
+                              <div>{req.refund_code}</div>
+                              <div className="text-[10px] font-normal text-[#475569]">
+                                {req.created_at ? new Date(req.created_at).toLocaleDateString() : '—'}
+                              </div>
+                            </td>
+                            <td className="p-3 font-semibold text-[#0F172A]">{req.outlet_name}</td>
+                            <td className="p-3">
+                              <div className="font-bold text-[#0F172A]">{req.product_name}</div>
+                              <div className="text-[10px] text-[#475569]">{req.size_volume || 'Standard'}</div>
+                            </td>
+                            <td className="p-3 text-center font-mono font-bold text-[#0F172A]">{req.refund_quantity} units</td>
+                            <td className="p-3 text-right font-mono font-bold text-emerald-700 whitespace-nowrap">
+                              ৳{Number(req.refund_amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                            </td>
+                            <td className="p-3 max-w-[220px]">
+                              <div className="text-xs text-[#0F172A] break-words">{req.reason}</div>
+                              {isPendingPsr && (
+                                <input
+                                  type="text"
+                                  value={psrRefundRemarks[req.id] || ''}
+                                  onChange={(e) => setPsrRefundRemarks((prev) => ({ ...prev, [req.id]: e.target.value }))}
+                                  placeholder="Optional PSR note..."
+                                  className="mt-1 w-full px-2 py-1 rounded border border-[#c4dde9] bg-white text-[11px]"
+                                />
+                              )}
+                            </td>
+                            <td className="p-3 text-center whitespace-nowrap">
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                                  st === 'APPROVED'
+                                    ? 'bg-emerald-100 text-emerald-800 border-emerald-300'
+                                    : st === 'REJECTED'
+                                    ? 'bg-rose-100 text-rose-800 border-rose-300'
+                                    : st === 'PENDING_SUPPLIER'
+                                    ? 'bg-blue-100 text-blue-800 border-blue-300'
+                                    : 'bg-amber-100 text-amber-800 border-amber-300'
+                                }`}
+                              >
+                                {st === 'PENDING_PSR' ? 'Pending PSR' : st === 'PENDING_SUPPLIER' ? 'Forwarded to Supplier' : st}
+                              </span>
+                            </td>
+                            <td className="p-3 text-right whitespace-nowrap">
+                              {isPendingPsr ? (
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={forwardingRefundId === req.id}
+                                    onClick={() => handlePsrOutletRefundAction(req.id, 'FORWARD')}
+                                    className="px-2.5 py-1 rounded-lg bg-[#0284c7] hover:bg-[#0369a1] text-white font-bold text-[11px] cursor-pointer disabled:opacity-50"
+                                  >
+                                    {forwardingRefundId === req.id ? 'Sending...' : 'Forward to Supplier'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={forwardingRefundId === req.id}
+                                    onClick={() => handlePsrOutletRefundAction(req.id, 'REJECT')}
+                                    className="px-2 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-[11px] cursor-pointer disabled:opacity-50"
+                                  >
+                                    Reject
+                                  </button>
+                                </div>
+                              ) : (
+                                <span className="text-[11px] text-[#475569] font-mono">
+                                  {st === 'PENDING_SUPPLIER' ? 'At Supplier' : 'Closed'}
+                                </span>
+                              )}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -1941,7 +2028,7 @@ export default function PsrDashboard() {
                   </span>
                 </div>
                 <p className="text-xs text-[#475569] mt-1">
-                  Free cases of any product you granted to outlets along {data?.sub_route}. Deducted from the assigned supplier&apos;s main stash and compensated by Superadmin on the supplier&apos;s next order.
+                  Free bottles of any product you granted to outlets along {data?.sub_route}. Deducted from the assigned supplier&apos;s main stash and compensated by Superadmin on the supplier&apos;s next order.
                 </p>
               </div>
               <LoadingIndicator loading={loadingOffers} iconClassName="w-3.5 h-3.5" />
@@ -1957,7 +2044,7 @@ export default function PsrDashboard() {
                 <Gift className="w-10 h-10 text-[#64748B] mx-auto mb-2" />
                 <h4 className="text-sm font-bold text-[#0F172A]">No Free Stock Offers Given Yet</h4>
                 <p className="text-xs text-[#475569] mt-1 max-w-sm mx-auto">
-                  When taking an order from any outlet, enable &quot;Give Free Case Offer&quot; to grant free cases of any product.
+                  When taking an order from any outlet, enable &quot;Give Free Bottle Offer&quot; to grant free bottles of any product.
                 </p>
               </div>
             ) : (
@@ -1984,7 +2071,7 @@ export default function PsrDashboard() {
                         <td className="py-2 px-3 font-semibold text-[#0F172A]">{c.outlet_name}</td>
                         <td className="py-2 px-3 text-slate-700">{c.purchased_product_name} ({c.purchased_quantity} cs)</td>
                         <td className="py-2 px-3 font-bold text-emerald-700">{c.free_product_name}</td>
-                        <td className="py-2 px-3 text-right font-mono font-black text-emerald-700 whitespace-nowrap">+{c.free_quantity} cs</td>
+                        <td className="py-2 px-3 text-right font-mono font-black text-emerald-700 whitespace-nowrap">+{c.free_quantity} btl</td>
                         <td className="py-2 px-3 text-center whitespace-nowrap">
                           <span className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold border ${
                             c.status === 'COMPENSATED'
@@ -2375,7 +2462,7 @@ export default function PsrDashboard() {
                                 <option value="">-- Choose beverage product --</option>
                                 {(data?.products || []).map((p) => (
                                   <option key={p.product_id} value={p.product_id}>
-                                    {p.brand} {p.flavor_variant} ({p.size_volume ? formatOunces(p.size_volume) : p.packaging}) - Outlet Price: ৳{p.outlet_price || p.base_price}
+                                    {p.brand} {p.flavor_variant} ({p.size_volume || p.packaging}) - Outlet Price: ৳{p.outlet_price || p.base_price}
                                   </option>
                                 ))}
                               </select>
@@ -2452,7 +2539,7 @@ export default function PsrDashboard() {
                                   />
                                   <span className="text-xs font-black text-emerald-950 flex items-center gap-1.5">
                                     <Gift className="w-4 h-4 text-emerald-600" />
-                                    Give Free Case Offer (Optional)
+                                    Give Free Bottle Offer (Optional)
                                   </span>
                                 </div>
                                 <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-300">
@@ -2489,7 +2576,7 @@ export default function PsrDashboard() {
                                   </div>
                                   <div>
                                     <label className="block text-[11px] font-bold text-emerald-950 mb-1">
-                                      Free Cases
+                                      Free Bottles
                                     </label>
                                     <input
                                       type="number"
@@ -2800,7 +2887,7 @@ export default function PsrDashboard() {
                     <thead className="bg-[#e8f4ff] text-[10px] uppercase font-bold text-[#0F172A] border-b border-[#c4dde9]">
                       <tr>
                         <th className="p-2.5">Beverage Product</th>
-                        <th className="p-2.5">SKU / Size (oz)</th>
+                        <th className="p-2.5">SKU / Size</th>
                         <th className="p-2.5 text-center">Shelf Stock</th>
                         <th className="p-2.5 text-right">Stock Health</th>
                       </tr>
@@ -2831,7 +2918,7 @@ export default function PsrDashboard() {
                               )}
                             </td>
                             <td className="p-2.5 font-mono text-[11px] text-[#475569] font-medium">
-                              {prod.sku} • {formatOunces(prod.size_volume)}
+                              {prod.sku} • {prod.size_volume || 'Standard'}
                             </td>
                             <td className="p-2.5 text-center font-mono font-bold text-sm">
                               <span className={stock === 0 ? 'text-rose-600' : stock < 10 ? 'text-amber-700' : 'text-emerald-700'}>

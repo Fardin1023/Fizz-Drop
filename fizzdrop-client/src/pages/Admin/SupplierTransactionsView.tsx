@@ -85,6 +85,8 @@ export const SupplierTransactionsView: React.FC = () => {
 
   const [returnRequests, setReturnRequests] = useState<ReturnRequestRecord[]>([]);
   const [requisitionsByCode, setRequisitionsByCode] = useState<Record<string, any>>({});
+  const [dispatchesByCode, setDispatchesByCode] = useState<Record<string, any>>({});
+  const [freeClaimsByCode, setFreeClaimsByCode] = useState<Record<string, any[]>>({});
   const [expandedTxKeys, setExpandedTxKeys] = useState<Record<string, boolean>>({});
   const [activeSubTab, setActiveSubTab] = useState<'ledger' | 'returns'>('ledger');
 
@@ -148,6 +150,50 @@ export const SupplierTransactionsView: React.FC = () => {
       if (resProfile.ok) {
         const prof = await resProfile.json();
         setSupplierProfile(prof);
+        if (prof?.id) {
+          try {
+            const [resDisp, resFree] = await Promise.all([
+              fetch(`http://localhost:8080/api/v1/delivery/dispatches?supplierId=${prof.id}`, {
+                headers: token ? { Authorization: `Bearer ${token}` } : {},
+              }),
+              fetch(`http://localhost:8080/api/v1/psr/free-stock-claims?supplierId=${prof.id}`, {
+                headers: token ? { Authorization: `Bearer ${token}` } : {},
+              }),
+            ]);
+            if (resDisp.ok) {
+              const dispList = await resDisp.json();
+              const dMap: Record<string, any> = {};
+              if (Array.isArray(dispList)) {
+                dispList.forEach((d: any) => {
+                  if (d?.dispatch_code) {
+                    let parsedItems = Array.isArray(d.items) ? d.items : [];
+                    if (parsedItems.length === 0 && typeof d.items_json === 'string') {
+                      try {
+                        parsedItems = JSON.parse(d.items_json);
+                      } catch {}
+                    }
+                    dMap[String(d.dispatch_code).trim()] = { ...d, items: parsedItems };
+                  }
+                });
+              }
+              setDispatchesByCode(dMap);
+            }
+            if (resFree.ok) {
+              const freeList = await resFree.json();
+              const fMap: Record<string, any[]> = {};
+              if (Array.isArray(freeList)) {
+                freeList.forEach((c: any) => {
+                  const code = c?.compensated_requisition_code ? String(c.compensated_requisition_code).trim() : '';
+                  if (code) {
+                    if (!fMap[code]) fMap[code] = [];
+                    fMap[code].push(c);
+                  }
+                });
+              }
+              setFreeClaimsByCode(fMap);
+            }
+          } catch {}
+        }
       }
 
       // 4. Fetch Profit & Loss Telemetry
@@ -311,7 +357,13 @@ export const SupplierTransactionsView: React.FC = () => {
 
         <div className="flex items-center gap-2">
           <button
-            onClick={() => downloadTransactionPdf(financialSummary, supplierProfile)}
+            onClick={() =>
+              downloadTransactionPdf(financialSummary, supplierProfile, {
+                requisitionsByCode,
+                dispatchesByCode,
+                freeClaimsByCode,
+              })
+            }
             className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs flex items-center gap-1.5 shadow-xs transition-all cursor-pointer"
             title="Download Official Financial Statement as PDF"
           >
@@ -624,7 +676,19 @@ export const SupplierTransactionsView: React.FC = () => {
                                   )
                           )
                         : 0;
-                      const descMatch = !matchedReq && tx.description ? String(tx.description).match(/(\d+)\s*cases?/i) : null;
+                      const matchedDispatch = !matchedReq && refCode ? dispatchesByCode[refCode] : undefined;
+                      const dispItems: any[] = Array.isArray(matchedDispatch?.items) ? matchedDispatch.items : [];
+                      const totalDispCases = dispItems.reduce(
+                        (s: number, it: any) =>
+                          s + Number(it.driver_delivered_cases ?? it.assigned_cases ?? it.demanded_cases ?? 0),
+                        0
+                      );
+                      const matchedFreeClaims: any[] = !matchedReq && !matchedDispatch && refCode ? (freeClaimsByCode[refCode] || []) : [];
+                      const totalFreeCases = matchedFreeClaims.reduce(
+                        (s: number, c: any) => s + Number(c.free_quantity || 0),
+                        0
+                      );
+                      const descMatch = !matchedReq && !matchedDispatch && matchedFreeClaims.length === 0 && tx.description ? String(tx.description).match(/(\d+)\s*(?:paid\s*)?cases?/i) : null;
                       const txKey = String(tx.id ?? tx.transaction_code);
                       const isExpanded = !!expandedTxKeys[txKey];
                       return (
@@ -658,6 +722,41 @@ export const SupplierTransactionsView: React.FC = () => {
                                 <span>
                                   {totalReqCases.toLocaleString()} cases
                                   {reqItems.length > 1 ? ` (${reqItems.length} products)` : ''}
+                                </span>
+                                {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                              </button>
+                            ) : matchedDispatch && dispItems.length > 0 ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedTxKeys((prev) => ({
+                                    ...prev,
+                                    [txKey]: !prev[txKey],
+                                  }))
+                                }
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 border border-blue-200 text-xs font-mono font-bold text-blue-900 cursor-pointer transition"
+                                title="Click to view dispatched products breakdown"
+                              >
+                                <span>
+                                  {totalDispCases.toLocaleString()} cases
+                                  {dispItems.length > 1 ? ` (${dispItems.length} items)` : ''}
+                                </span>
+                                {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                              </button>
+                            ) : matchedFreeClaims.length > 0 ? (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedTxKeys((prev) => ({
+                                    ...prev,
+                                    [txKey]: !prev[txKey],
+                                  }))
+                                }
+                                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-xs font-mono font-bold text-emerald-900 cursor-pointer transition"
+                                title="Click to view free stock products breakdown"
+                              >
+                                <span>
+                                  {totalFreeCases.toLocaleString()} cases ({matchedFreeClaims.length} {matchedFreeClaims.length === 1 ? 'item' : 'items'})
                                 </span>
                                 {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                               </button>
@@ -747,6 +846,80 @@ export const SupplierTransactionsView: React.FC = () => {
                                         </tr>
                                       );
                                     })}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                        {isExpanded && matchedDispatch && dispItems.length > 0 && (
+                          <tr className="bg-blue-50/30">
+                            <td colSpan={8} className="p-3 border-t border-b border-blue-200">
+                              <div className="rounded-xl bg-white border border-blue-200 overflow-hidden">
+                                <div className="px-3.5 py-2 bg-blue-50 border-b border-blue-200 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-blue-900">
+                                  <span>Outlet Dispatch Product Breakdown — {matchedDispatch.dispatch_code}</span>
+                                  <span className="font-mono">Total: {totalDispCases.toLocaleString()} cases</span>
+                                </div>
+                                <table className="w-full text-left text-[11px] border-collapse">
+                                  <thead className="bg-slate-50 text-[10px] uppercase text-slate-600 border-b border-slate-200">
+                                    <tr>
+                                      <th className="py-2 px-3">Product</th>
+                                      <th className="py-2 px-3">Outlet</th>
+                                      <th className="py-2 px-3 text-right">Assigned</th>
+                                      <th className="py-2 px-3 text-right">Delivered</th>
+                                      <th className="py-2 px-3 text-right">Rate / Case</th>
+                                      <th className="py-2 px-3 text-right">Subtotal</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-slate-100">
+                                    {dispItems.map((it: any, idx: number) => {
+                                      const qty = Number(it.driver_delivered_cases ?? it.assigned_cases ?? it.demanded_cases ?? 0);
+                                      const rate = Number(it.unit_price || 0);
+                                      return (
+                                        <tr key={`${txKey}-dsp-${idx}`} className="hover:bg-slate-50">
+                                          <td className="py-2 px-3 font-semibold text-slate-900">{it.product_name || 'Product'}</td>
+                                          <td className="py-2 px-3 text-slate-700">{it.outlet_name || 'Outlet'}</td>
+                                          <td className="py-2 px-3 text-right font-mono text-slate-500">{Number(it.assigned_cases ?? it.demanded_cases ?? 0)} cs</td>
+                                          <td className="py-2 px-3 text-right font-mono font-bold text-slate-900">{qty} cs</td>
+                                          <td className="py-2 px-3 text-right font-mono text-slate-700">{formatCurrency(rate)}</td>
+                                          <td className="py-2 px-3 text-right font-mono font-bold text-blue-900">{formatCurrency(qty * rate)}</td>
+                                        </tr>
+                                      );
+                                    })}
+                                  </tbody>
+                                </table>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                        {isExpanded && matchedFreeClaims.length > 0 && (
+                          <tr className="bg-emerald-50/30">
+                            <td colSpan={8} className="p-3 border-t border-b border-emerald-200">
+                              <div className="rounded-xl bg-white border border-emerald-200 overflow-hidden">
+                                <div className="px-3.5 py-2 bg-emerald-50 border-b border-emerald-200 flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-emerald-900">
+                                  <span>Free Stock Product Breakdown — {refCode}</span>
+                                  <span className="font-mono">Total Free: +{totalFreeCases.toLocaleString()} cases</span>
+                                </div>
+                                <table className="w-full text-left text-[11px] border-collapse">
+                                  <thead className="bg-slate-50 text-[10px] uppercase text-slate-600 border-b border-slate-200">
+                                    <tr>
+                                      <th className="py-2 px-3">Order Code</th>
+                                      <th className="py-2 px-3">Outlet</th>
+                                      <th className="py-2 px-3">Purchased Product</th>
+                                      <th className="py-2 px-3">Free Product</th>
+                                      <th className="py-2 px-3 text-right">Free Qty</th>
+                                    </tr>
+                                  </thead>
+                                  <tbody className="divide-y divide-slate-100">
+                                    {matchedFreeClaims.map((c: any, idx: number) => (
+                                      <tr key={`${txKey}-free-${c.id || idx}`} className="hover:bg-slate-50">
+                                        <td className="py-2 px-3 font-mono font-bold text-slate-800">{c.order_code || '—'}</td>
+                                        <td className="py-2 px-3 text-slate-700">{c.outlet_name || 'Outlet'}</td>
+                                        <td className="py-2 px-3 text-slate-600">{c.purchased_product_name || '—'} ({Number(c.purchased_quantity || 0)} cs)</td>
+                                        <td className="py-2 px-3 font-bold text-emerald-800">{c.free_product_name || 'Free Product'}</td>
+                                        <td className="py-2 px-3 text-right font-mono font-black text-emerald-700">+{Number(c.free_quantity || 0)} cs</td>
+                                      </tr>
+                                    ))}
                                   </tbody>
                                 </table>
                               </div>

@@ -193,10 +193,10 @@ export const SuperadminOffersManagement: React.FC = () => {
           const fProd = products.find((p) => p.product_id === Number(formFreeProductId));
           if (fProd) {
             const fName = `${fProd.brand} ${fProd.flavor_variant || ''}`.trim();
-            const autoTitle = `${dist.name} Special: Buy ${formBuyQty} Cases ${bName} → Get ${formFreeQty} Case ${fName} FREE`;
+            const autoTitle = `${dist.name} Special: Buy ${formBuyQty} Cases ${bName} → Get ${formFreeQty} Bottle(s) ${fName} FREE`;
             setFormTitle(autoTitle);
             setFormDescription(
-              `Exclusive retailer trade incentive for ${dist.name} district: Order ${formBuyQty} cases of ${bName} and get ${formFreeQty} free case(s) of ${fName}.`
+              `Exclusive retailer trade incentive for ${dist.name} district: Order ${formBuyQty} cases of ${bName} and get ${formFreeQty} free bottle(s) of ${fName}.`
             );
           }
         }
@@ -328,7 +328,7 @@ export const SuperadminOffersManagement: React.FC = () => {
               </span>
             </h1>
             <p className="text-xs text-[#5C5042] mt-0.5">
-              Assign buy-case bulk targets for specific beverage products to award free bonus cases (e.g. 10 cases Pepsi → 1 or 2 cases Aquafina free) for individual districts.
+              Assign buy-case bulk targets for specific beverage products to award free bonus bottles (e.g. 10 cases Pepsi → 1 or 2 bottles Aquafina free) for individual districts.
             </p>
           </div>
         </div>
@@ -460,7 +460,7 @@ export const SuperadminOffersManagement: React.FC = () => {
             className="px-2.5 py-1.5 text-xs rounded-lg border border-[#D9CBB8] bg-white text-[#2C251F]"
           >
             <option value="ALL">All Reward Types</option>
-            <option value="BEVERAGE">🥤 Free Beverage Cases</option>
+            <option value="BEVERAGE">🥤 Free Beverage Bottles</option>
             <option value="MERCHANDISE">🎁 Free Merchandise Gifts</option>
           </select>
         </div>
@@ -643,10 +643,10 @@ export const SuperadminOffersManagement: React.FC = () => {
                           )}
                           <div>
                             <span className="text-[10px] font-extrabold uppercase px-1.5 py-0.5 bg-emerald-600 text-white rounded-sm shadow-xs">
-                              {offer.free_quantity_cases} CASE(S) FREE
+                              {offer.free_quantity_cases} BOTTLE(S) FREE
                             </span>
                             <p className="text-xs font-bold text-emerald-950 mt-0.5 leading-tight">
-                              {offer.free_quantity_cases} Bonus Case
+                              {offer.free_quantity_cases} Bonus Bottle(s)
                             </p>
                             <p className="text-[11px] text-emerald-900 truncate max-w-[140px]" title={offer.free_product_name}>
                               {offer.free_product_name}
@@ -830,7 +830,7 @@ export const SuperadminOffersManagement: React.FC = () => {
 
                     <div>
                       <label className="block text-[11px] font-bold text-emerald-800 mb-1">
-                        Free Cases Awarded *
+                        Free Bottles Awarded *
                       </label>
                       <input
                         type="number"

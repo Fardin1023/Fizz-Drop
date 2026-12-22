@@ -1176,7 +1176,7 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
                         >
                           <span>
                             {totalProductCount.toLocaleString()} cases
-                            {totalFreeCases > 0 ? ` (incl. ${totalFreeCases} free)` : ''}
+                            {totalFreeCases > 0 ? ` (incl. ${totalFreeCases} free btl)` : ''}
                           </span>
                           {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                         </button>
@@ -1246,7 +1246,7 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
                                 Product Quantity Breakdown — {req.requisition_code}
                               </span>
                               <span className="font-mono">
-                                Ordered: {paidCases} cases{totalFreeCases > 0 ? ` + Free: ${totalFreeCases} cases = Total: ${totalProductCount} cases` : ''} • ৳
+                                Ordered: {paidCases} cases{totalFreeCases > 0 ? ` + Free: ${totalFreeCases} bottles` : ''} • ৳
                                 {Number(req.total_amount || Number(req.unit_price || 0) * paidCases).toFixed(2)}
                               </span>
                             </div>

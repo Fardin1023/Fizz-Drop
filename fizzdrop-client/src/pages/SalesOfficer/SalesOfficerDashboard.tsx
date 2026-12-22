@@ -2936,7 +2936,7 @@ export const SalesOfficerDashboard: React.FC = () => {
                           {offer.free_item_type === 'MERCHANDISE' ? '🎁 Free Merchandise Reward:' : 'Free Bonus Stock:'}
                         </span>
                         <span className={`font-black ${offer.free_item_type === 'MERCHANDISE' ? 'text-purple-700' : 'text-emerald-700'}`}>
-                          +{offer.free_quantity_cases} {offer.free_item_type === 'MERCHANDISE' ? 'Unit(s)' : 'Free Case(s)'} of {offer.free_product_name} (৳0.00)
+                          +{offer.free_quantity_cases} {offer.free_item_type === 'MERCHANDISE' ? 'Unit(s)' : 'Free Bottle(s)'} of {offer.free_product_name} (৳0.00)
                         </span>
                       </div>
                     </div>

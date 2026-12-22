@@ -70,3 +70,21 @@ export const formatTotalOunces = (quantity: number | string | undefined | null, 
   const totalOz = calculateTotalOunces(quantity, sizeVolume);
   return `${totalOz.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} oz`;
 };
+
+/**
+ * Returns bottles per case using explicit bottles_per_case if available,
+ * otherwise matching backend Product.computeDefaultBottlesPerCase(sizeVolume).
+ */
+export const getBottlesPerCase = (sizeVolume?: string, bottlesPerCase?: number | null): number => {
+  if (bottlesPerCase && bottlesPerCase > 0) return bottlesPerCase;
+  if (!sizeVolume) return 24;
+  const s = sizeVolume.trim().toLowerCase();
+  const m = s.match(/([0-9]+(?:\.[0-9]+)?)/);
+  if (!m) return 24;
+  const val = parseFloat(m[1]);
+  const ml = s.includes('ml') ? val : s.includes('l') ? val * 1000 : val;
+  if (ml <= 600) return 24;
+  if (Math.abs(ml - 1000) < 1 || ml <= 1250) return 12;
+  if (Math.abs(ml - 1500) < 1 || ml <= 1600) return 9;
+  return 6;
+};
