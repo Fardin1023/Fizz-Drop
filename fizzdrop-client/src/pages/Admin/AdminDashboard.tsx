@@ -502,6 +502,7 @@ export const AdminDashboard: React.FC = () => {
           activeTab={activeTab}
           onTabChange={handleTabChange}
           userEmail={user?.email}
+          businessName={supplierDepotName}
           unreadCount={unreadCount}
           offersBadgeCount={notifications.filter((n) => n.type === 'OFFER_CREATED' && !n.is_read).length}
           walletBalance={walletBalance}

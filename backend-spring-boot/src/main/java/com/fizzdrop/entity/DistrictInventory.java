@@ -34,6 +34,11 @@ public class DistrictInventory {
     @JsonAlias({"reserved_stock", "reservedStock"})
     private Integer reservedStock = 0;
 
+    @Column(name = "loose_bottles")
+    @JsonProperty("loose_bottles")
+    @JsonAlias({"loose_bottles", "looseBottles"})
+    private Integer looseBottles = 0;
+
     public DistrictInventory() {}
 
     public DistrictInventory(Long districtId, Long productId, Integer currentStock, Integer reservedStock) {
@@ -57,6 +62,9 @@ public class DistrictInventory {
 
     public Integer getReservedStock() { return reservedStock; }
     public void setReservedStock(Integer reservedStock) { this.reservedStock = reservedStock; }
+
+    public Integer getLooseBottles() { return looseBottles != null ? looseBottles : 0; }
+    public void setLooseBottles(Integer looseBottles) { this.looseBottles = looseBottles != null ? looseBottles : 0; }
 
     @Transient
     @JsonProperty("available_stock")

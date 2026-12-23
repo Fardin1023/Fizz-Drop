@@ -304,23 +304,6 @@ export const SupplierRefundsSection: React.FC = () => {
 
   return (
     <div className="space-y-4">
-      {/* Header */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 p-4 sm:p-5 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <RotateCcw className="w-4 h-4 text-emerald-700" />
-            <h2 className="text-base sm:text-lg font-bold text-slate-900 font-oswald tracking-tight uppercase">
-              Refunds from Superadmin
-            </h2>
-          </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Track product refund requests submitted from Sales Insights and settled Superadmin refunds.
-          </p>
-        </div>
-
-        <LoadingIndicator loading={loading} iconClassName="w-3.5 h-3.5" />
-      </div>
-
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="bg-white rounded-2xl border border-slate-200/90 p-4 shadow-2xs">

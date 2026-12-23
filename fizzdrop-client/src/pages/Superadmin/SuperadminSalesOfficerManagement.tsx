@@ -694,9 +694,9 @@ export const SuperadminSalesOfficerManagement: React.FC = () => {
             </div>
 
             {/* Desktop Tabular Grid */}
-            <div className="hidden md:block overflow-x-auto">
+            <div className="hidden md:block max-h-[480px] overflow-y-auto overflow-x-auto">
               <table className="w-full text-left text-xs text-slate-700 border-collapse">
-                <thead>
+                <thead className="sticky top-0 z-10 shadow-2xs">
                   <tr className="bg-slate-100/90 text-[10px] uppercase font-bold text-slate-600 tracking-wider">
                     <th className="px-3.5 py-3 border-b border-r border-slate-200 whitespace-nowrap">Code</th>
                     <th className="px-3.5 py-3 border-b border-r border-slate-200 whitespace-nowrap">Sales Officer</th>

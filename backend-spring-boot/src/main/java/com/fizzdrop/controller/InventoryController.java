@@ -349,24 +349,34 @@ public class InventoryController {
                         Long freePId = ((Number) rRows.get(0).get("free_product_id")).longValue();
                         int freeQ = ((Number) rRows.get(0).get("free_quantity")).intValue();
                         if (freePId > 0 && freeQ > 0) {
+                            int freeBpc = productRepository.findById(freePId)
+                                    .map(p -> p.getBottlesPerCase() != null && p.getBottlesPerCase() > 0 ? p.getBottlesPerCase() : 24)
+                                    .orElse(24);
                             Long distIdForFree = (outlet != null && outlet.getDistrictId() != null) ? outlet.getDistrictId() : (sp != null ? sp.getPrimaryDistrictId() : 1L);
                             if (distIdForFree != null) {
                                 districtInventoryRepository.findByDistrictIdAndProductId(distIdForFree, freePId).ifPresent(di -> {
-                                    di.setCurrentStock(Math.max(0, di.getCurrentStock() - freeQ));
+                                    int curCases = di.getCurrentStock() != null ? di.getCurrentStock() : 0;
+                                    int curLoose = di.getLooseBottles() != null ? di.getLooseBottles() : 0;
+                                    long totalBottles = Math.max(0L, (long) curCases * freeBpc + curLoose - freeQ);
+                                    di.setCurrentStock((int) (totalBottles / freeBpc));
+                                    di.setLooseBottles((int) (totalBottles % freeBpc));
                                     districtInventoryRepository.save(di);
                                 });
                             }
-                            Optional<ShopInventory> freeInvOpt = inventoryRepository.findByBranchIdAndProductId(outlet.getOutletId(), freePId);
-                            ShopInventory freeInv;
-                            if (freeInvOpt.isPresent()) {
-                                freeInv = freeInvOpt.get();
-                                freeInv.setStockQuantity(freeInv.getStockQuantity() + freeQ);
-                                freeInv.setUpdatedDate(LocalDateTime.now());
-                            } else {
-                                freeInv = new ShopInventory(outlet.getOutletId(), freePId, freeQ);
-                                freeInv.setUpdatedDate(LocalDateTime.now());
+                            int freeCasesForShop = freeQ / freeBpc;
+                            if (freeCasesForShop > 0) {
+                                Optional<ShopInventory> freeInvOpt = inventoryRepository.findByBranchIdAndProductId(outlet.getOutletId(), freePId);
+                                ShopInventory freeInv;
+                                if (freeInvOpt.isPresent()) {
+                                    freeInv = freeInvOpt.get();
+                                    freeInv.setStockQuantity(freeInv.getStockQuantity() + freeCasesForShop);
+                                    freeInv.setUpdatedDate(LocalDateTime.now());
+                                } else {
+                                    freeInv = new ShopInventory(outlet.getOutletId(), freePId, freeCasesForShop);
+                                    freeInv.setUpdatedDate(LocalDateTime.now());
+                                }
+                                inventoryRepository.save(freeInv);
                             }
-                            inventoryRepository.save(freeInv);
                         }
                     } catch (Exception ex) {
                         System.err.println("[InventoryController] Free stock supply note: " + ex.getMessage());
@@ -1777,8 +1787,26 @@ public class InventoryController {
                 : 0.0;
 
             // 8. Superadmin Purchased Stock Calculation for Supplier
-            Map<Long, Integer> districtStockMap = districtInventoryRepository.findByDistrictId(districtId).stream()
-                    .collect(Collectors.toMap(DistrictInventory::getProductId, DistrictInventory::getCurrentStock, (a, b) -> a));
+            List<Long> supplierDistrictIds = new ArrayList<>();
+            supplierDistrictIds.add(districtId);
+            if (supplier != null && supplier.getCoveredDistrictIds() != null && !supplier.getCoveredDistrictIds().trim().isEmpty()) {
+                for (String sId : supplier.getCoveredDistrictIds().split(",")) {
+                    try {
+                        Long dId = Long.parseLong(sId.trim());
+                        if (!supplierDistrictIds.contains(dId)) {
+                            supplierDistrictIds.add(dId);
+                        }
+                    } catch (NumberFormatException ignored) {}
+                }
+            }
+            Map<Long, Integer> districtStockMap = new HashMap<>();
+            Map<Long, Integer> districtLooseBottlesMap = new HashMap<>();
+            for (Long dId : supplierDistrictIds) {
+                for (DistrictInventory di : districtInventoryRepository.findByDistrictId(dId)) {
+                    districtStockMap.put(di.getProductId(), districtStockMap.getOrDefault(di.getProductId(), 0) + di.getCurrentStock());
+                    districtLooseBottlesMap.put(di.getProductId(), districtLooseBottlesMap.getOrDefault(di.getProductId(), 0) + di.getLooseBottles());
+                }
+            }
             Map<Long, DistrictProductPricing> distPricingMap = districtProductPricingRepository.findByDistrictId(districtId).stream()
                     .collect(Collectors.toMap(DistrictProductPricing::getProductId, dp -> dp, (a, b) -> a));
 
@@ -1870,11 +1898,11 @@ public class InventoryController {
                 int freeQty = freeBottles / bpc;
                 int refundedQty = supplierRefundedToSuperadminMap.getOrDefault(p.getProductId(), 0);
                 int depotStock;
-                if (supplier != null && supplier.getId().equals(1L)) {
-                    // Legacy initial depot inventory seeded for Dhaka Metropolitan Hub
-                    depotStock = districtStockMap.getOrDefault(p.getProductId(), 0);
+                if (districtStockMap.containsKey(p.getProductId())) {
+                    // Use real-time depot inventory from district_inventory table for this supplier
+                    depotStock = Math.max(0, districtStockMap.getOrDefault(p.getProductId(), 0));
                 } else {
-                    // For individual suppliers, depot stock is what they have purchased from Superadmin minus what they sold, free stock given, and approved refunds returned to Superadmin
+                    // Fallback if no district_inventory row exists yet
                     depotStock = Math.max(0, purchased - soldQty - freeQty - refundedQty);
                 }
 
@@ -1895,8 +1923,15 @@ public class InventoryController {
                         ? dpp.getSupplierPrice()
                         : (p.getSupplierPrice() != null ? p.getSupplierPrice() : (p.getBasePrice() != null ? p.getBasePrice() : BigDecimal.valueOf(35)));
                 item.put("unit_price", unitPrice);
+                int looseBottles = districtStockMap.containsKey(p.getProductId())
+                        ? districtLooseBottlesMap.getOrDefault(p.getProductId(), 0)
+                        : 0;
+                int totalBottles = Math.max(0, depotStock * bpc + looseBottles);
                 item.put("purchased_stock", purchased);
                 item.put("current_depot_stock", depotStock);
+                item.put("loose_bottles", looseBottles);
+                item.put("total_bottles", totalBottles);
+                item.put("bottles_per_case", bpc);
                 BigDecimal itemTotal = superadminPurchasedValueMap.containsKey(p.getProductId())
                         ? superadminPurchasedValueMap.get(p.getProductId()).setScale(2, java.math.RoundingMode.HALF_UP)
                         : unitPrice.multiply(BigDecimal.valueOf(purchased)).multiply(BigDecimal.valueOf(1.05)).setScale(2, java.math.RoundingMode.HALF_UP);
@@ -1934,8 +1969,8 @@ public class InventoryController {
                 int freeQty = freeBottles / bpc;
                 int refundedQty = supplierRefundedToSuperadminMap.getOrDefault(p.getProductId(), 0);
                 int depotStock;
-                if (supplier != null && supplier.getId().equals(1L)) {
-                    depotStock = districtStockMap.getOrDefault(p.getProductId(), 0);
+                if (districtStockMap.containsKey(p.getProductId())) {
+                    depotStock = Math.max(0, districtStockMap.getOrDefault(p.getProductId(), 0));
                 } else {
                     depotStock = Math.max(0, superadminPurchased - soldQty - freeQty - refundedQty);
                 }

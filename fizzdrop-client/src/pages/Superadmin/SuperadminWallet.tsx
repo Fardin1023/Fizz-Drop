@@ -343,36 +343,36 @@ export const SuperadminWallet: React.FC = () => {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-3">
       {/* Superadmin Testing Treasury Wallet Banner & KPI Strip */}
-      <div className="rounded-2xl bg-[#FFF9F0] border-2 border-[#1E3A2F]/25 shadow-sm p-5 sm:p-6">
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-          <div className="space-y-1.5">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#EBF3ED] text-[#1E3A2F] border border-[#B8CBBE] text-[10px] font-mono font-bold uppercase tracking-wider">
-              <Landmark className="w-3.5 h-3.5 text-[#1E3A2F]" />
-              <span>Testing Treasury Bank Account • Superadmin Wallet</span>
+      <div className="rounded-xl bg-[#FFF9F0] border border-[#1E3A2F]/25 shadow-2xs px-4 py-2.5">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#EBF3ED] text-[#1E3A2F] border border-[#B8CBBE] text-[10px] font-mono font-bold uppercase tracking-wider">
+              <Landmark className="w-3 h-3 text-[#1E3A2F]" />
+              <span>Superadmin Wallet</span>
             </div>
-            <h2 className="text-xs font-bold uppercase tracking-wider text-[#4A5850]">
-              Total Deposited Balance from Suppliers
-            </h2>
-            <div className="text-3xl sm:text-4xl font-black font-mono tracking-tight text-[#1E3A2F]">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-[#4A5850]">
+              Total Deposited:
+            </span>
+            <div className="text-xl sm:text-2xl font-black font-mono tracking-tight text-[#1E3A2F]">
               ৳{formatMoney(walletBalance)}
-              <span className="text-xs font-sans font-semibold text-[#4A5850] ml-2">BDT Credited</span>
+              <span className="text-[10px] font-sans font-semibold text-[#4A5850] ml-1.5">BDT</span>
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-            <div className="rounded-xl bg-[#EBF3ED] border border-[#B8CBBE] px-3.5 py-2.5">
-              <span className="block text-[10px] uppercase font-bold text-[#4A5850]">Gross Deposits</span>
-              <span className="font-mono text-sm font-black text-[#1E3A2F]">৳{formatMoney(grossDeposited)}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="rounded-lg bg-[#EBF3ED] border border-[#B8CBBE] px-2.5 py-1 flex items-center gap-1.5">
+              <span className="text-[10px] uppercase font-bold text-[#4A5850]">Gross:</span>
+              <span className="font-mono text-xs font-black text-[#1E3A2F]">৳{formatMoney(grossDeposited)}</span>
             </div>
-            <div className="rounded-xl bg-[#FEF3C7]/60 border border-[#F59E0B]/40 px-3.5 py-2.5">
-              <span className="block text-[10px] uppercase font-bold text-[#78350F]">Refunded / Adj.</span>
-              <span className="font-mono text-sm font-black text-[#92400E]">৳{formatMoney(totalRefunded)}</span>
+            <div className="rounded-lg bg-[#FEF3C7]/60 border border-[#F59E0B]/40 px-2.5 py-1 flex items-center gap-1.5">
+              <span className="text-[10px] uppercase font-bold text-[#78350F]">Refunded:</span>
+              <span className="font-mono text-xs font-black text-[#92400E]">৳{formatMoney(totalRefunded)}</span>
             </div>
-            <div className="rounded-xl bg-white border border-[#D9CBB8] px-3.5 py-2.5 col-span-2 sm:col-span-1">
-              <span className="block text-[10px] uppercase font-bold text-[#4A5850]">Pending Due</span>
-              <span className="font-mono text-sm font-black text-[#19241D]">৳{formatMoney(totalPendingDue)}</span>
+            <div className="rounded-lg bg-white border border-[#D9CBB8] px-2.5 py-1 flex items-center gap-1.5">
+              <span className="text-[10px] uppercase font-bold text-[#4A5850]">Due:</span>
+              <span className="font-mono text-xs font-black text-[#19241D]">৳{formatMoney(totalPendingDue)}</span>
             </div>
           </div>
         </div>
@@ -722,11 +722,9 @@ export const SuperadminWallet: React.FC = () => {
             </button>
           )}
         </div>
-      </div>
 
-      {/* Supplier Deposits Table */}
-      <div className="bg-[#FFF9F0] rounded-2xl border border-[#D9CBB8] shadow-xs p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* Supplier Deposits Table */}
+        <div className="border-t border-[#D9CBB8] pt-3 space-y-3">
           <div>
             <h3 className="text-sm font-black text-[#19241D] flex items-center gap-2">
               <Wallet className="w-4 h-4 text-[#1E3A2F]" />
@@ -736,20 +734,15 @@ export const SuperadminWallet: React.FC = () => {
               All amounts deposited by suppliers when purchasing stock from Superadmin, with payment method &amp; reference.
             </p>
           </div>
-          <span className="text-xs font-mono font-bold text-[#1E3A2F] bg-[#EBF3ED] px-2.5 py-1 rounded-lg border border-[#B8CBBE]">
-            {filteredDeposits.length} deposits • {filteredTotals.cases.toLocaleString()} cases • ৳
-            {formatMoney(filteredTotals.deposited)}
-          </span>
-        </div>
 
         {loading ? (
           <div className="py-12 text-center text-xs text-[#4A5850]">Loading Superadmin wallet deposits...</div>
         ) : error ? (
           <div className="py-8 text-center text-xs text-rose-700">{error}</div>
         ) : (
-          <div className="overflow-x-auto border border-[#D9CBB8] bg-white">
+          <div className="max-h-[480px] overflow-y-auto overflow-x-auto border border-[#D9CBB8] bg-white">
             <table className="w-full text-left text-xs border-collapse">
-              <thead>
+              <thead className="sticky top-0 z-10 shadow-2xs">
                 <tr className="bg-[#1E3A2F] text-[#FFF9F0]">
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">Deposit Date</th>
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">
@@ -834,7 +827,7 @@ export const SuperadminWallet: React.FC = () => {
                 )}
               </tbody>
               {filteredDeposits.length > 0 && (
-                <tfoot>
+                <tfoot className="sticky bottom-0 z-10 shadow-[0_-1px_0_#D9CBB8]">
                   <tr className="bg-[#EBF3ED] font-mono text-xs font-black text-[#19241D]">
                     <td colSpan={5} className="py-2.5 px-3 border border-[#D9CBB8] uppercase text-[11px] text-[#1E3A2F]">
                       SUM TOTAL ({filteredDeposits.length} Deposits)
@@ -852,6 +845,7 @@ export const SuperadminWallet: React.FC = () => {
             </table>
           </div>
         )}
+        </div>
       </div>
     </div>
   );

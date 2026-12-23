@@ -45,6 +45,7 @@ interface SupplierSidebarNavProps {
   activeTab: SupplierTab;
   onTabChange: (tab: SupplierTab) => void;
   userEmail?: string;
+  businessName?: string;
   unreadCount?: number;
   offersBadgeCount?: number;
   walletBalance?: number;
@@ -56,6 +57,7 @@ export const SupplierSidebarNav: React.FC<SupplierSidebarNavProps> = ({
   activeTab,
   onTabChange,
   userEmail = 'supplier@fizzdrop.com',
+  businessName,
   unreadCount = 0,
   offersBadgeCount = 0,
   walletBalance = 0,
@@ -65,10 +67,12 @@ export const SupplierSidebarNav: React.FC<SupplierSidebarNavProps> = ({
   const [isCollapsed, setIsCollapsed] = useState<boolean>(false);
   const [isMoreOpen, setIsMoreOpen] = useState<boolean>(false);
 
-  // Formatted User Name
+  // Formatted User Name (prefer official supplier business name)
   const rawName = userEmail.split('@')[0].replace(/[._-]/g, ' ');
   const displayName =
-    rawName.charAt(0).toUpperCase() + rawName.slice(1) || 'Regional Supplier';
+    (businessName && businessName.trim()) ||
+    rawName.charAt(0).toUpperCase() + rawName.slice(1) ||
+    'Regional Supplier';
 
   const navItems = [
     {
@@ -278,8 +282,8 @@ export const SupplierSidebarNav: React.FC<SupplierSidebarNavProps> = ({
       aria-label="Supplier Primary Navigation"
     >
       <div
-        className={`bg-[#DEFDEF]/95 backdrop-blur-xl rounded-2xl sm:rounded-[32px] border border-[#BFC8C5] shadow-xl sticky top-3 sm:top-[58px] flex flex-col justify-between min-h-[480px] sm:min-h-[640px] transition-all overflow-hidden ${
-          isCollapsed ? 'p-2.5' : 'p-2 sm:p-4'
+        className={`bg-[#DEFDEF]/95 backdrop-blur-xl rounded-2xl sm:rounded-[32px] border border-[#BFC8C5] shadow-xl sticky top-3 sm:top-[58px] flex flex-col justify-between transition-all overflow-hidden ${
+          isCollapsed ? 'p-2.5' : 'p-2 sm:p-3.5'
         }`}
       >
         {/* ================= TOP SECTION: TRAFFIC LIGHT DOTS & PROFILE CARD ================= */}
@@ -313,7 +317,7 @@ export const SupplierSidebarNav: React.FC<SupplierSidebarNavProps> = ({
           {!isCollapsed ? (
             <div
               onClick={() => onTabChange('profile')}
-              className="bg-[#EEF9FA] hover:bg-[#C8F1E8]/70 border border-[#BFC8C5] rounded-2xl p-2.5 flex items-center justify-between gap-2.5 shadow-2xs mb-4 transition-all duration-150 cursor-pointer group"
+              className="bg-[#EEF9FA] hover:bg-[#C8F1E8]/70 border border-[#BFC8C5] rounded-2xl p-2 flex items-center justify-between gap-2.5 shadow-2xs mb-2.5 transition-all duration-150 cursor-pointer group"
               title="View Supplier Profile & Territory"
             >
               <div className="flex items-center gap-2.5 min-w-0">
@@ -352,7 +356,7 @@ export const SupplierSidebarNav: React.FC<SupplierSidebarNavProps> = ({
           )}
 
           {/* ================= MIDDLE SECTION: NAVIGATION LIST ================= */}
-          <nav className="flex flex-col gap-1 max-h-[440px] overflow-y-auto pr-0.5 [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+          <nav className="flex flex-col gap-0.5">
             {navItems.map((item) => {
               const isActive = activeTab === item.id;
               const Icon = item.icon;
@@ -364,8 +368,8 @@ export const SupplierSidebarNav: React.FC<SupplierSidebarNavProps> = ({
                   title={isCollapsed ? item.label : undefined}
                   className={`group relative flex items-center transition-all duration-150 cursor-pointer rounded-xl sm:rounded-2xl spt-nav-item ${
                     isCollapsed
-                      ? 'p-2 sm:p-2.5 justify-center'
-                      : 'px-2 sm:px-3 py-2 sm:py-2.5 gap-2 sm:gap-3 justify-between'
+                      ? 'p-2 justify-center'
+                      : 'px-2 sm:px-3 py-1.5 gap-2 sm:gap-2.5 justify-between'
                   } ${
                     isActive
                       ? 'spt-nav-active'

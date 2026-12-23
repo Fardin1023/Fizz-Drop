@@ -1423,8 +1423,9 @@ export const SuperadminCommercialLogs: React.FC = () => {
         </div>
       </div>
 
-      {/* Segmented Date Buttons (Reference Style) + Cascading Filters */}
-      <div className="bg-[#FFF9F0] rounded-2xl border border-[#D9CBB8] shadow-xs p-4 space-y-3.5">
+      {/* Unified Filters & Commercial Ledger Card */}
+      <div className="bg-[#FFF9F0] rounded-2xl border border-[#D9CBB8] shadow-xs overflow-hidden">
+        <div className="p-4 space-y-3.5 border-b border-[#D9CBB8]">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-[#D9CBB8]">
           {/* Segmented Bar matching Reference Image: View All | Today | Yesterday | Week | Month */}
           <div className="inline-flex rounded-lg border border-[#D9CBB8] bg-white overflow-hidden self-start">
@@ -1869,10 +1870,10 @@ export const SuperadminCommercialLogs: React.FC = () => {
             </div>
           </div>
         )}
-      </div>
+        </div>
 
-      {/* Main Tab Content Display */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 shadow-xs overflow-hidden">
+        {/* Main Tab Content Display */}
+        <div className="bg-white">
         {loading ? (
           <div className="py-20 flex flex-col items-center justify-center space-y-3">
             <div className="w-8 h-8 border-3 border-indigo-600/20 border-t-indigo-600 rounded-full animate-spin" />
@@ -1905,14 +1906,11 @@ export const SuperadminCommercialLogs: React.FC = () => {
                     Plain ledger showing which supplier bought goods, product, quantity (cases), unit &amp; total price, and purchase date.
                   </p>
                 </div>
-                <span className="text-xs font-mono font-bold text-[#101B14] bg-[#E3EDE5] px-2.5 py-1 rounded-lg border border-[#B8CBBE]">
-                  {groupedPurchaseLedger.length} orders ({filteredPurchaseLedger.length} products) • {purchaseLedgerTotals.cases.toLocaleString()} cases • ৳{purchaseLedgerTotals.worth.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                </span>
               </div>
 
-              <div className="overflow-x-auto bg-white border border-[#D9CBB8]">
+              <div className="max-h-[480px] overflow-y-auto overflow-x-auto bg-white border border-[#D9CBB8]">
                 <table className="w-full text-left text-xs border-collapse">
-                  <thead>
+                  <thead className="sticky top-0 z-10 shadow-2xs">
                     <tr className="bg-[#1B4332] text-white">
                       <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">Purchase Date</th>
                       <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">Requisition</th>
@@ -2040,7 +2038,7 @@ export const SuperadminCommercialLogs: React.FC = () => {
                     )}
                   </tbody>
                   {groupedPurchaseLedger.length > 0 && (
-                    <tfoot>
+                    <tfoot className="sticky bottom-0 z-10 shadow-[0_-1px_0_#D9CBB8]">
                       <tr className="bg-[#E3EDE5] font-mono text-xs font-black text-[#101B14]">
                         <td colSpan={3} className="py-2 px-3 border border-[#D9CBB8] uppercase text-[10px]">
                           Total ({groupedPurchaseLedger.length} orders • {filteredPurchaseLedger.length} items)
@@ -3007,6 +3005,7 @@ export const SuperadminCommercialLogs: React.FC = () => {
             </table>
           </div>
         )}
+      </div>
       </div>
 
       {/* Row Inspection Audit Modal */}

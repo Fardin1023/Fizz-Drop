@@ -810,7 +810,7 @@ export const PsrOrderHistoryLedger: React.FC<PsrOrderHistoryLedgerProps> = ({
                                         {formatOunces(fit.size_volume)} ({fit.size_volume}) • {fit.sku}
                                       </td>
                                       <td className="py-1.5 px-3 text-right font-mono font-bold text-amber-900">
-                                        +{fit.cases.toLocaleString()} cs FREE
+                                        +{fit.cases.toLocaleString()} bottles FREE
                                       </td>
                                       <td className="py-1.5 px-3 text-right font-mono text-amber-800">৳0.00</td>
                                       <td className="py-1.5 px-3 text-right font-mono font-bold text-amber-900">৳0.00</td>

@@ -572,7 +572,6 @@ export const SuperadminProductCatalog: React.FC = () => {
               <thead className="bg-[#F2E6D5]/80 text-[10px] font-bold font-mono text-[#101B14] uppercase tracking-wider border-b border-[#D9CBB8]">
                 <tr>
                   <th className="py-2.5 px-3.5">Beverage Product</th>
-                  <th className="py-2.5 px-3.5">SKU Token</th>
                   <th className="py-2.5 px-3.5">Packaging & Size</th>
                   <th className="py-2.5 px-3.5 text-center">Bottles</th>
                   <th className="py-2.5 px-3.5">3-Tier Commercial Pricing</th>
@@ -610,8 +609,14 @@ export const SuperadminProductCatalog: React.FC = () => {
                           </div>
                           <div>
                             <div className="flex items-center gap-1.5 flex-wrap">
-                              <span className="font-bold text-zinc-900 text-xs">
+                              <span
+                                className="relative group font-bold text-zinc-900 text-xs cursor-help"
+                                title={`SKU: ${p.sku}`}
+                              >
                                 {p.brand} {p.flavor_variant}
+                                <span className="pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150 absolute bottom-full left-0 mb-1.5 z-30 whitespace-nowrap px-2.5 py-1 rounded-lg bg-slate-900 text-white text-[10px] font-mono font-semibold shadow-lg">
+                                  SKU: {p.sku}
+                                </span>
                               </span>
                               <span
                                 className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full border ${
@@ -628,12 +633,6 @@ export const SuperadminProductCatalog: React.FC = () => {
                             </span>
                           </div>
                         </div>
-                      </td>
-
-                      <td className="py-3 px-4">
-                        <span className="font-mono font-bold text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-100 text-[11px]">
-                          {p.sku}
-                        </span>
                       </td>
 
                       <td className="py-3 px-4">
@@ -697,9 +696,6 @@ export const SuperadminProductCatalog: React.FC = () => {
                       <td className="py-3 px-4 text-center">
                         <span className="font-mono font-extrabold text-xs text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200 inline-block">
                           {centralStock.toLocaleString()} cases
-                        </span>
-                        <span className="text-[10px] font-mono font-bold text-slate-600 block mt-0.5">
-                          ({(centralStock * getBottlesPerCase(p.size_volume, (p as any).bottles_per_case)).toLocaleString()} bottles)
                         </span>
                         <span className="text-[9px] font-mono text-slate-400 block mt-0.5">
                           Available for Suppliers

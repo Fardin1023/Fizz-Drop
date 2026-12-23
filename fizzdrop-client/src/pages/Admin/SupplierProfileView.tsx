@@ -77,6 +77,8 @@ export const SupplierProfileView: React.FC<SupplierProfileViewProps> = ({
 }) => {
   const { token, user } = useAuth();
   const [profile, setProfile] = useState<SupplierProfileData | null>(null);
+  const [rsmInfo, setRsmInfo] = useState<{ name: string; code?: string; region: string } | null>(null);
+  const [asmInfo, setAsmInfo] = useState<{ name: string; code?: string; region: string } | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -96,12 +98,67 @@ export const SupplierProfileView: React.FC<SupplierProfileViewProps> = ({
     setLoading(true);
     setErrorMsg(null);
     try {
-      const res = await fetch(`http://localhost:8080/api/v1/supplier/profile?userId=${user?.user_id || 4}`, {
-        headers: token ? { Authorization: `Bearer ${token}` } : {},
-      });
+      const [res, arRes] = await Promise.all([
+        fetch(`http://localhost:8080/api/v1/supplier/profile?userId=${user?.user_id || 4}`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        }),
+        fetch('http://localhost:8080/api/v1/access-rights/overview').catch(() => null),
+      ]);
       if (res.ok) {
-        const data = await res.json();
+        const data: SupplierProfileData = await res.json();
         setProfile(data);
+
+        if (arRes && arRes.ok) {
+          try {
+            const ar = await arRes.json();
+            const asms: any[] = Array.isArray(ar.asms) ? ar.asms : [];
+            const rsms: any[] = Array.isArray(ar.rsms) ? ar.rsms : [];
+
+            const matchedAsm =
+              asms.find((a) => Number(a.district_id) === Number(data.primary_district_id)) ||
+              asms.find(
+                (a) =>
+                  a.district_name &&
+                  data.district_name &&
+                  String(a.district_name).toLowerCase() === String(data.district_name).toLowerCase()
+              );
+
+            if (matchedAsm) {
+              setAsmInfo({
+                name: matchedAsm.name || '—',
+                code: matchedAsm.code || '',
+                region: `${matchedAsm.district_name || data.district_name || 'District'} (${matchedAsm.division || data.division_name || 'Division'})`,
+              });
+            } else {
+              setAsmInfo(null);
+            }
+
+            const matchedRsm =
+              (matchedAsm?.rsm_id ? rsms.find((r) => Number(r.id) === Number(matchedAsm.rsm_id)) : null) ||
+              rsms.find(
+                (r) =>
+                  r.division &&
+                  data.division_name &&
+                  String(r.division).toLowerCase() === String(data.division_name).toLowerCase()
+              );
+
+            if (matchedRsm) {
+              setRsmInfo({
+                name: matchedRsm.name || '—',
+                code: matchedRsm.code || '',
+                region: `${matchedRsm.division || data.division_name || 'Division'} Division`,
+              });
+            } else if (matchedAsm?.rsm_name) {
+              setRsmInfo({
+                name: matchedAsm.rsm_name,
+                code: matchedAsm.rsm_code || '',
+                region: `${matchedAsm.division || data.division_name || 'Division'} Division`,
+              });
+            } else {
+              setRsmInfo(null);
+            }
+          } catch {}
+        }
       } else {
         throw new Error('Failed to load profile details.');
       }
@@ -149,43 +206,6 @@ export const SupplierProfileView: React.FC<SupplierProfileViewProps> = ({
 
   return (
     <div className="max-w-4xl mx-auto space-y-5 animate-fade-in">
-      {/* Superadmin Authority Notice Banner */}
-      <div className="rounded-2xl bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white p-6 shadow-md border border-indigo-900/40 relative overflow-hidden">
-        <div className="absolute right-0 top-0 translate-x-10 -translate-y-10 w-44 h-44 bg-indigo-500/10 rounded-full blur-2xl pointer-events-none" />
-
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative z-10">
-          <div>
-            <div className="flex items-center gap-2 mb-1.5 flex-wrap">
-              <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-indigo-500/20 text-indigo-300 border border-indigo-400/30 uppercase tracking-wider flex items-center gap-1">
-                <Lock className="w-3 h-3 text-indigo-400" />
-                Managed by Superadmin
-              </span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 uppercase tracking-wider flex items-center gap-1">
-                <CheckCircle2 className="w-3 h-3 text-emerald-400" />
-                {profile.is_verified ? 'Verified Distributor' : 'Authorization Pending'}
-              </span>
-            </div>
-
-            <h2 className="font-oswald text-xl font-bold tracking-tight text-white uppercase">
-              {profile.business_name}
-            </h2>
-            <p className="text-xs text-slate-300 mt-0.5">
-              Regional Supply & Logistics Partner Profile
-            </p>
-          </div>
-
-          <LoadingIndicator loading={loading} iconClassName="w-4 h-4 text-white" />
-        </div>
-
-        {/* Informational callout */}
-        <div className="mt-4 pt-4 border-t border-white/10 flex items-start gap-2 text-xs text-slate-300">
-          <Info className="w-4 h-4 text-cyan-400 shrink-0 mt-0.5" />
-          <span>
-            Territory allotment, covered cities, and financial credentials were provisioned by the Central Superadmin based on physical contract registration dossiers. 
-          </span>
-        </div>
-      </div>
-
       {/* Main Details Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {/* Card 1: Geographic Territory Allotment */}
@@ -219,6 +239,33 @@ export const SupplierProfileView: React.FC<SupplierProfileViewProps> = ({
               <span className="text-xs font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded-md border border-indigo-200 inline-block mt-0.5">
                 {profile.district_name || 'Primary District'} ★
               </span>
+            </div>
+
+            {/* Assigned RSM & ASM Info */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+              <div className="p-2.5 rounded-xl bg-emerald-50/70 border border-emerald-200/80">
+                <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider block">
+                  Regional Sales Manager (RSM)
+                </span>
+                <div className="text-xs font-bold text-slate-900 mt-0.5">
+                  {rsmInfo ? rsmInfo.name : 'Not Assigned'}
+                </div>
+                <div className="text-[11px] font-mono text-emerald-700 mt-0.5">
+                  {rsmInfo ? `${rsmInfo.code ? `${rsmInfo.code} • ` : ''}${rsmInfo.region}` : `${profile.division_name || '—'} Division`}
+                </div>
+              </div>
+
+              <div className="p-2.5 rounded-xl bg-indigo-50/70 border border-indigo-200/80">
+                <span className="text-[10px] font-bold text-indigo-800 uppercase tracking-wider block">
+                  Area Sales Manager (ASM)
+                </span>
+                <div className="text-xs font-bold text-slate-900 mt-0.5">
+                  {asmInfo ? asmInfo.name : 'Not Assigned'}
+                </div>
+                <div className="text-[11px] font-mono text-indigo-700 mt-0.5">
+                  {asmInfo ? `${asmInfo.code ? `${asmInfo.code} • ` : ''}${asmInfo.region}` : `${profile.district_name || '—'} District`}
+                </div>
+              </div>
             </div>
 
             <div>

@@ -347,76 +347,6 @@ export const SupplierPriceBoard: React.FC<SupplierPriceBoardProps> = ({
       )}
 
       {/* Compact Supplier Switcher (Superadmin only) */}
-      {isSuperadmin && allSuppliers.length > 1 && (
-        <div className="bg-[#DEFDEF] rounded-xl px-3.5 py-1.5 border border-[#BFC8C5] shadow-2xs flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5 shrink-0">
-            <Building2 className="w-3.5 h-3.5 text-[#15221C]" />
-            <span className="text-[11px] font-black uppercase tracking-wider text-[#15221C]">
-              Supplier Profile:
-            </span>
-          </div>
-          <div className="flex items-center gap-1.5 flex-wrap">
-            {allSuppliers.map((s) => {
-              const isSelected = activeSupplierId === s.id;
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  onClick={() => handleSelectSupplier(s.id)}
-                  className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer border ${
-                    isSelected
-                      ? 'bg-[#FFE8BD] text-[#15221C] border-2 border-[#15221C] shadow-2xs font-black hover:bg-[#FADECF]'
-                      : 'bg-white text-[#15221C] border border-[#BFC8C5] hover:bg-[#C8F1E8] hover:border-[#15221C]/50'
-                  }`}
-                >
-                  <Building2 className={`w-3 h-3 shrink-0 ${isSelected ? 'text-[#15221C]' : 'text-[#4A5852]'}`} />
-                  <span>{s.business_name}</span>
-                  <span className={`text-[9px] font-mono font-medium ${isSelected ? 'text-[#15221C]/80' : 'text-[#4A5852]'}`}>
-                    ({s.district_name || 'Territory'})
-                  </span>
-                  {isSelected && <Check className="w-3 h-3 text-[#15221C] stroke-[3] ml-0.5" />}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Ultra-Compact Hero Header Banner strictly styled in Supplier theme */}
-      <div className="bg-[#DEFDEF] rounded-xl px-4 py-2 border border-[#BFC8C5] shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2 min-w-0">
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#FFE8BD] text-[#15221C] text-[10px] font-black border border-[#BFC8C5] shadow-2xs shrink-0">
-            <Tag className="w-3 h-3 text-[#15221C]" />
-            PRICE BOARD
-          </span>
-          <h1 className="text-sm sm:text-base font-black text-[#15221C] tracking-tight uppercase font-oswald shrink-0">
-            {currentDistrictName} Official Rates
-          </h1>
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-[#C8F1E8] text-[#15221C] text-[10px] font-mono font-bold border border-[#BFC8C5] shrink-0">
-            📍 {currentDistrictName} ({currentDivisionName})
-          </span>
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/70 text-[#15221C] text-[10px] font-bold border border-[#BFC8C5] shrink-0">
-            <ShieldAlert className="w-3 h-3 text-emerald-800" />
-            {assignedDistricts.length} Districts
-          </span>
-          <span className="text-[11px] text-[#4A5852] truncate hidden xl:inline">
-            • Depot: <span className="font-mono text-[#15221C] font-semibold">{boardData?.depot_address || 'Regional Depot'}</span>
-          </span>
-        </div>
-
-        {/* Action & Sync Controls */}
-        <div className="flex items-center gap-2 shrink-0 self-start md:self-auto">
-          <div className="flex items-center gap-1.5 text-[10px] font-mono text-[#4A5852]">
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-600"></span>
-            </span>
-            <span>{lastSyncTime.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}</span>
-          </div>
-          <LoadingIndicator loading={isRefreshing} label="Syncing..." iconClassName="w-3 h-3" />
-        </div>
-      </div>
-
       {/* Assigned Districts Territory Switcher Bar */}
       {assignedDistricts.length > 0 && (
         <div className="bg-[#DEFDEF] rounded-xl px-3.5 py-2 border border-[#BFC8C5] shadow-2xs space-y-1.5">
@@ -642,7 +572,6 @@ export const SupplierPriceBoard: React.FC<SupplierPriceBoardProps> = ({
                       </span>
                     </th>
                     <th className="py-3 px-4 text-center">Your Margin</th>
-                    <th className="py-3 px-4 text-right">Action</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#BFC8C5]/60 text-xs">
@@ -738,24 +667,6 @@ export const SupplierPriceBoard: React.FC<SupplierPriceBoardProps> = ({
                             </span>
                             <span className="text-[9px] text-[#4A5852] mt-0.5">Gross Spread</span>
                           </div>
-                        </td>
-
-                        {/* Action */}
-                        <td className="py-3.5 px-4 text-right">
-                          {onRequestStock ? (
-                            <button
-                              type="button"
-                              onClick={() => onRequestStock(item.product_id)}
-                              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#FFE8BD] hover:bg-[#FADECF] text-[#15221C] text-xs font-bold border border-[#BFC8C5] shadow-xs cursor-pointer transition-all"
-                            >
-                              <span>Order Stock</span>
-                              <ArrowUpRight className="w-3.5 h-3.5" />
-                            </button>
-                          ) : (
-                            <span className="text-[10px] font-mono font-bold text-emerald-800 bg-[#C8F1E8] px-2 py-1 rounded-lg border border-[#BFC8C5]">
-                              ACTIVE RATE
-                            </span>
-                          )}
                         </td>
                       </tr>
                     );

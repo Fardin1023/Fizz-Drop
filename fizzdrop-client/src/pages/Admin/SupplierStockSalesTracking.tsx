@@ -354,114 +354,97 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
   }, [recentDispatches, searchTerm, selectedOfficerFilter]);
 
   return (
-    <div className="space-y-3 animate-fadeIn pb-8">
+    <div className="space-y-2.5 animate-fadeIn pb-8">
       {/* Primary KPI Metrics Grid (3 Key Operational Indicators) */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
         {/* Card 0: Stock Purchased from Superadmin */}
-        <div className="bg-white rounded-2xl p-3 sm:p-3.5 border border-indigo-200/90 shadow-xs relative overflow-hidden group hover:shadow-sm transition-shadow bg-gradient-to-br from-white to-indigo-50/40">
+        <div className="bg-white rounded-xl p-2.5 border border-indigo-200/90 shadow-2xs relative overflow-hidden group hover:shadow-sm transition-shadow bg-gradient-to-br from-white to-indigo-50/40">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-indigo-900">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-900">
               From Superadmin
             </span>
-            <div className="w-7 h-7 rounded-xl bg-indigo-50 text-indigo-600 border border-indigo-200 flex items-center justify-center">
-              <Warehouse className="w-3.5 h-3.5" />
+            <div className="w-6 h-6 rounded-lg bg-indigo-50 text-indigo-600 border border-indigo-200 flex items-center justify-center">
+              <Warehouse className="w-3 h-3" />
             </div>
           </div>
-          <div className="mt-1.5">
-            <div className="flex flex-wrap items-baseline gap-2">
-              <div className="font-oswald text-xl sm:text-2xl font-black text-indigo-950 tracking-tight">
-                {(summary.current_total_depot_stock || 0).toLocaleString()} <span className="text-[10px] font-sans text-indigo-600 font-bold uppercase">Cases in Depot</span>
-              </div>
-              <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-indigo-100 text-indigo-800">
-                Purchased: {(summary.total_purchased_from_superadmin_cases || 0).toLocaleString()}
-              </span>
+          <div className="mt-1 flex items-baseline justify-between gap-2 flex-wrap">
+            <div className="font-oswald text-lg font-black text-indigo-950 tracking-tight">
+              {(summary.current_total_depot_stock || 0).toLocaleString()} <span className="text-[9px] font-sans text-indigo-600 font-bold uppercase">Cases</span>
             </div>
-            <div className="text-xs font-semibold text-indigo-700 mt-0.5 flex items-center gap-1 font-mono">
-              <BadgeDollarSign className="w-3.5 h-3.5 text-indigo-600" />
-              <span>৳{Number(summary.total_purchased_from_superadmin_value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-            </div>
-            <p className="text-[10px] text-indigo-800/80 mt-1 font-medium truncate">
-              {summary.categories_count || categoryBreakdown.length} Categories • {(summary.current_total_depot_stock || 0).toLocaleString()} updated stock
-            </p>
+            <span className="text-[10px] font-mono font-semibold text-indigo-700">
+              ৳{Number(summary.total_purchased_from_superadmin_value || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })} • {summary.categories_count || categoryBreakdown.length} Cat
+            </span>
           </div>
         </div>
 
         {/* Card 2: Dispatched to Outlets */}
-        <div className="bg-white rounded-2xl p-3 sm:p-3.5 border border-emerald-200/90 shadow-xs relative overflow-hidden group hover:shadow-sm transition-shadow bg-gradient-to-br from-white to-emerald-50/30">
+        <div className="bg-white rounded-xl p-2.5 border border-emerald-200/90 shadow-2xs relative overflow-hidden group hover:shadow-sm transition-shadow bg-gradient-to-br from-white to-emerald-50/30">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-emerald-800">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-800">
               Dispatched Outlets
             </span>
-            <div className="w-7 h-7 rounded-xl bg-emerald-50 text-emerald-600 border border-emerald-200 flex items-center justify-center">
-              <Truck className="w-3.5 h-3.5" />
+            <div className="w-6 h-6 rounded-lg bg-emerald-50 text-emerald-600 border border-emerald-200 flex items-center justify-center">
+              <Truck className="w-3 h-3" />
             </div>
           </div>
-          <div className="mt-1.5">
-            <div className="font-oswald text-xl sm:text-2xl font-black text-emerald-900 tracking-tight">
-              {summary.total_dispatched_units.toLocaleString()} <span className="text-[10px] font-sans text-emerald-600 font-bold uppercase">Cases</span>
+          <div className="mt-1 flex items-baseline justify-between gap-2 flex-wrap">
+            <div className="font-oswald text-lg font-black text-emerald-900 tracking-tight">
+              {summary.total_dispatched_units.toLocaleString()} <span className="text-[9px] font-sans text-emerald-600 font-bold uppercase">Cases</span>
             </div>
-            <div className="text-xs font-semibold text-emerald-700 mt-0.5 flex items-center gap-1 font-mono">
-              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-              <span>৳{Number(summary.total_dispatched_value || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
-            </div>
-            <p className="text-[10px] text-emerald-700/80 mt-1 truncate">
-              Replenished on retail shelves
-            </p>
+            <span className="text-[10px] font-mono font-semibold text-emerald-700">
+              ৳{Number(summary.total_dispatched_value || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
+            </span>
           </div>
         </div>
 
         {/* Card 3: Pending / In Custody Buffer */}
-        <div className="bg-white rounded-2xl p-3 sm:p-3.5 border border-amber-200/90 shadow-xs relative overflow-hidden group hover:shadow-sm transition-shadow bg-gradient-to-br from-white to-amber-50/30">
+        <div className="bg-white rounded-xl p-2.5 border border-amber-200/90 shadow-2xs relative overflow-hidden group hover:shadow-sm transition-shadow bg-gradient-to-br from-white to-amber-50/30">
           <div className="flex items-center justify-between">
-            <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-amber-800">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
               Pending Dispatch
             </span>
-            <div className="w-7 h-7 rounded-xl bg-amber-50 text-amber-600 border border-amber-200 flex items-center justify-center">
-              <Clock className="w-3.5 h-3.5" />
+            <div className="w-6 h-6 rounded-lg bg-amber-50 text-amber-600 border border-amber-200 flex items-center justify-center">
+              <Clock className="w-3 h-3" />
             </div>
           </div>
-          <div className="mt-1.5">
-            <div className="font-oswald text-xl sm:text-2xl font-black text-amber-900 tracking-tight">
-              {summary.pending_outlet_dispatch_units.toLocaleString()} <span className="text-[10px] font-sans text-amber-600 font-bold uppercase">Cases</span>
+          <div className="mt-1 flex items-baseline justify-between gap-2 flex-wrap">
+            <div className="font-oswald text-lg font-black text-amber-900 tracking-tight">
+              {summary.pending_outlet_dispatch_units.toLocaleString()} <span className="text-[9px] font-sans text-amber-600 font-bold uppercase">Cases</span>
             </div>
-            <div className="text-xs font-semibold text-amber-700 mt-0.5 flex items-center gap-1">
-              <AlertTriangle className="w-3.5 h-3.5 text-amber-600" />
-              <span>In territory buffer</span>
-            </div>
-            <p className="text-[10px] text-amber-700/80 mt-1 truncate">
-              Awaiting outlet delivery
-            </p>
+            <span className="text-[10px] font-semibold text-amber-700">
+              In territory buffer
+            </span>
           </div>
         </div>
       </div>
 
       {/* Navigation Sub-Tabs & Filtering Controls */}
-      <div className="bg-white rounded-2xl border border-slate-200/90 shadow-xs p-2.5 sm:p-3 flex flex-col md:flex-row items-center justify-between gap-2.5">
+      <div className="bg-white rounded-xl border border-slate-200/90 shadow-2xs px-2.5 py-1.5 flex flex-col md:flex-row items-center justify-between gap-2">
         {/* Tab Switcher */}
-        <div className="flex items-center gap-1.5 p-1 bg-slate-100/90 rounded-xl w-full md:w-auto overflow-x-auto">
+        <div className="flex items-center gap-1 p-0.5 bg-slate-100/90 rounded-lg w-full md:w-auto overflow-x-auto">
           <button
             onClick={() => setViewTab('superadmin-purchases')}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap ${
               viewTab === 'superadmin-purchases'
-                ? 'bg-white text-indigo-700 shadow-sm'
+                ? 'bg-white text-indigo-700 shadow-2xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            <Warehouse className="w-3.5 h-3.5 text-indigo-600" />
+            <Warehouse className="w-3 h-3 text-indigo-600" />
             <span>Superadmin Purchased Stock ({superadminPurchased.length})</span>
           </button>
         </div>
 
         {/* Search & Filter */}
-        <div className="flex items-center gap-2.5 w-full md:w-auto">
-          <div className="relative flex-1 md:w-64">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+        <div className="flex items-center gap-2 w-full md:w-auto">
+          <div className="relative flex-1 md:w-60">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               placeholder="Search product, category, outlet..."
-              className="w-full pl-8 pr-3 py-1.5 text-xs rounded-xl border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 bg-slate-50/50"
+              className="w-full pl-8 pr-2.5 py-1 text-xs rounded-lg border border-slate-200 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 focus:border-indigo-500 bg-slate-50/50"
             />
           </div>
         </div>
@@ -686,7 +669,9 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
                         <td className="py-3.5 px-3 text-center">
                           {(() => {
                             const bpc = getBottlesPerCase(p.size_volume, (p as any).bottles_per_case);
-                            const totalBtl = p.current_depot_stock * bpc;
+                            const totalBtl = (p as any).total_bottles !== undefined
+                              ? Number((p as any).total_bottles)
+                              : (p.current_depot_stock * bpc + Number((p as any).loose_bottles || 0));
                             return (
                               <div
                                 className="relative group inline-flex flex-col items-center cursor-help"
@@ -717,9 +702,6 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
                                 : 'text-emerald-700 bg-emerald-50 border-emerald-200'
                             }`}>
                               {p.current_depot_stock} cases
-                            </span>
-                            <span className="text-[10px] font-mono font-bold text-slate-600 mt-0.5">
-                              ({(p.current_depot_stock * getBottlesPerCase(p.size_volume, (p as any).bottles_per_case)).toLocaleString()} bottles)
                             </span>
                             <span className="text-[9px] text-slate-400 mt-0.5">
                               In Regional Depot

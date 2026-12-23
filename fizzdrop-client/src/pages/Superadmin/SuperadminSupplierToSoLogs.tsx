@@ -776,11 +776,9 @@ export const SuperadminSupplierToSoLogs: React.FC = () => {
             </button>
           )}
         </div>
-      </div>
 
-      {/* Plain Bordered Table */}
-      <div className="bg-[#FFF9F0] rounded-2xl border border-[#D9CBB8] shadow-xs p-4 space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+        {/* Plain Bordered Table */}
+        <div className="border-t border-[#D9CBB8] pt-3 space-y-3">
           <div>
             <h2 className="text-sm font-black text-[#19241D] flex items-center gap-2">
               <ArrowRightLeft className="w-4 h-4 text-[#1E3A2F]" />
@@ -790,19 +788,15 @@ export const SuperadminSupplierToSoLogs: React.FC = () => {
               Record of each Sales Officer, their assigned Supplier, allocated Supplier Budget, Amount Spent, and Remaining Budget for the selected month.
             </p>
           </div>
-          <span className="text-xs font-mono font-bold text-[#1E3A2F] bg-[#EBF3ED] px-2.5 py-1 rounded-lg border border-[#B8CBBE]">
-            {filteredLogs.length} records • Budget: ৳{formatMoney(totals.allocated)} • Spent: ৳{formatMoney(totals.spent)} • Remaining: ৳{formatMoney(totals.remaining)}
-          </span>
-        </div>
 
         {loading ? (
           <div className="py-12 text-center text-xs text-[#4A5850]">Loading Supplier to SO budget logs...</div>
         ) : error ? (
           <div className="py-8 text-center text-xs text-rose-700">{error}</div>
         ) : (
-          <div className="overflow-x-auto border border-[#D9CBB8] bg-white">
+          <div className="max-h-[480px] overflow-y-auto overflow-x-auto border border-[#D9CBB8] bg-white">
             <table className="w-full text-left text-xs border-collapse">
-              <thead>
+              <thead className="sticky top-0 z-10 shadow-2xs">
                 <tr className="bg-[#1E3A2F] text-[#FFF9F0]">
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">Month</th>
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">District</th>
@@ -968,7 +962,7 @@ export const SuperadminSupplierToSoLogs: React.FC = () => {
                 )}
               </tbody>
               {filteredLogs.length > 0 && (
-                <tfoot>
+                <tfoot className="sticky bottom-0 z-10 shadow-[0_-1px_0_#D9CBB8]">
                   <tr className="bg-[#EBF3ED] font-mono text-xs font-black text-[#19241D]">
                     <td colSpan={5} className="py-2.5 px-3 border border-[#D9CBB8] uppercase text-[11px] text-[#1E3A2F]">
                       SUM TOTAL ({filteredLogs.length} Records)
@@ -989,6 +983,7 @@ export const SuperadminSupplierToSoLogs: React.FC = () => {
             </table>
           </div>
         )}
+        </div>
       </div>
     </div>
   );

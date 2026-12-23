@@ -399,45 +399,6 @@ export const SupplierRequestStock: React.FC<SupplierRequestStockProps> = ({
 
   return (
     <div className="space-y-6 animate-fade-in">
-      {/* 1. Pinned Operating District Header Banner */}
-      <div className="rounded-3xl bg-white border border-slate-200/90 p-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0 border border-blue-100">
-            <MapPin className="w-5 h-5" />
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[10px] font-mono font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">
-                {profile?.division_name || 'Dhaka'} DIVISION
-              </span>
-              <h2 className="font-oswald text-base font-bold text-zinc-900 uppercase tracking-tight">
-                Territory: <strong className="text-blue-600">{profile?.assigned_districts?.length || 1} Covered {profile?.assigned_districts?.length === 1 ? 'City' : 'Cities'}</strong>
-              </h2>
-            </div>
-            <p className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-1.5">
-              <span>Depot: <strong className="text-zinc-700">{profile?.business_name || 'Central Beverage Depot'}</strong></span>
-              <span>• Primary Hub: <strong className="text-blue-700">{profile?.district_name || 'Dhaka'}</strong></span>
-              {profile?.assigned_districts && profile.assigned_districts.length > 1 && (
-                <span className="text-[11px] text-slate-400">
-                  (Cities: {profile.assigned_districts.map((d: any) => d.name).join(', ')})
-                </span>
-              )}
-            </p>
-          </div>
-        </div>
-
-        {onNavigateToSettings && (
-          <button
-            type="button"
-            onClick={onNavigateToSettings}
-            className="text-xs font-semibold text-indigo-600 hover:text-indigo-800 hover:underline flex items-center gap-1 shrink-0 cursor-pointer self-start sm:self-auto"
-          >
-            <span>View Superadmin Allotment</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        )}
-      </div>
-
       {/* Notifications */}
       {successMsg && (
         <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-semibold flex items-center justify-between shadow-2xs">

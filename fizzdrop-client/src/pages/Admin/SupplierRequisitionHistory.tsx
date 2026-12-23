@@ -1445,7 +1445,7 @@ export const SupplierRequisitionHistory: React.FC<SupplierRequisitionHistoryProp
                                           </td>
                                           <td className="py-1.5 px-3 font-mono text-amber-900">{fit.size_volume || '—'}</td>
                                           <td className="py-1.5 px-3 text-right font-mono font-bold text-amber-900">
-                                            +{fit.cases.toLocaleString()} cs FREE
+                                            +{fit.cases.toLocaleString()} bottles FREE
                                           </td>
                                           <td className="py-1.5 px-3 text-right font-mono text-amber-900">
                                             {formatTotalOunces(fit.cases, fit.size_volume)}

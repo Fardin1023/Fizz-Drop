@@ -862,8 +862,9 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
         </div>
       )}
 
-      {/* Toolbar & Filters */}
-      <div className="p-4 rounded-3xl bg-white border border-slate-200/80 shadow-xs space-y-3">
+      {/* Unified Toolbar, Filters & Requisitions List */}
+      <div className="rounded-3xl bg-white border border-slate-200/80 shadow-xs overflow-hidden">
+        <div className="p-4 space-y-3 border-b border-slate-200/80">
         {/* Demand Source Filter Tabs: Clean separation of SO Buffer Purchases vs Outlet Restock Orders */}
         <div className="flex flex-wrap items-center gap-2 border-b border-slate-100 pb-2.5">
           <button
@@ -932,16 +933,16 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
           </div>
         </div>
 
-        {/* Additional Dropdown Filters: Sales Officer & Outlet */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+        {/* Compact Small Filter Boxes for Each Section */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 pt-1">
+          <div className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50/80">
+            <label className="block text-[9px] font-bold uppercase tracking-wider text-slate-500 mb-0.5">
               Sales Officer (SO)
             </label>
             <select
               value={filterSoId}
               onChange={(e) => setFilterSoId(e.target.value)}
-              className="w-full px-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-slate-50 text-slate-900 font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30 cursor-pointer"
+              className="w-full text-xs bg-transparent text-slate-900 font-semibold focus:outline-none cursor-pointer"
             >
               <option value="ALL">All Sales Officers ({soFilterOptions.length})</option>
               {soFilterOptions.map((opt) => (
@@ -952,14 +953,14 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
             </select>
           </div>
 
-          <div>
-            <label className="block text-[10px] font-bold uppercase tracking-wider text-slate-500 mb-1">
+          <div className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50/80">
+            <label className="block text-[9px] font-bold uppercase tracking-wider text-slate-500 mb-0.5">
               Outlet
             </label>
             <select
               value={filterOutlet}
               onChange={(e) => setFilterOutlet(e.target.value)}
-              className="w-full px-3 py-1.5 text-xs rounded-xl border border-slate-200 bg-slate-50 text-slate-900 font-medium focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30 cursor-pointer"
+              className="w-full text-xs bg-transparent text-slate-900 font-semibold focus:outline-none cursor-pointer"
             >
               <option value="ALL">All Outlets ({outletFilterOptions.length})</option>
               {outletFilterOptions.map((outName) => (
@@ -969,83 +970,75 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
               ))}
             </select>
           </div>
-        </div>
 
-        {/* Urgency Filter Pills */}
-        <div className="flex items-center gap-1.5 pt-1">
-          <span className="text-[10px] uppercase font-bold text-slate-400 mr-1">Urgency:</span>
-          {['ALL', 'CRITICAL', 'HIGH', 'NORMAL'].map((urg) => (
-            <button
-              key={urg}
-              type="button"
-              onClick={() => setFilterUrgency(urg)}
-              className={`px-2.5 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                filterUrgency === urg
-                  ? urg === 'CRITICAL'
-                    ? 'bg-rose-600 text-white'
-                    : 'bg-slate-900 text-white'
-                  : 'bg-slate-100 hover:bg-slate-200 text-slate-600'
-              }`}
+          <div className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50/80">
+            <label className="block text-[9px] font-bold uppercase tracking-wider text-slate-500 mb-0.5">
+              Urgency
+            </label>
+            <select
+              value={filterUrgency}
+              onChange={(e) => setFilterUrgency(e.target.value)}
+              className="w-full text-xs bg-transparent text-slate-900 font-semibold focus:outline-none cursor-pointer"
             >
-              {urg === 'ALL' ? 'All Priorities' : urg}
-            </button>
-          ))}
-        </div>
-
-        {/* Product Category Filter Chips */}
-        {categories.length > 1 && (
-          <div className="flex items-center flex-wrap gap-1.5 pt-2 border-t border-slate-100">
-            <span className="text-[10px] uppercase font-bold text-slate-400 mr-1">Category:</span>
-            {categories.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setFilterCategory(cat)}
-                className={`px-2.5 py-1 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                  filterCategory === cat
-                    ? 'bg-indigo-600 text-white shadow-xs'
-                    : 'bg-indigo-50 hover:bg-indigo-100 text-indigo-700 border border-indigo-200/60'
-                }`}
-              >
-                {cat === 'ALL' ? 'All Categories' : cat}
-              </button>
-            ))}
+              {['ALL', 'CRITICAL', 'HIGH', 'NORMAL'].map((urg) => (
+                <option key={urg} value={urg}>
+                  {urg === 'ALL' ? 'All Priorities' : urg}
+                </option>
+              ))}
+            </select>
           </div>
-        )}
-      </div>
 
-      {/* Requisitions List */}
-      {loading ? (
-        <div className="py-20 flex justify-center">
-          <div className="w-8 h-8 border-3 border-emerald-500/30 border-t-emerald-500 rounded-full animate-spin" />
+          <div className="px-2.5 py-1.5 rounded-xl border border-slate-200 bg-slate-50/80">
+            <label className="block text-[9px] font-bold uppercase tracking-wider text-slate-500 mb-0.5">
+              Category
+            </label>
+            <select
+              value={filterCategory}
+              onChange={(e) => setFilterCategory(e.target.value)}
+              className="w-full text-xs bg-transparent text-slate-900 font-semibold focus:outline-none cursor-pointer"
+            >
+              {categories.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat === 'ALL' ? 'All Categories' : cat}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
-      ) : groupedRequisitions.length === 0 ? (
-        <div className="p-12 text-center bg-white rounded-3xl border border-slate-200 text-slate-400">
-          <Store className="w-12 h-12 mx-auto mb-2 text-slate-300" />
-          <p className="font-bold text-slate-600">No outlet requisitions match criteria</p>
-          <p className="text-xs text-slate-400 mt-1">
-            When franchise stores submit restock orders, they will appear here in real time.
-          </p>
         </div>
-      ) : (
-        <div className="bg-white rounded-2xl border border-slate-300 shadow-xs p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h3 className="text-sm font-black text-zinc-900">
-                Outlet &amp; SO Stock Requisitions
-              </h3>
-              <p className="text-[11px] text-slate-500">
-                Tabular view of incoming SO buffer purchases and outlet demands with depot stock and dispatch controls.
-              </p>
+
+        {/* Requisitions List */}
+        {loading ? (
+          <div className="py-20 flex justify-center">
+            <div className="w-8 h-8 border-3 border-emerald-500/30 border-t-emerald-500 rounded-full animate-spin" />
+          </div>
+        ) : groupedRequisitions.length === 0 ? (
+          <div className="p-12 text-center text-slate-400">
+            <Store className="w-12 h-12 mx-auto mb-2 text-slate-300" />
+            <p className="font-bold text-slate-600">No outlet requisitions match criteria</p>
+            <p className="text-xs text-slate-400 mt-1">
+              When franchise stores submit restock orders, they will appear here in real time.
+            </p>
+          </div>
+        ) : (
+          <div className="p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-black text-zinc-900">
+                  Outlet &amp; SO Stock Requisitions
+                </h3>
+                <p className="text-[11px] text-slate-500">
+                  Tabular view of incoming SO buffer purchases and outlet demands with depot stock and dispatch controls.
+                </p>
+              </div>
+              <span className="text-xs font-mono font-bold text-[#1B4332] bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
+                {groupedRequisitions.length} {groupedRequisitions.length === 1 ? 'request' : 'requests'}
+              </span>
             </div>
-            <span className="text-xs font-mono font-bold text-[#1B4332] bg-emerald-50 px-2.5 py-1 rounded-lg border border-emerald-200">
-              {groupedRequisitions.length} {groupedRequisitions.length === 1 ? 'request' : 'requests'}
-            </span>
-          </div>
 
-          <div className="overflow-x-auto border border-slate-300">
-            <table className="w-full text-left text-xs border-collapse">
-              <thead>
+            <div className="max-h-[480px] overflow-y-auto overflow-x-auto border border-slate-300">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead className="sticky top-0 z-10 shadow-2xs">
                 <tr className="bg-[#1B4332] text-white">
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">Order Code &amp; Date</th>
                   <th className="py-2.5 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">PSR ID</th>
@@ -1255,7 +1248,7 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
                                 <tr>
                                   <th className="py-1.5 px-3">Product</th>
                                   <th className="py-1.5 px-3">Type</th>
-                                  <th className="py-1.5 px-3 text-right">Cases</th>
+                                  <th className="py-1.5 px-3 text-right">Quantity</th>
                                   <th className="py-1.5 px-3 text-right">Unit Price</th>
                                   <th className="py-1.5 px-3 text-right">Amount</th>
                                 </tr>
@@ -1291,7 +1284,7 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
                                         <span>{fc.freeName || 'Free Stock'}</span>
                                         {fc.freeSize ? (
                                           <span className="text-[10px] font-mono text-amber-800">
-                                            ({formatOunces(fc.freeSize)} • {formatTotalOunces(fc.freeQty, fc.freeSize)} total)
+                                            ({fc.freeSize})
                                           </span>
                                         ) : null}
                                       </span>
@@ -1302,7 +1295,7 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
                                       </span>
                                     </td>
                                     <td className="py-1.5 px-3 text-right font-mono font-bold text-amber-900">
-                                      +{fc.freeQty} cs
+                                      +{fc.freeQty} bottles
                                     </td>
                                     <td className="py-1.5 px-3 text-right font-mono text-amber-800">৳0.00</td>
                                     <td className="py-1.5 px-3 text-right font-mono font-bold text-amber-900">৳0.00</td>
@@ -1327,6 +1320,7 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
           </div>
         </div>
       )}
+      </div>
 
       {/* Animated Zero Stock Alert Modal */}
       <ZeroStockAlertModal

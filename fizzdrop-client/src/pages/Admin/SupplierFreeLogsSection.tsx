@@ -234,31 +234,6 @@ export const SupplierFreeLogsSection: React.FC = () => {
 
   return (
     <div className="space-y-4 animate-fade-in">
-      {/* Header */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-200 text-[10px] font-mono font-bold uppercase">
-              Free Logs
-            </span>
-            <span className="text-xs font-mono text-slate-500">{supplierName}</span>
-          </div>
-          <h2 className="text-lg font-black text-slate-900 mt-1">
-            Free Stock Given to Outlets &amp; Superadmin Compensations
-          </h2>
-          <p className="text-xs text-slate-500">
-            Real-time log of free bottles deducted from your depot for outlet offers and compensated by Superadmin.
-          </p>
-        </div>
-
-        {(loading || refreshing) && (
-          <span className="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1.5 border border-slate-200 self-start sm:self-auto">
-            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-            <span>Syncing...</span>
-          </span>
-        )}
-      </div>
-
       {/* Summary KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">

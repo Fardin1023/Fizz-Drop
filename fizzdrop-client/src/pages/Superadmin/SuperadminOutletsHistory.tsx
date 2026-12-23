@@ -352,86 +352,15 @@ export const SuperadminOutletsHistory: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      {/* Header Banner */}
-      <div className="bg-[#FFF9F0] border border-[#D9CBB8] rounded-2xl p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-start gap-3">
-          <div className="p-2.5 rounded-xl bg-[#1B4332] text-white shrink-0">
-            <Store className="w-5 h-5" />
-          </div>
-          <div>
-            <h1 className="text-lg font-black text-[#101B14] tracking-tight">
-              Outlets History &amp; Delivery Return Ledger
-            </h1>
-            <p className="text-xs text-[#535E56] mt-0.5">
-              Track every retail outlet&apos;s ordered quantity, actual received cases, returned stock to supplier, and assigned PSR, SO &amp; Supplier chain.
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          onClick={fetchData}
-          disabled={loading}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#1B4332] hover:bg-[#143326] text-white text-xs font-bold transition cursor-pointer disabled:opacity-50 self-start sm:self-auto"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
-          <span>{loading ? 'Refreshing...' : 'Refresh'}</span>
-        </button>
-      </div>
-
       {error && (
         <div className="bg-rose-50 border border-rose-200 text-rose-800 rounded-xl p-4 text-xs font-semibold">
           {error}
         </div>
       )}
 
-      {/* KPI Summary Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-[#FFF9F0] border border-[#D9CBB8] rounded-xl p-4">
-          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#535E56]">
-            <span>Outlets Shown</span>
-            <Store className="w-4 h-4 text-[#1B4332]" />
-          </div>
-          <div className="text-2xl font-black font-mono text-[#101B14] mt-1">{filteredRows.length}</div>
-          <div className="text-[11px] text-[#535E56] mt-0.5">{totals.orders} total orders</div>
-        </div>
-        <div className="bg-[#FFF9F0] border border-[#D9CBB8] rounded-xl p-4">
-          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#535E56]">
-            <span>Total Ordered</span>
-            <ShoppingBag className="w-4 h-4 text-[#1B4332]" />
-          </div>
-          <div className="text-2xl font-black font-mono text-[#101B14] mt-1">
-            {totals.ordered.toLocaleString()} <span className="text-xs font-bold">cases</span>
-          </div>
-          <div className="text-[11px] text-[#535E56] mt-0.5">
-            ৳{totals.amount.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-          </div>
-        </div>
-        <div className="bg-[#FFF9F0] border border-[#D9CBB8] rounded-xl p-4">
-          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#535E56]">
-            <span>Total Received</span>
-            <PackageCheck className="w-4 h-4 text-emerald-700" />
-          </div>
-          <div className="text-2xl font-black font-mono text-emerald-800 mt-1">
-            {totals.received.toLocaleString()} <span className="text-xs font-bold">cases</span>
-          </div>
-          <div className="text-[11px] text-[#535E56] mt-0.5">Net accepted by outlets</div>
-        </div>
-        <div className="bg-[#FFF9F0] border border-[#D9CBB8] rounded-xl p-4">
-          <div className="flex items-center justify-between text-[11px] font-bold uppercase tracking-wider text-[#535E56]">
-            <span>Returned to Supplier</span>
-            <RotateCcw className="w-4 h-4 text-amber-700" />
-          </div>
-          <div className="text-2xl font-black font-mono text-amber-800 mt-1">
-            {totals.returned.toLocaleString()} <span className="text-xs font-bold">cases</span>
-          </div>
-          <div className="text-[11px] text-[#535E56] mt-0.5">
-            ৳{totals.returnedAmt.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} returned
-          </div>
-        </div>
-      </div>
-
-      {/* Filters */}
-      <div className="bg-[#FFF9F0] border border-[#D9CBB8] rounded-2xl p-4 shadow-2xs space-y-3">
+      {/* Unified Filters & Outlets History Table */}
+      <div className="bg-[#FFF9F0] border border-[#D9CBB8] rounded-2xl overflow-hidden shadow-xs">
+        <div className="p-4 space-y-3 border-b border-[#D9CBB8]">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
         <div className="relative">
           <Search className="w-3.5 h-3.5 text-[#535E56] absolute left-3 top-1/2 -translate-y-1/2" />
@@ -546,19 +475,19 @@ export const SuperadminOutletsHistory: React.FC = () => {
             </button>
           )}
         </div>
-      </div>
+        </div>
 
-      {/* Main Table */}
-      <div className="bg-white border border-[#D9CBB8] rounded-2xl overflow-hidden shadow-xs">
-        <div className="overflow-x-auto">
+        {/* Main Table */}
+        <div className="max-h-[480px] overflow-y-auto overflow-x-auto bg-white">
           <table className="w-full text-left text-xs border-collapse">
-            <thead>
+            <thead className="sticky top-0 z-10 shadow-2xs">
               <tr className="bg-[#1B4332] text-white">
                 <th className="py-3 px-3 font-bold border border-[#2D5A45]">Outlet &amp; Sub-Route</th>
                 <th className="py-3 px-3 font-bold border border-[#2D5A45]">PSR</th>
                 <th className="py-3 px-3 font-bold border border-[#2D5A45]">Sales Officer (SO)</th>
                 <th className="py-3 px-3 font-bold border border-[#2D5A45]">Supplier</th>
                 <th className="py-3 px-3 font-bold border border-[#2D5A45] text-center whitespace-nowrap">Orders</th>
+                <th className="py-3 px-3 font-bold border border-[#2D5A45] whitespace-nowrap">Purchase Date</th>
                 <th className="py-3 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Ordered Qty</th>
                 <th className="py-3 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Received Qty</th>
                 <th className="py-3 px-3 font-bold border border-[#2D5A45] text-right whitespace-nowrap">Returned to Supplier</th>
@@ -568,7 +497,7 @@ export const SuperadminOutletsHistory: React.FC = () => {
             <tbody>
               {filteredRows.length === 0 ? (
                 <tr>
-                  <td colSpan={9} className="py-10 px-4 text-center text-xs text-[#535E56] border border-[#D9CBB8]">
+                  <td colSpan={10} className="py-10 px-4 text-center text-xs text-[#535E56] border border-[#D9CBB8]">
                     No outlet history records match the selected filters.
                   </td>
                 </tr>
@@ -631,6 +560,34 @@ export const SuperadminOutletsHistory: React.FC = () => {
                         <td className="py-2.5 px-3 text-center font-mono font-bold text-[#101B14] border border-[#D9CBB8]">
                           {row.ordersCount}
                         </td>
+                        <td className="py-2.5 px-3 font-mono text-[11px] text-[#535E56] border border-[#D9CBB8] whitespace-nowrap">
+                          {(() => {
+                            const dates = Array.from(
+                              new Set(
+                                row.orders
+                                  .map((o: any) =>
+                                    o.created_at
+                                      ? new Date(o.created_at).toLocaleDateString('en-GB', {
+                                          day: '2-digit',
+                                          month: 'short',
+                                          year: 'numeric',
+                                        })
+                                      : null
+                                  )
+                                  .filter(Boolean)
+                              )
+                            ) as string[];
+                            if (dates.length === 0) return <span className="text-[#8A948C]">—</span>;
+                            return (
+                              <div title={dates.join(', ')}>
+                                <span className="font-semibold text-[#101B14]">{dates[0]}</span>
+                                {dates.length > 1 && (
+                                  <div className="text-[10px] text-[#1B4332]">+{dates.length - 1} earlier</div>
+                                )}
+                              </div>
+                            );
+                          })()}
+                        </td>
                         <td className="py-2.5 px-3 text-right font-mono font-bold text-[#101B14] border border-[#D9CBB8] whitespace-nowrap">
                           {row.orderedCases.toLocaleString()} cases
                         </td>
@@ -660,7 +617,7 @@ export const SuperadminOutletsHistory: React.FC = () => {
 
                       {isExpanded && hasDetails && (
                         <tr className="bg-[#FAFDFB]">
-                          <td colSpan={9} className="p-3 border border-[#D9CBB8] space-y-3">
+                          <td colSpan={10} className="p-3 border border-[#D9CBB8] space-y-3">
                             {row.orders.length > 0 && (
                               <div className="border border-[#B8CBBE] rounded-lg overflow-hidden bg-white">
                                 <div className="bg-[#E3EDE5] px-3 py-1.5 text-[11px] font-black text-[#101B14] uppercase tracking-wider">
@@ -767,7 +724,7 @@ export const SuperadminOutletsHistory: React.FC = () => {
               )}
             </tbody>
             {filteredRows.length > 0 && (
-              <tfoot>
+              <tfoot className="sticky bottom-0 z-10 shadow-[0_-1px_0_#D9CBB8]">
                 <tr className="bg-[#E3EDE5] font-mono text-xs font-black text-[#101B14]">
                   <td colSpan={4} className="py-2.5 px-3 border border-[#D9CBB8] uppercase text-[10px]">
                     SUM TOTAL ({filteredRows.length} Outlets)
@@ -775,6 +732,7 @@ export const SuperadminOutletsHistory: React.FC = () => {
                   <td className="py-2.5 px-3 text-center border border-[#D9CBB8]">
                     {totals.orders.toLocaleString()}
                   </td>
+                  <td className="py-2.5 px-3 border border-[#D9CBB8]" />
                   <td className="py-2.5 px-3 text-right border border-[#D9CBB8] whitespace-nowrap">
                     {totals.ordered.toLocaleString()} cases
                   </td>

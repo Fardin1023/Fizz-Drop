@@ -176,80 +176,6 @@ export const SupplierSoBudgetsSection: React.FC = () => {
 
   return (
     <div className="space-y-4 animate-fade-in">
-      {/* Header Bar */}
-      <div className="bg-white rounded-2xl border border-slate-200 p-4 sm:p-5 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-mono font-bold uppercase">
-              SO Budgets
-            </span>
-            <span className="text-xs font-mono text-slate-500">{businessName}</span>
-          </div>
-          <h2 className="text-lg font-black text-slate-900 mt-1">
-            Sales Officer Budgets &amp; Wallet Breakdown
-          </h2>
-          <p className="text-xs text-slate-500">
-            Combined remaining balance across all assigned Sales Officers equals your total Supplier Wallet.
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2.5 shrink-0">
-          <div className="px-3.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-right">
-            <span className="block text-[10px] font-mono uppercase text-emerald-700 font-bold">
-              Combined Wallet Balance
-            </span>
-            <span className="font-mono font-black text-base text-[#1B4332]">
-              {formatMoney(walletTotal)}
-            </span>
-          </div>
-          {(loading || refreshing) && (
-            <span className="px-3 py-2 rounded-xl bg-slate-100 text-slate-700 text-xs font-bold flex items-center gap-1.5 border border-slate-200">
-              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-              <span>Refreshing...</span>
-            </span>
-          )}
-        </div>
-      </div>
-
-      {/* Summary KPI Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-slate-500 text-[10px] font-mono font-bold uppercase">
-            <span>Assigned SOs</span>
-            <Users className="w-4 h-4 text-emerald-700" />
-          </div>
-          <div className="text-2xl font-black font-mono text-slate-900 mt-1">{filteredRows.length}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Of {soBudgets.length} total SO(s)</div>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-slate-500 text-[10px] font-mono font-bold uppercase">
-            <span>Total Budget Assigned</span>
-            <Wallet className="w-4 h-4 text-blue-700" />
-          </div>
-          <div className="text-xl font-black font-mono text-slate-900 mt-1">{formatMoney(totals.allocated)}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Allocated by SO(s)</div>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-slate-500 text-[10px] font-mono font-bold uppercase">
-            <span>Total Spent</span>
-            <TrendingDown className="w-4 h-4 text-amber-700" />
-          </div>
-          <div className="text-xl font-black font-mono text-amber-700 mt-1">{formatMoney(totals.spent)}</div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Deducted from budgets</div>
-        </div>
-
-        <div className="bg-white rounded-2xl border border-emerald-200 p-4 shadow-2xs">
-          <div className="flex items-center justify-between text-emerald-700 text-[10px] font-mono font-bold uppercase">
-            <span>Total Remaining</span>
-            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-          </div>
-          <div className="text-xl font-black font-mono text-[#1B4332] mt-1">{formatMoney(totals.remaining)}</div>
-          <div className="text-[11px] text-emerald-700 mt-0.5">Available in Wallet</div>
-        </div>
-      </div>
-
       {/* Filters Toolbar */}
       <div className="bg-white rounded-2xl border border-slate-200 p-3.5 shadow-2xs flex flex-wrap items-center gap-2.5">
         <div className="flex items-center gap-1.5 text-xs font-bold text-slate-700 mr-1">
@@ -435,38 +361,40 @@ export const SupplierSoBudgetsSection: React.FC = () => {
                                 <span>Spending Details — {row.so_name} ({row.so_code})</span>
                                 <span className="font-mono">Total Spent: {formatMoney(row.deducted_amount)}</span>
                               </div>
-                              <table className="w-full text-left text-[11px] border-collapse">
-                                <thead className="bg-slate-50 text-[10px] uppercase text-slate-600 border-b border-slate-200">
-                                  <tr>
-                                    <th className="py-1.5 px-3">Type</th>
-                                    <th className="py-1.5 px-3">Reference</th>
-                                    <th className="py-1.5 px-3">Product / Outlet</th>
-                                    <th className="py-1.5 px-3 text-right">Qty</th>
-                                    <th className="py-1.5 px-3 text-right">Rate</th>
-                                    <th className="py-1.5 px-3">Status</th>
-                                    <th className="py-1.5 px-3 text-right">Amount</th>
-                                  </tr>
-                                </thead>
-                                <tbody className="divide-y divide-slate-100">
-                                  {row.spent_details!.map((d, idx) => (
-                                    <tr key={idx} className="hover:bg-slate-50">
-                                      <td className="py-1.5 px-3 font-semibold text-slate-700">
-                                        {d.type === 'SUPERADMIN_PURCHASE' ? 'Superadmin Purchase' : 'Outlet Dispatch'}
-                                      </td>
-                                      <td className="py-1.5 px-3 font-mono font-bold text-[#1B4332]">
-                                        {d.reference_code || '—'}
-                                      </td>
-                                      <td className="py-1.5 px-3 text-slate-800">{d.details || '—'}</td>
-                                      <td className="py-1.5 px-3 text-right font-mono">{d.quantity ?? 0} cs</td>
-                                      <td className="py-1.5 px-3 text-right font-mono">{formatMoney(Number(d.unit_rate || 0))}</td>
-                                      <td className="py-1.5 px-3 font-mono text-[10px]">{d.status || '—'}</td>
-                                      <td className="py-1.5 px-3 text-right font-mono font-bold text-slate-900">
-                                        {formatMoney(Number(d.amount || 0))}
-                                      </td>
+                              <div className="max-h-64 overflow-y-auto overflow-x-auto">
+                                <table className="w-full text-left text-[11px] border-collapse">
+                                  <thead className="sticky top-0 z-10 bg-slate-50 text-[10px] uppercase text-slate-600 border-b border-slate-200 shadow-sm">
+                                    <tr>
+                                      <th className="py-1.5 px-3">Type</th>
+                                      <th className="py-1.5 px-3">Reference</th>
+                                      <th className="py-1.5 px-3">Product / Outlet</th>
+                                      <th className="py-1.5 px-3 text-right">Qty</th>
+                                      <th className="py-1.5 px-3 text-right">Rate</th>
+                                      <th className="py-1.5 px-3">Status</th>
+                                      <th className="py-1.5 px-3 text-right">Amount</th>
                                     </tr>
-                                  ))}
-                                </tbody>
-                              </table>
+                                  </thead>
+                                  <tbody className="divide-y divide-slate-100">
+                                    {row.spent_details!.map((d, idx) => (
+                                      <tr key={idx} className="hover:bg-slate-50">
+                                        <td className="py-1.5 px-3 font-semibold text-slate-700">
+                                          {d.type === 'SUPERADMIN_PURCHASE' ? 'Superadmin Purchase' : 'Outlet Dispatch'}
+                                        </td>
+                                        <td className="py-1.5 px-3 font-mono font-bold text-[#1B4332]">
+                                          {d.reference_code || '—'}
+                                        </td>
+                                        <td className="py-1.5 px-3 text-slate-800">{d.details || '—'}</td>
+                                        <td className="py-1.5 px-3 text-right font-mono">{d.quantity ?? 0} cs</td>
+                                        <td className="py-1.5 px-3 text-right font-mono">{formatMoney(Number(d.unit_rate || 0))}</td>
+                                        <td className="py-1.5 px-3 font-mono text-[10px]">{d.status || '—'}</td>
+                                        <td className="py-1.5 px-3 text-right font-mono font-bold text-slate-900">
+                                          {formatMoney(Number(d.amount || 0))}
+                                        </td>
+                                      </tr>
+                                    ))}
+                                  </tbody>
+                                </table>
+                              </div>
                             </div>
                           </td>
                         </tr>

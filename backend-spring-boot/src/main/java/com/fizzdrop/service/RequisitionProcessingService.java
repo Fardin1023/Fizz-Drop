@@ -1041,8 +1041,8 @@ public class RequisitionProcessingService {
                         if (compProdSummary.length() > 0) compProdSummary.append(", ");
                         compProdSummary.append(fProdName).append(" (x").append(fQty).append(")");
 
-                        // Give that specific amount of free products to that supplier for free in this order
-                        allocateDistrictStock(req.getDistrictId(), fProdId, fQty);
+                        // Give that specific amount of free bottles to that supplier for free in this order
+                        allocateDistrictFreeBottles(req.getDistrictId(), fProdId, fQty);
 
                         jdbcTemplate.update(
                             "UPDATE psr_free_stock_claims SET status = 'COMPENSATED', compensated_requisition_id = ?, " +
@@ -1114,8 +1114,8 @@ public class RequisitionProcessingService {
             saved.setFreeQuantity(freeQty);
             requisitionRepository.save(saved);
 
-            // Grant free promotional stock to the supplier's district inventory
-            allocateDistrictStock(req.getDistrictId(), freeProdId, freeQty);
+            // Grant free promotional bottles to the supplier's district inventory
+            allocateDistrictFreeBottles(req.getDistrictId(), freeProdId, freeQty);
 
             // Also mark matching pending PSR free stock claims for this supplier & product as COMPENSATED
             try {
@@ -1287,6 +1287,21 @@ public class RequisitionProcessingService {
         } else {
             di = new DistrictInventory(districtId, productId, qty, 0);
         }
+        districtInventoryRepository.save(di);
+    }
+
+    private void allocateDistrictFreeBottles(Long districtId, Long productId, int bottlesToAdd) {
+        if (bottlesToAdd <= 0 || districtId == null || productId == null) return;
+        int bpc = productRepository.findById(productId)
+                .map(p -> p.getBottlesPerCase() != null && p.getBottlesPerCase() > 0 ? p.getBottlesPerCase() : 24)
+                .orElse(24);
+        var invOpt = districtInventoryRepository.findByDistrictIdAndProductId(districtId, productId);
+        DistrictInventory di = invOpt.orElseGet(() -> new DistrictInventory(districtId, productId, 0, 0));
+        long totalBottles = (long) (di.getCurrentStock() != null ? di.getCurrentStock() : 0) * bpc
+                + (di.getLooseBottles() != null ? di.getLooseBottles() : 0)
+                + bottlesToAdd;
+        di.setCurrentStock((int) (totalBottles / bpc));
+        di.setLooseBottles((int) (totalBottles % bpc));
         districtInventoryRepository.save(di);
     }
 

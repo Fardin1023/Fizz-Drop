@@ -707,9 +707,9 @@ export const SuperadminPsrManagement: React.FC = () => {
             <p>Try clearing filters or click "Create New PSR Account".</p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="max-h-[480px] overflow-y-auto overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-slate-500 uppercase font-semibold border-b border-slate-200">
+              <thead className="sticky top-0 z-10 bg-slate-50 text-slate-500 uppercase font-semibold border-b border-slate-200 shadow-2xs">
                 <tr>
                   <th className="p-3">PSR Code</th>
                   <th className="p-3">Representative Name</th>

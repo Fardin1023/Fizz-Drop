@@ -1215,8 +1215,10 @@ public class DeliveryController {
                         confirmedProductName = it.get("product_name").toString();
                     }
 
+                    boolean isFreeDeliveryItem = Boolean.TRUE.equals(it.get("is_free"))
+                            || "FREE_OFFER".equalsIgnoreCase(String.valueOf(it.get("item_type")));
                     // Deduct actual delivered cases from Supplier's depot stock (district_inventory) once upon delivery team confirmation
-                    if (itemCases > 0 && !Boolean.TRUE.equals(it.get("depot_stock_deducted"))) {
+                    if (itemCases > 0 && !isFreeDeliveryItem && !Boolean.TRUE.equals(it.get("depot_stock_deducted"))) {
                         it.put("depot_stock_deducted", true);
                         try {
                             Long delProdId = it.get("product_id") != null ? Long.parseLong(it.get("product_id").toString()) : null;
@@ -1255,10 +1257,7 @@ public class DeliveryController {
                                     }
                                 }
                                 if (freePId != null && freePId > 0 && freeQ > 0) {
-                                    jdbcTemplate.update(
-                                        "UPDATE district_inventory SET current_stock = GREATEST(COALESCE(current_stock, 0) - ?, 0) WHERE district_id = ? AND product_id = ?",
-                                        freeQ, delDistId, freePId
-                                    );
+                                    deductFreeBottlesFromDistrictInventory(delDistId, freePId, freeQ);
                                     it.put("free_stock_deducted", true);
                                 }
                             }
@@ -1277,8 +1276,6 @@ public class DeliveryController {
                     }
 
                     // Deduct delivered amount from the Outlet's wallet once upon delivery team confirmation (skip free stocks)
-                    boolean isFreeDeliveryItem = Boolean.TRUE.equals(it.get("is_free"))
-                            || "FREE_OFFER".equalsIgnoreCase(String.valueOf(it.get("item_type")));
                     if (itemCases > 0 && !isFreeDeliveryItem && !Boolean.TRUE.equals(it.get("outlet_wallet_deducted"))) {
                         it.put("outlet_wallet_deducted", true);
                         try {
@@ -1726,30 +1723,32 @@ public class DeliveryController {
                             Long freePId = ((Number) freeItems.get(0).get("free_product_id")).longValue();
                             int freeQ = ((Number) freeItems.get(0).get("free_quantity")).intValue();
                             if (freePId > 0 && freeQ > 0) {
-                                List<Map<String, Object>> exFreeInv = jdbcTemplate.queryForList(
-                                    "SELECT stock_quantity FROM shop_inventory WHERE branch_id = ? AND product_id = ?",
-                                    outletId, freePId
-                                );
-                                if (exFreeInv.isEmpty()) {
-                                    jdbcTemplate.update(
-                                        "INSERT INTO shop_inventory (branch_id, product_id, stock_quantity, created_date, updated_date) VALUES (?, ?, ?, NOW(), NOW())",
-                                        outletId, freePId, freeQ
+                                int freeBpc = productRepository.findById(freePId)
+                                        .map(p -> p.getBottlesPerCase() != null && p.getBottlesPerCase() > 0 ? p.getBottlesPerCase() : 24)
+                                        .orElse(24);
+                                int freeCasesForShop = freeQ / freeBpc;
+                                if (freeCasesForShop > 0) {
+                                    List<Map<String, Object>> exFreeInv = jdbcTemplate.queryForList(
+                                        "SELECT stock_quantity FROM shop_inventory WHERE branch_id = ? AND product_id = ?",
+                                        outletId, freePId
                                     );
-                                } else {
-                                    jdbcTemplate.update(
-                                        "UPDATE shop_inventory SET stock_quantity = stock_quantity + ?, updated_date = NOW() WHERE branch_id = ? AND product_id = ?",
-                                        freeQ, outletId, freePId
-                                    );
+                                    if (exFreeInv.isEmpty()) {
+                                        jdbcTemplate.update(
+                                            "INSERT INTO shop_inventory (branch_id, product_id, stock_quantity, created_date, updated_date) VALUES (?, ?, ?, NOW(), NOW())",
+                                            outletId, freePId, freeCasesForShop
+                                        );
+                                    } else {
+                                        jdbcTemplate.update(
+                                            "UPDATE shop_inventory SET stock_quantity = stock_quantity + ?, updated_date = NOW() WHERE branch_id = ? AND product_id = ?",
+                                            freeCasesForShop, outletId, freePId
+                                        );
+                                    }
                                 }
                                 if (!Boolean.TRUE.equals(it.get("free_stock_deducted"))) {
                                     it.put("free_stock_deducted", true);
                                     Optional<SupplierProfile> spOpt = supplierProfileRepository.findById(supplierId);
                                     if (spOpt.isPresent() && spOpt.get().getPrimaryDistrictId() != null) {
-                                        Long distId = spOpt.get().getPrimaryDistrictId();
-                                        jdbcTemplate.update(
-                                            "UPDATE district_inventory SET current_stock = GREATEST(0, current_stock - ?) WHERE district_id = ? AND product_id = ?",
-                                            freeQ, distId, freePId
-                                        );
+                                        deductFreeBottlesFromDistrictInventory(spOpt.get().getPrimaryDistrictId(), freePId, freeQ);
                                     }
                                 }
                             }
@@ -1758,8 +1757,10 @@ public class DeliveryController {
                         System.err.println("[DeliveryController] Note on free package delivery: " + ex.getMessage());
                     }
 
-                    // Deduct from supplier depot stock ONLY if not already deducted at driver delivery confirmation
-                    if (!Boolean.TRUE.equals(it.get("depot_stock_deducted"))) {
+                    // Deduct from supplier depot stock ONLY if not already deducted at driver delivery confirmation (skip free-only items)
+                    boolean isFreeReceiptItem = Boolean.TRUE.equals(it.get("is_free"))
+                            || "FREE_OFFER".equalsIgnoreCase(String.valueOf(it.get("item_type")));
+                    if (!isFreeReceiptItem && !Boolean.TRUE.equals(it.get("depot_stock_deducted"))) {
                         it.put("depot_stock_deducted", true);
                         try {
                             Optional<SupplierProfile> spOpt = supplierProfileRepository.findById(supplierId);
@@ -2896,5 +2897,40 @@ public class DeliveryController {
             "trips", parsedTrips,
             "all_teams", allTeams
         ));
+    }
+
+    private void deductFreeBottlesFromDistrictInventory(Long districtId, Long productId, int bottlesToDeduct) {
+        if (bottlesToDeduct <= 0 || productId == null) return;
+        int bpc = productRepository.findById(productId)
+                .map(p -> p.getBottlesPerCase() != null && p.getBottlesPerCase() > 0 ? p.getBottlesPerCase() : 24)
+                .orElse(24);
+        List<Map<String, Object>> rows = Collections.emptyList();
+        if (districtId != null) {
+            rows = jdbcTemplate.queryForList(
+                "SELECT id, COALESCE(current_stock, 0) AS current_stock, COALESCE(loose_bottles, 0) AS loose_bottles " +
+                "FROM district_inventory WHERE district_id = ? AND product_id = ?",
+                districtId, productId
+            );
+        }
+        if (rows.isEmpty()) {
+            rows = jdbcTemplate.queryForList(
+                "SELECT id, COALESCE(current_stock, 0) AS current_stock, COALESCE(loose_bottles, 0) AS loose_bottles " +
+                "FROM district_inventory WHERE product_id = ?",
+                productId
+            );
+        }
+        if (!rows.isEmpty()) {
+            Map<String, Object> row = rows.get(0);
+            Long invId = ((Number) row.get("id")).longValue();
+            int curCases = ((Number) row.get("current_stock")).intValue();
+            int curLoose = ((Number) row.get("loose_bottles")).intValue();
+            long totalBottles = Math.max(0L, (long) curCases * bpc + curLoose - bottlesToDeduct);
+            int newCases = (int) (totalBottles / bpc);
+            int newLoose = (int) (totalBottles % bpc);
+            jdbcTemplate.update(
+                "UPDATE district_inventory SET current_stock = ?, loose_bottles = ? WHERE id = ?",
+                newCases, newLoose, invId
+            );
+        }
     }
 }

@@ -581,29 +581,26 @@ public class PsrController {
                 preparedLines.add(line);
             }
 
-            // Validate & deduct total free stock needed from supplier's main depot stash (district_inventory)
+            // Validate total free stock needed (in bottles) from supplier's main depot stash (district_inventory)
+            // Actual bottle deduction happens upon delivery confirmation in DeliveryController (no premature case deduction here)
             for (Map.Entry<Long, Integer> entry : totalFreeNeededByProduct.entrySet()) {
                 Long fPid = entry.getKey();
-                int needed = entry.getValue();
+                int neededBottles = entry.getValue();
+                Product fp = productRepository.findById(fPid).orElse(null);
+                int bpc = (fp != null && fp.getBottlesPerCase() != null && fp.getBottlesPerCase() > 0) ? fp.getBottlesPerCase() : 24;
                 DistrictInventory supStash = districtInventoryRepository
                         .findByDistrictIdAndProductId(stashDistrictId, fPid)
                         .orElse(null);
-                int availableStash = (supStash != null && supStash.getCurrentStock() != null) ? supStash.getCurrentStock() : 0;
-                if (availableStash < needed) {
-                    Product fp = productRepository.findById(fPid).orElse(null);
+                int curCases = (supStash != null && supStash.getCurrentStock() != null) ? supStash.getCurrentStock() : 0;
+                int curLoose = (supStash != null && supStash.getLooseBottles() != null) ? supStash.getLooseBottles() : 0;
+                long availableBottles = (long) curCases * bpc + curLoose;
+                if (availableBottles < neededBottles) {
                     String fpName = fp != null ? (fp.getBrand() + " " + (fp.getFlavorVariant() != null ? fp.getFlavorVariant() : "")).trim() : ("Product #" + fPid);
                     return ResponseEntity.badRequest().body(ApiResponse.fail(
                             "Insufficient supplier main product stash for free offer: " + fpName +
-                            " (Available: " + availableStash + " cases, Requested free: " + needed + " cases)."
+                            " (Available: " + availableBottles + " bottles, Requested free: " + neededBottles + " bottles)."
                     ));
                 }
-            }
-            for (Map.Entry<Long, Integer> entry : totalFreeNeededByProduct.entrySet()) {
-                DistrictInventory supStash = districtInventoryRepository
-                        .findByDistrictIdAndProductId(stashDistrictId, entry.getKey())
-                        .orElseThrow();
-                supStash.setCurrentStock(supStash.getCurrentStock() - entry.getValue());
-                districtInventoryRepository.save(supStash);
             }
 
             boolean isMulti = preparedLines.size() > 1;
@@ -1247,25 +1244,35 @@ public class PsrController {
                 Long freeProductId = ord.get("free_product_id") != null ? Long.parseLong(ord.get("free_product_id").toString()) : null;
                 int freeQty = ord.get("free_quantity") != null ? Integer.parseInt(ord.get("free_quantity").toString()) : 0;
                 if (freeProductId != null && freeQty > 0) {
-                    // Deduct from supplier depot stock
+                    int freeBpc = productRepository.findById(freeProductId)
+                            .map(p -> p.getBottlesPerCase() != null && p.getBottlesPerCase() > 0 ? p.getBottlesPerCase() : 24)
+                            .orElse(24);
+                    // Deduct free bottles from supplier depot stock (convert cases + loose bottles)
                     var freeDistInvOpt = districtInventoryRepository.findByDistrictIdAndProductId(districtId, freeProductId);
                     if (freeDistInvOpt.isPresent()) {
                         DistrictInventory fdi = freeDistInvOpt.get();
-                        fdi.setCurrentStock(Math.max(0, fdi.getCurrentStock() - freeQty));
+                        int curCases = fdi.getCurrentStock() != null ? fdi.getCurrentStock() : 0;
+                        int curLoose = fdi.getLooseBottles() != null ? fdi.getLooseBottles() : 0;
+                        long totalBottles = Math.max(0L, (long) curCases * freeBpc + curLoose - freeQty);
+                        fdi.setCurrentStock((int) (totalBottles / freeBpc));
+                        fdi.setLooseBottles((int) (totalBottles % freeBpc));
                         districtInventoryRepository.save(fdi);
                     }
-                    // Replenish outlet shop_inventory with free bonus items
-                    Optional<ShopInventory> freeInvOpt = inventoryRepository.findByBranchIdAndProductId(outletId, freeProductId);
-                    ShopInventory freeInv;
-                    if (freeInvOpt.isPresent()) {
-                        freeInv = freeInvOpt.get();
-                        freeInv.setStockQuantity(freeInv.getStockQuantity() + freeQty);
-                        freeInv.setUpdatedDate(LocalDateTime.now());
-                    } else {
-                        freeInv = new ShopInventory(outletId, freeProductId, freeQty);
-                        freeInv.setUpdatedDate(LocalDateTime.now());
+                    // Replenish outlet shop_inventory with whole free cases if applicable
+                    int freeCasesForShop = freeQty / freeBpc;
+                    if (freeCasesForShop > 0) {
+                        Optional<ShopInventory> freeInvOpt = inventoryRepository.findByBranchIdAndProductId(outletId, freeProductId);
+                        ShopInventory freeInv;
+                        if (freeInvOpt.isPresent()) {
+                            freeInv = freeInvOpt.get();
+                            freeInv.setStockQuantity(freeInv.getStockQuantity() + freeCasesForShop);
+                            freeInv.setUpdatedDate(LocalDateTime.now());
+                        } else {
+                            freeInv = new ShopInventory(outletId, freeProductId, freeCasesForShop);
+                            freeInv.setUpdatedDate(LocalDateTime.now());
+                        }
+                        inventoryRepository.save(freeInv);
                     }
-                    inventoryRepository.save(freeInv);
                 }
             } catch (Exception ex) {
                 System.err.println("[soDispatchOrder] Note on free package stock fulfillment: " + ex.getMessage());
@@ -2020,14 +2027,20 @@ public class PsrController {
             SupplierProfile sp = supplierProfileRepository.findById(supplierId).orElse(null);
             Long targetDistrictId = (sp != null && sp.getPrimaryDistrictId() != null) ? sp.getPrimaryDistrictId() : districtId;
 
-            // 1. Deduct Superadmin's central stock for the compensated product
-            jdbcTemplate.update(
-                "UPDATE central_inventory SET available_stock = GREATEST(COALESCE(available_stock, 0) - ?, 0), updated_at = CURRENT_TIMESTAMP WHERE product_id = ?",
-                freeQty, freeProductId
-            );
+            // 1. Deduct Superadmin's central stock for the compensated product (convert free bottles to whole cases)
+            int freeBpc = productRepository.findById(freeProductId)
+                    .map(p -> p.getBottlesPerCase() != null && p.getBottlesPerCase() > 0 ? p.getBottlesPerCase() : 24)
+                    .orElse(24);
+            int centralCasesToDeduct = freeQty / freeBpc;
+            if (centralCasesToDeduct > 0) {
+                jdbcTemplate.update(
+                    "UPDATE central_inventory SET available_stock = GREATEST(COALESCE(available_stock, 0) - ?, 0), updated_at = CURRENT_TIMESTAMP WHERE product_id = ?",
+                    centralCasesToDeduct, freeProductId
+                );
+            }
             ProductController.invalidateCatalogCache();
 
-            // 2. Credit free cases back to supplier's main stash (district_inventory) at zero cost
+            // 2. Credit free bottles back to supplier's main stash (district_inventory) at zero cost
             DistrictInventory inv = districtInventoryRepository
                     .findByDistrictIdAndProductId(targetDistrictId, freeProductId)
                     .orElseGet(() -> {
@@ -2036,9 +2049,14 @@ public class PsrController {
                         di.setProductId(freeProductId);
                         di.setCurrentStock(0);
                         di.setReservedStock(0);
+                        di.setLooseBottles(0);
                         return di;
                     });
-            inv.setCurrentStock((inv.getCurrentStock() != null ? inv.getCurrentStock() : 0) + freeQty);
+            int curCases = inv.getCurrentStock() != null ? inv.getCurrentStock() : 0;
+            int curLoose = inv.getLooseBottles() != null ? inv.getLooseBottles() : 0;
+            long totalBottles = (long) curCases * freeBpc + curLoose + freeQty;
+            inv.setCurrentStock((int) (totalBottles / freeBpc));
+            inv.setLooseBottles((int) (totalBottles % freeBpc));
             districtInventoryRepository.save(inv);
 
             String compCode = "ALLOT-FREE-" + id;
@@ -2152,12 +2170,18 @@ public class PsrController {
                     Long fpid = pe.getKey();
                     int qty = pe.getValue();
                     String fname = nameByProd.getOrDefault(fpid, "Product #" + fpid);
-                    summaryParts.add("+" + qty + " cs " + fname);
+                    summaryParts.add("+" + qty + " btl " + fname);
 
-                    jdbcTemplate.update(
-                        "UPDATE central_inventory SET available_stock = GREATEST(COALESCE(available_stock, 0) - ?, 0), updated_at = CURRENT_TIMESTAMP WHERE product_id = ?",
-                        qty, fpid
-                    );
+                    int freeBpc = productRepository.findById(fpid)
+                            .map(p -> p.getBottlesPerCase() != null && p.getBottlesPerCase() > 0 ? p.getBottlesPerCase() : 24)
+                            .orElse(24);
+                    int centralCases = qty / freeBpc;
+                    if (centralCases > 0) {
+                        jdbcTemplate.update(
+                            "UPDATE central_inventory SET available_stock = GREATEST(COALESCE(available_stock, 0) - ?, 0), updated_at = CURRENT_TIMESTAMP WHERE product_id = ?",
+                            centralCases, fpid
+                        );
+                    }
 
                     DistrictInventory inv = districtInventoryRepository
                             .findByDistrictIdAndProductId(targetDistrictId, fpid)
@@ -2167,9 +2191,14 @@ public class PsrController {
                                 di.setProductId(fpid);
                                 di.setCurrentStock(0);
                                 di.setReservedStock(0);
+                                di.setLooseBottles(0);
                                 return di;
                             });
-                    inv.setCurrentStock((inv.getCurrentStock() != null ? inv.getCurrentStock() : 0) + qty);
+                    int curCases = inv.getCurrentStock() != null ? inv.getCurrentStock() : 0;
+                    int curLoose = inv.getLooseBottles() != null ? inv.getLooseBottles() : 0;
+                    long totalBottles = (long) curCases * freeBpc + curLoose + qty;
+                    inv.setCurrentStock((int) (totalBottles / freeBpc));
+                    inv.setLooseBottles((int) (totalBottles % freeBpc));
                     districtInventoryRepository.save(inv);
                 }
                 ProductController.invalidateCatalogCache();
