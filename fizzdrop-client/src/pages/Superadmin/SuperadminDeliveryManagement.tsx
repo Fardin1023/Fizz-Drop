@@ -813,118 +813,6 @@ export const SuperadminDeliveryManagement: React.FC<SuperadminDeliveryManagement
             divisionName={selectedRsmObj?.division}
             height={activeSubTab === 'map' ? '640px' : '520px'}
           />
-
-          {/* Delivery Teams & Moving Vehicles Live Roster */}
-          <div className="bg-white rounded-3xl border border-slate-200/90 p-5 shadow-xs space-y-4">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-purple-600 to-indigo-600 text-white flex items-center justify-center font-bold text-lg shadow-md shadow-purple-500/20">
-                  🚚
-                </div>
-                <div>
-                  <h4 className="font-bold text-slate-900 text-sm sm:text-base">
-                    Active Delivery Fleets in Scope ({cascadingVehicles.length} Teams)
-                  </h4>
-                  <p className="text-xs text-slate-500">
-                    Live delivery crews and vehicles operating under the selected RSM ➔ ASM ➔ District hierarchy.
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3 text-xs font-mono">
-                <span className="text-slate-500">
-                  In-Transit: <strong className="text-blue-600">{inTransitCount}</strong>
-                </span>
-                <span className="text-slate-500">
-                  Completed: <strong className="text-emerald-600">{deliveredCount}</strong>
-                </span>
-              </div>
-            </div>
-
-            {/* Teams Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {cascadingVehicles.length === 0 ? (
-                <div className="col-span-full py-8 text-center text-xs text-slate-400">
-                  No delivery teams found matching the active hierarchical filter.
-                </div>
-              ) : (
-                cascadingVehicles.map((team) => {
-                  const activeDisp = filteredDispatches.find(
-                    (d) =>
-                      d.delivery_team_id === team.id ||
-                      d.vehicle_registration_no === team.vehicle_registration_no
-                  );
-                  const isDelivered = activeDisp && (activeDisp.status === 'DELIVERED' || activeDisp.status === 'COMPLETED');
-
-                  return (
-                    <div
-                      key={team.id}
-                      className={`p-4 rounded-2xl border transition-all ${
-                        activeDisp
-                          ? 'bg-slate-50/80 border-purple-200 shadow-2xs hover:border-purple-300'
-                          : 'bg-white border-slate-200 opacity-80'
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <span className="font-mono font-bold text-xs text-purple-900 bg-purple-100/70 px-2 py-0.5 rounded border border-purple-200 block w-fit">
-                            {team.vehicle_registration_no}
-                          </span>
-                          <h5 className="font-bold text-xs text-slate-900 mt-1">
-                            {team.team_name}
-                          </h5>
-                          <span className="text-[10px] text-slate-500 font-mono">
-                            Driver: {team.driver_name} (📞 {team.driver_phone})
-                          </span>
-                        </div>
-
-                        <span
-                          className={`text-[9px] font-mono px-2 py-0.5 rounded-full font-bold uppercase shrink-0 ${
-                            activeDisp
-                              ? isDelivered
-                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                                : 'bg-blue-100 text-blue-800 border border-blue-300 animate-pulse'
-                              : 'bg-slate-100 text-slate-500'
-                          }`}
-                        >
-                          {activeDisp ? activeDisp.status : 'AVAILABLE'}
-                        </span>
-                      </div>
-
-                      {activeDisp && (
-                        <div className="mt-3 pt-2.5 border-t border-slate-200/80 space-y-1.5 text-[11px] font-mono">
-                          <div className="flex items-center justify-between text-slate-600">
-                            <span>Sub-Route:</span>
-                            <span className="font-bold text-slate-800 truncate max-w-[140px]">
-                              {activeDisp.sub_route}
-                            </span>
-                          </div>
-                          <div className="flex items-center justify-between text-slate-600">
-                            <span>Cargo Load:</span>
-                            <span className="font-bold text-purple-700">
-                              {activeDisp.total_cases} cases
-                            </span>
-                          </div>
-
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setExpandedTripId(activeDisp.id);
-                              setSelectedVehicleReg(activeDisp.vehicle_registration_no || null);
-                            }}
-                            className="w-full mt-2 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer shadow-xs active:scale-95"
-                          >
-                            <Crosshair className="w-3.5 h-3.5" />
-                            <span>Track on Map</span>
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })
-              )}
-            </div>
-          </div>
         </div>
       )}
 
@@ -960,187 +848,219 @@ export const SuperadminDeliveryManagement: React.FC<SuperadminDeliveryManagement
             </div>
           </div>
 
-          {/* Trips Cards */}
-          <div className="space-y-3">
+          {/* Trips Table */}
+          <div className="bg-white rounded-3xl border border-slate-200/90 shadow-2xs overflow-hidden">
             {filteredDispatches.length === 0 ? (
-              <div className="p-10 text-center bg-white rounded-3xl border border-dashed border-slate-200 text-slate-400 text-xs">
+              <div className="p-10 text-center text-slate-400 text-xs">
                 No vehicle dispatches matching criteria.
               </div>
             ) : (
-              filteredDispatches.map((trip) => {
-                const isExpanded = expandedTripId === trip.id;
-                const isDelivered = trip.status === 'DELIVERED' || trip.status === 'COMPLETED';
+              <div className="max-h-[560px] overflow-y-auto overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead className="sticky top-0 z-10 bg-slate-50 text-[10px] font-bold font-mono text-slate-600 uppercase tracking-wider border-b border-slate-200 shadow-xs">
+                    <tr>
+                      <th className="py-3 px-4">Trip &amp; Vehicle</th>
+                      <th className="py-3 px-4">Route, Team &amp; Driver</th>
+                      <th className="py-3 px-4">Schedule</th>
+                      <th className="py-3 px-4 text-right">Total Load</th>
+                      <th className="py-3 px-4 text-center">Status</th>
+                      <th className="py-3 px-4 text-center">Manifest</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {filteredDispatches.map((trip) => {
+                      const isExpanded = expandedTripId === trip.id;
+                      const isDelivered = trip.status === 'DELIVERED' || trip.status === 'COMPLETED';
 
-                return (
-                  <div
-                    key={trip.id}
-                    className="bg-white rounded-3xl border border-slate-200/90 shadow-2xs overflow-hidden transition-all hover:border-slate-300"
-                  >
-                    <div className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4">
-                      <div className="flex items-start gap-3.5">
-                        <div
-                          className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 ${
-                            isDelivered
-                              ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                              : 'bg-purple-50 text-purple-700 border border-purple-200'
-                          }`}
-                        >
-                          <Truck className="w-5 h-5" />
-                        </div>
+                      return (
+                        <React.Fragment key={trip.id}>
+                          <tr className={`transition-colors ${isExpanded ? 'bg-slate-50/90' : 'hover:bg-slate-50/70'}`}>
+                            <td className="py-3 px-4 align-top whitespace-nowrap">
+                              <div className="flex items-center gap-2.5">
+                                <div
+                                  className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                                    isDelivered
+                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                      : 'bg-purple-50 text-purple-700 border border-purple-200'
+                                  }`}
+                                >
+                                  <Truck className="w-4 h-4" />
+                                </div>
+                                <div>
+                                  <div className="font-mono font-bold text-xs text-slate-900">
+                                    {trip.dispatch_code}
+                                  </div>
+                                  <div className="font-mono text-[11px] font-semibold text-purple-700">
+                                    {trip.vehicle_registration_no}
+                                  </div>
+                                </div>
+                              </div>
+                            </td>
 
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <span className="font-mono font-bold text-xs text-slate-900 bg-slate-100 px-2.5 py-0.5 rounded-lg border border-slate-200">
-                              {trip.dispatch_code}
-                            </span>
-                            <span className="font-mono text-xs font-black text-purple-700 bg-purple-50 px-2 py-0.5 rounded-lg border border-purple-200">
-                              Vehicle Reg: {trip.vehicle_registration_no}
-                            </span>
-                            <span
-                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-                                isDelivered
-                                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
-                                  : trip.status === 'IN_TRANSIT'
-                                  ? 'bg-amber-100 text-amber-800 border border-amber-300'
-                                  : 'bg-blue-100 text-blue-800 border border-blue-300'
-                              }`}
-                            >
-                              {trip.status}
-                            </span>
-                          </div>
+                            <td className="py-3 px-4 align-top">
+                              <div className="font-bold text-slate-900 flex items-center gap-1">
+                                <Route className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+                                <span>{trip.sub_route}</span>
+                              </div>
+                              <div className="text-[11px] text-slate-600 mt-0.5">
+                                Team: <strong>{trip.team_name}</strong> • Driver: <strong>{trip.driver_name}</strong> ({trip.driver_phone})
+                              </div>
+                            </td>
 
-                          <div className="flex items-center gap-3 text-xs text-slate-600 flex-wrap">
-                            <span className="font-bold text-slate-900 flex items-center gap-1">
-                              <Route className="w-3.5 h-3.5 text-indigo-600" />
-                              Route: {trip.sub_route}
-                            </span>
-                            <span>•</span>
-                            <span>Team: <strong>{trip.team_name}</strong></span>
-                            <span>•</span>
-                            <span>Driver: <strong>{trip.driver_name}</strong> (📞 {trip.driver_phone})</span>
-                          </div>
+                            <td className="py-3 px-4 align-top text-[11px] text-slate-600 whitespace-nowrap">
+                              <div>Dispatched: {new Date(trip.dispatched_at).toLocaleString()}</div>
+                              {trip.delivered_at && (
+                                <div className="text-emerald-700 font-medium mt-0.5">
+                                  Delivered: {new Date(trip.delivered_at).toLocaleString()}
+                                </div>
+                              )}
+                            </td>
 
-                          <p className="text-[11px] text-slate-400">
-                            Dispatched: {new Date(trip.dispatched_at).toLocaleString()}
-                            {trip.delivered_at && ` • Delivered: ${new Date(trip.delivered_at).toLocaleString()}`}
-                          </p>
-                        </div>
-                      </div>
+                            <td className="py-3 px-4 align-top text-right whitespace-nowrap">
+                              <div className="font-mono font-black text-slate-900 text-xs">
+                                {trip.total_cases} Cases
+                              </div>
+                              <div className="text-[10px] text-slate-500">
+                                to {trip.total_outlets} Outlets
+                              </div>
+                            </td>
 
-                      <div className="flex items-center gap-4 self-end md:self-center">
-                        <div className="text-right">
-                          <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400 block">
-                            Total Load
-                          </span>
-                          <span className="font-mono text-base font-black text-slate-900">
-                            {trip.total_cases} Cases
-                          </span>
-                          <span className="text-[10px] text-slate-500 block">
-                            to {trip.total_outlets} Outlets
-                          </span>
-                        </div>
+                            <td className="py-3 px-4 align-top text-center whitespace-nowrap">
+                              <span
+                                className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                                  isDelivered
+                                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                    : trip.status === 'IN_TRANSIT'
+                                    ? 'bg-amber-100 text-amber-800 border border-amber-300'
+                                    : 'bg-blue-100 text-blue-800 border border-blue-300'
+                                }`}
+                              >
+                                {trip.status}
+                              </span>
+                            </td>
 
-                        <button
-                          onClick={() => setExpandedTripId(isExpanded ? null : trip.id)}
-                          className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-all cursor-pointer"
-                        >
-                          {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                        </button>
-                      </div>
-                    </div>
+                            <td className="py-3 px-4 align-top text-center whitespace-nowrap">
+                              <button
+                                type="button"
+                                onClick={() => setExpandedTripId(isExpanded ? null : trip.id)}
+                                className={`p-1.5 rounded-xl border transition-all cursor-pointer inline-flex items-center justify-center ${
+                                  isExpanded
+                                    ? 'bg-slate-800 text-white border-slate-800'
+                                    : 'bg-slate-100 hover:bg-slate-200 text-slate-700 border-slate-200'
+                                }`}
+                                title={isExpanded ? 'Hide Manifest' : 'View Manifest'}
+                              >
+                                {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                              </button>
+                            </td>
+                          </tr>
 
-                    {/* Expandable Manifest */}
-                    {isExpanded && (
-                      <div className="bg-slate-50/70 border-t border-slate-200/80 p-5 space-y-3">
-                        <div className="flex items-center justify-between">
-                          <h4 className="font-oswald text-sm font-bold uppercase tracking-wider text-slate-800 flex items-center gap-2">
-                            <FileText className="w-4 h-4 text-purple-600" />
-                            <span>Stores Manifest & Assigned Product Demands</span>
-                          </h4>
-                          <span className="text-[11px] font-mono text-slate-500">
-                            Crew: {trip.team_members || trip.driver_name}
-                          </span>
-                        </div>
+                          {/* Expandable Manifest */}
+                          {isExpanded && (
+                            <tr className="bg-slate-50/70">
+                              <td colSpan={6} className="p-4 border-t border-slate-200/80">
+                                <div className="space-y-3">
+                                  <div className="flex items-center justify-between">
+                                    <h4 className="font-oswald text-sm font-bold uppercase tracking-wider text-slate-800 flex items-center gap-2">
+                                      <FileText className="w-4 h-4 text-purple-600" />
+                                      <span>Stores Manifest &amp; Assigned Product Demands</span>
+                                    </h4>
+                                    <span className="text-[11px] font-mono text-slate-500">
+                                      Crew: {trip.team_members || trip.driver_name}
+                                    </span>
+                                  </div>
 
-                        {!trip.items || trip.items.length === 0 ? (
-                          <p className="text-xs text-slate-400 italic">No detailed items recorded.</p>
-                        ) : (
-                          <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
-                            <table className="w-full text-left text-xs">
-                              <thead className="bg-slate-100 text-[10px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-200">
-                                <tr>
-                                  <th className="py-2.5 px-3">Outlet Store</th>
-                                  <th className="py-2.5 px-3">Address & Phone</th>
-                                  <th className="py-2.5 px-3">Product Name</th>
-                                  <th className="py-2.5 px-3 text-center">Demanded</th>
-                                  <th className="py-2.5 px-3 text-center font-bold text-purple-700">Assigned</th>
-                                  <th className="py-2.5 px-3 text-right">Value</th>
-                                  <th className="py-2.5 px-3 text-center">Status</th>
-                                </tr>
-                              </thead>
-                              <tbody className="divide-y divide-slate-100 font-mono text-[11px]">
-                                {trip.items.map((item, idx) => (
-                                  <tr key={idx} className="hover:bg-slate-50">
-                                    <td className="py-2.5 px-3 font-sans font-bold text-slate-900">
-                                      {item.outlet_name}
-                                    </td>
-                                    <td className="py-2.5 px-3 font-sans text-slate-500 text-[10px]">
-                                      <p>{item.outlet_address}</p>
-                                      {item.outlet_phone && <p className="text-slate-400">📞 {item.outlet_phone}</p>}
-                                    </td>
-                                    <td className="py-2.5 px-3 font-sans font-semibold text-indigo-700">
-                                      {item.product_name}
-                                    </td>
-                                    <td className="py-2.5 px-3 text-center text-slate-500">
-                                      {item.demanded_cases} cases
-                                    </td>
-                                    <td className="py-2.5 px-3 text-center font-black text-purple-700 bg-purple-50/50">
-                                      {item.assigned_cases} cases
-                                    </td>
-                                    <td className="py-2.5 px-3 text-right text-slate-700">
-                                      ৳{Number(item.wholesale_profit || 0).toFixed(2)}
-                                    </td>
-                                    <td className="py-2.5 px-3 font-sans text-center">
-                                      <span
-                                        className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${
-                                          isDelivered
-                                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                                            : 'bg-blue-50 text-blue-700 border border-blue-200'
-                                        }`}
-                                      >
-                                        {isDelivered ? 'DELIVERED' : 'ASSIGNED'}
-                                      </span>
-                                    </td>
-                                  </tr>
-                                ))}
-                              </tbody>
-                            </table>
-                          </div>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              })
+                                  {!trip.items || trip.items.length === 0 ? (
+                                    <p className="text-xs text-slate-400 italic">No detailed items recorded.</p>
+                                  ) : (
+                                    <div className="overflow-x-auto rounded-2xl border border-slate-200 bg-white">
+                                      <table className="w-full text-left text-xs">
+                                        <thead className="bg-slate-100 text-[10px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-200">
+                                          <tr>
+                                            <th className="py-2.5 px-3">Outlet Store</th>
+                                            <th className="py-2.5 px-3">Address &amp; Phone</th>
+                                            <th className="py-2.5 px-3">Product Name</th>
+                                            <th className="py-2.5 px-3 text-center">Demanded</th>
+                                            <th className="py-2.5 px-3 text-center font-bold text-purple-700">Assigned</th>
+                                            <th className="py-2.5 px-3 text-right">Value</th>
+                                            <th className="py-2.5 px-3 text-center">Status</th>
+                                          </tr>
+                                        </thead>
+                                        <tbody className="divide-y divide-slate-100 font-mono text-[11px]">
+                                          {trip.items.map((item, idx) => (
+                                            <tr key={idx} className="hover:bg-slate-50">
+                                              <td className="py-2.5 px-3 font-sans font-bold text-slate-900">
+                                                {item.outlet_name}
+                                              </td>
+                                              <td className="py-2.5 px-3 font-sans text-slate-500 text-[10px]">
+                                                <p>{item.outlet_address}</p>
+                                                {item.outlet_phone && <p className="text-slate-400">📞 {item.outlet_phone}</p>}
+                                              </td>
+                                              <td className="py-2.5 px-3 font-sans font-semibold text-indigo-700">
+                                                {item.product_name}
+                                              </td>
+                                              <td className="py-2.5 px-3 text-center text-slate-500">
+                                                {item.demanded_cases} cases
+                                              </td>
+                                              <td className="py-2.5 px-3 text-center font-black text-purple-700 bg-purple-50/50">
+                                                {item.assigned_cases} cases
+                                              </td>
+                                              <td className="py-2.5 px-3 text-right text-slate-700">
+                                                ৳{Number(item.wholesale_profit || 0).toFixed(2)}
+                                              </td>
+                                              <td className="py-2.5 px-3 font-sans text-center">
+                                                <span
+                                                  className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${
+                                                    isDelivered
+                                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                                      : 'bg-blue-50 text-blue-700 border border-blue-200'
+                                                  }`}
+                                                >
+                                                  {isDelivered ? 'DELIVERED' : 'ASSIGNED'}
+                                                </span>
+                                              </td>
+                                            </tr>
+                                          ))}
+                                        </tbody>
+                                      </table>
+                                    </div>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
         </div>
       )}
 
-      {/* Returned Cases to Supplier Depot (Partial Outlet Deliveries) */}
-      {deliveryReturns.length > 0 && (
+      {/* Returned Cases to Supplier Depot (Partial Outlet Deliveries) - hidden on Live Delivery Fleet Map */}
+      {activeSubTab !== 'map' && deliveryReturns.length > 0 && (() => {
+        const totalReturnedCases = deliveryReturns.reduce((s, r: any) => s + Number(r.returned_cases || 0), 0);
+        const totalReturnedBottles = deliveryReturns.reduce((s, r: any) => {
+          const bpc = Number(r.bottles_per_case || 24);
+          const btls = r.returned_bottles != null ? Number(r.returned_bottles) : Number(r.returned_cases || 0) * bpc;
+          return s + btls;
+        }, 0);
+        return (
         <div className="bg-white rounded-2xl border border-amber-200 shadow-xs p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="text-sm font-black text-slate-900">
-                Returned Cases to Supplier Depot (Partial Deliveries)
+                Returned Cases &amp; Bottles to Supplier Depot (Partial Deliveries)
               </h3>
               <p className="text-[11px] text-slate-500">
-                Cases refused/unaccepted by outlets at physical delivery and returned to the supplier&apos;s stock.
+                Cases and bottles refused/unaccepted by outlets at physical delivery and returned to the supplier&apos;s stock.
               </p>
             </div>
             <span className="text-xs font-mono font-bold text-amber-900 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
-              {deliveryReturns.length} returns • {deliveryReturns.reduce((s, r) => s + Number(r.returned_cases || 0), 0)} cases returned
+              {deliveryReturns.length} returns • {totalReturnedCases} cases ({totalReturnedBottles.toLocaleString()} bottles) returned
             </span>
           </div>
           <div className="overflow-x-auto border border-slate-300">
@@ -1160,7 +1080,13 @@ export const SuperadminDeliveryManagement: React.FC<SuperadminDeliveryManagement
                 </tr>
               </thead>
               <tbody>
-                {deliveryReturns.map((r: any) => (
+                {deliveryReturns.map((r: any) => {
+                  const bpc = Number(r.bottles_per_case || 24);
+                  const orderedCases = Number(r.ordered_cases || 0);
+                  const deliveredCases = Number(r.delivered_cases || 0);
+                  const returnedCases = Number(r.returned_cases || 0);
+                  const returnedBottles = r.returned_bottles != null ? Number(r.returned_bottles) : returnedCases * bpc;
+                  return (
                   <tr key={r.id} className="hover:bg-amber-50/40">
                     <td className="py-2 px-3 font-mono border border-slate-300 whitespace-nowrap">
                       {r.returned_at ? new Date(r.returned_at).toLocaleDateString('en-GB') : '—'}
@@ -1176,21 +1102,32 @@ export const SuperadminDeliveryManagement: React.FC<SuperadminDeliveryManagement
                     <td className="py-2 px-3 font-semibold text-slate-900 border border-slate-300">{r.outlet_name}</td>
                     <td className="py-2 px-3 border border-slate-300">
                       <div className="font-semibold text-slate-900">{r.product_name}</div>
-                      <div className="text-[10px] font-mono text-slate-500">{r.size_volume || ''}</div>
+                      <div className="text-[10px] font-mono text-slate-500">{r.size_volume || ''} • {bpc} btl/cs</div>
                     </td>
-                    <td className="py-2 px-3 text-right font-mono border border-slate-300">{Number(r.ordered_cases || 0)} cs</td>
-                    <td className="py-2 px-3 text-right font-mono text-emerald-700 font-bold border border-slate-300">{Number(r.delivered_cases || 0)} cs</td>
-                    <td className="py-2 px-3 text-right font-mono text-rose-700 font-black border border-slate-300">+{Number(r.returned_cases || 0)} cs</td>
+                    <td className="py-2 px-3 text-right font-mono border border-slate-300">
+                      <div>{orderedCases} cs</div>
+                      <div className="text-[10px] text-slate-500">{(orderedCases * bpc).toLocaleString()} btl</div>
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono text-emerald-700 font-bold border border-slate-300">
+                      <div>{deliveredCases} cs</div>
+                      <div className="text-[10px] font-normal text-emerald-600">{(deliveredCases * bpc).toLocaleString()} btl</div>
+                    </td>
+                    <td className="py-2 px-3 text-right font-mono text-rose-700 font-black border border-slate-300">
+                      <div>+{returnedCases} cs</div>
+                      <div className="text-[10px] font-semibold text-rose-600">+{returnedBottles.toLocaleString()} btl</div>
+                    </td>
                     <td className="py-2 px-3 text-right font-mono font-bold text-amber-900 border border-slate-300 whitespace-nowrap">
                       ৳{Number(r.returned_amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
         </div>
-      )}
+        );
+      })()}
     </div>
   );
 };

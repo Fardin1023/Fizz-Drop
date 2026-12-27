@@ -168,10 +168,14 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
   const [refundSuccess, setRefundSuccess] = useState<string | null>(null);
 
   const openRefundModal = (item: SuperadminPurchasedItem) => {
-    const stock = Number(item.current_depot_stock || 0);
+    const bpc = Number((item as any).bottles_per_case || 24);
+    const totalBottles = Number(
+      (item as any).total_bottles ??
+        (Number(item.current_depot_stock || 0) * bpc + Number((item as any).loose_bottles || 0))
+    );
     setRefundItem(item);
-    setCurrentCountInput(stock);
-    setRefundQuantityInput(stock > 0 ? 1 : 0);
+    setCurrentCountInput(totalBottles);
+    setRefundQuantityInput(totalBottles > 0 ? 1 : 0);
     setRefundReasonInput('');
     setRefundError(null);
   };
@@ -180,11 +184,11 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
     e.preventDefault();
     if (!refundItem) return;
     if (refundQuantityInput <= 0) {
-      setRefundError('Please enter at least 1 case to refund.');
+      setRefundError('Please enter at least 1 bottle to refund.');
       return;
     }
     if (refundQuantityInput > currentCountInput) {
-      setRefundError(`Refund quantity cannot exceed current product count (${currentCountInput} cases).`);
+      setRefundError(`Refund quantity cannot exceed current product count (${currentCountInput} bottles).`);
       return;
     }
     if (!refundReasonInput.trim()) {
@@ -196,7 +200,9 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
     setRefundError(null);
     try {
       const uid = userId || 4;
-      const rate = Number(refundItem.unit_price ?? (refundItem as any).unit_supplier_price ?? 0);
+      const bpc = Number((refundItem as any).bottles_per_case || 24);
+      const caseRate = Number(refundItem.unit_price ?? (refundItem as any).unit_supplier_price ?? 0);
+      const rate = Number((caseRate / bpc).toFixed(2));
       const res = await fetch(`http://localhost:8080/api/v1/supplier/product-refunds?userId=${uid}`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -607,9 +613,9 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
           </div>
 
           {/* Superadmin Purchases Table (Desktop md+) */}
-          <div className="hidden md:block overflow-x-auto">
+          <div className="hidden md:block max-h-[480px] overflow-y-auto overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 border-b border-slate-200/80 text-[11px] font-bold uppercase tracking-wider text-slate-600">
+              <thead className="sticky top-0 z-10 bg-slate-50 border-b border-slate-200/80 text-[11px] font-bold uppercase tracking-wider text-slate-600 shadow-xs">
                 <tr>
                   <th className="py-3 px-4">Product Details</th>
                   <th className="py-3 px-3">Product Category</th>
@@ -810,7 +816,7 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    Current Product Count (Cases)
+                    Current Product Count (Bottles)
                   </label>
                   <input
                     type="number"
@@ -821,7 +827,7 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-600 mb-1">
-                    Cases to Refund *
+                    Bottles to Refund *
                   </label>
                   <input
                     type="number"
@@ -835,26 +841,30 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
                 </div>
               </div>
 
+              {(() => {
+                const bpc = Number((refundItem as any).bottles_per_case || 24);
+                const caseRate = Number(refundItem.unit_price ?? (refundItem as any).unit_supplier_price ?? 0);
+                const bottleRate = Number((caseRate / bpc).toFixed(2));
+                return (
               <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between">
                 <div>
-                  <div className="text-[10px] font-bold uppercase text-emerald-700">Rate per Case</div>
+                  <div className="text-[10px] font-bold uppercase text-emerald-700">Rate per Bottle</div>
                   <div className="font-mono font-bold text-slate-900">
-                    ৳{Number(refundItem.unit_price ?? (refundItem as any).unit_supplier_price ?? 0).toFixed(2)}
+                    ৳{bottleRate.toFixed(2)}
                   </div>
                 </div>
                 <div className="text-right">
                   <div className="text-[10px] font-bold uppercase text-emerald-700">Estimated Refund Amount</div>
                   <div className="font-mono font-black text-base text-emerald-800">
-                    ৳{(
-                      (Number(refundQuantityInput) || 0) *
-                      Number(refundItem.unit_price ?? (refundItem as any).unit_supplier_price ?? 0)
-                    ).toLocaleString('en-US', {
+                    ৳{((Number(refundQuantityInput) || 0) * bottleRate).toLocaleString('en-US', {
                       minimumFractionDigits: 2,
                       maximumFractionDigits: 2,
                     })}
                   </div>
                 </div>
               </div>
+                );
+              })()}
 
               <div>
                 <label className="block text-[11px] font-semibold text-slate-600 mb-1">

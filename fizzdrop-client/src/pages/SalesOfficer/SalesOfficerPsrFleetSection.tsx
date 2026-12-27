@@ -186,18 +186,43 @@ export const SalesOfficerPsrFleetSection: React.FC<SalesOfficerPsrFleetSectionPr
     }
   };
 
+  const soSubRouteOptions = Array.from(
+    new Set<string>(
+      [
+        ...vacantRoutes.map((v: any) => v.sub_route),
+        ...psrs.flatMap((p) => String(p.sub_route || '').split(',').map((s) => s.trim())),
+      ]
+        .map((s) => (typeof s === 'string' ? s.trim() : ''))
+        .filter(
+          (s) =>
+            Boolean(s) &&
+            s.toLowerCase() !== 'unassigned' &&
+            s.toLowerCase() !== 'general territory route' &&
+            s.toLowerCase() !== 'open field sub-route'
+        )
+    )
+  );
+
   const openRequisitionModal = (subRoute: string, vacatedPsrId?: number, vacatedPsrName?: string) => {
-    setSelectedRouteForReq(subRoute);
+    const cleanRoute =
+      subRoute && subRoute !== 'Open Field Sub-Route'
+        ? subRoute
+        : soSubRouteOptions[0] || '';
+    setSelectedRouteForReq(cleanRoute);
     setSelectedVacatedPsrId(vacatedPsrId || null);
     setSelectedVacatedPsrName(vacatedPsrName || '');
     setRequisitionUrgency('HIGH');
-    setRequisitionNotes(`Replacement PSR requested for vacant route '${subRoute}'. Retail outlets require uninterrupted weekly booking visits.`);
+    setRequisitionNotes(
+      cleanRoute
+        ? `Replacement PSR requested for vacant route '${cleanRoute}'. Retail outlets require uninterrupted weekly booking visits.`
+        : ''
+    );
     setIsRequisitionModalOpen(true);
   };
 
   useEffect(() => {
     if (externalReqTrigger > 0) {
-      openRequisitionModal(vacantRoutes.length > 0 ? vacantRoutes[0].sub_route : 'Open Field Sub-Route');
+      openRequisitionModal(vacantRoutes.length > 0 ? vacantRoutes[0].sub_route : soSubRouteOptions[0] || '');
     }
   }, [externalReqTrigger]);
 
@@ -225,6 +250,11 @@ export const SalesOfficerPsrFleetSection: React.FC<SalesOfficerPsrFleetSectionPr
         setActionSuccessMsg(data.message || 'Requisition transmitted to Area Sales Manager (ASM) successfully!');
         setIsRequisitionModalOpen(false);
         onRefresh();
+        try {
+          const ch = new BroadcastChannel('fizzdrop_realtime_events');
+          ch.postMessage({ type: 'SO_PSR_REQUEST_SUBMITTED', officerId: officer.id });
+          ch.close();
+        } catch {}
       } else {
         setActionErrorMsg(data.error || 'Failed to submit requisition.');
       }
@@ -920,13 +950,26 @@ export const SalesOfficerPsrFleetSection: React.FC<SalesOfficerPsrFleetSectionPr
             <div className="space-y-3 text-xs">
               <div className="space-y-1">
                 <label className="font-bold text-slate-700">Target Vacant Sub-Route:</label>
-                <input
-                  type="text"
+                <select
                   value={selectedRouteForReq}
-                  onChange={(e) => setSelectedRouteForReq(e.target.value)}
-                  placeholder="e.g. Dhanmondi 12/A, Abahani Road"
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setSelectedRouteForReq(val);
+                    if (val) {
+                      setRequisitionNotes(`Replacement PSR requested for vacant route '${val}'. Retail outlets require uninterrupted weekly booking visits.`);
+                    }
+                  }}
                   className="w-full p-2.5 text-xs rounded-xl border border-slate-200 bg-slate-50 focus:bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500/30 font-semibold"
-                />
+                >
+                  <option value="">
+                    {soSubRouteOptions.length > 0 ? '-- Choose Sub-Route --' : '-- No sub-routes found for this SO --'}
+                  </option>
+                  {soSubRouteOptions.map((sr) => (
+                    <option key={sr} value={sr}>
+                      {sr}
+                    </option>
+                  ))}
+                </select>
               </div>
 
               {selectedVacatedPsrName && (

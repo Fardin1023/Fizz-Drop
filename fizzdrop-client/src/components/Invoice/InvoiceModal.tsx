@@ -267,7 +267,7 @@ export const InvoiceModal: React.FC<InvoiceModalProps> = ({ invoice, isOpen, onC
             <span className="font-oswald text-sm font-bold uppercase tracking-wider">
               B2B Commercial Tax Invoice Preview
             </span>
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-white/20 text-cyan-200">
+            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-slate-200 text-slate-900 border border-slate-300">
               {invoiceNumber}
             </span>
           </div>

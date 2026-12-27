@@ -112,6 +112,61 @@ public class DataInitializer {
                 jdbcTemplate.execute("ALTER TABLE district_inventory ADD COLUMN loose_bottles INT DEFAULT 0");
             } catch (Exception ignored) {}
             try {
+                jdbcTemplate.execute("ALTER TABLE shop_inventory ADD COLUMN loose_bottles INT DEFAULT 0");
+            } catch (Exception ignored) {}
+            try {
+                jdbcTemplate.execute("ALTER TABLE psr_free_stock_claims ADD COLUMN outlet_credited INT DEFAULT 0");
+            } catch (Exception ignored) {}
+            // Idempotent backfill: ensure already-delivered free bottles in psr_free_stock_claims are reflected in shop_inventory
+            try {
+                java.util.List<java.util.Map<String, Object>> uncreditedClaims = jdbcTemplate.queryForList(
+                    "SELECT c.id, c.outlet_id, c.free_product_id, c.free_quantity " +
+                    "FROM psr_free_stock_claims c " +
+                    "WHERE COALESCE(c.outlet_credited, 0) = 0 " +
+                    "AND c.outlet_id IS NOT NULL AND c.free_product_id IS NOT NULL AND COALESCE(c.free_quantity, 0) > 0 " +
+                    "AND (EXISTS (SELECT 1 FROM psr_orders po WHERE po.order_code = c.order_code AND UPPER(po.status) IN ('DELIVERED', 'COMPLETED')) " +
+                    "  OR EXISTS (SELECT 1 FROM outlet_requisitions r WHERE r.requisition_code = c.order_code AND UPPER(r.status) IN ('DELIVERED', 'COMPLETED')))"
+                );
+                for (java.util.Map<String, Object> uc : uncreditedClaims) {
+                    Long claimId = ((Number) uc.get("id")).longValue();
+                    Long oId = ((Number) uc.get("outlet_id")).longValue();
+                    Long fpId = ((Number) uc.get("free_product_id")).longValue();
+                    int fq = ((Number) uc.get("free_quantity")).intValue();
+                    int bpc = 24;
+                    try {
+                        Integer bpcVal = jdbcTemplate.queryForObject(
+                            "SELECT COALESCE(bottles_per_case, 24) FROM products WHERE product_id = ?",
+                            Integer.class, fpId
+                        );
+                        if (bpcVal != null && bpcVal > 0) bpc = bpcVal;
+                    } catch (Exception ignored) {}
+                    java.util.List<java.util.Map<String, Object>> exInv = jdbcTemplate.queryForList(
+                        "SELECT COALESCE(stock_quantity, 0) AS stock_quantity, COALESCE(loose_bottles, 0) AS loose_bottles " +
+                        "FROM shop_inventory WHERE branch_id = ? AND product_id = ?",
+                        oId, fpId
+                    );
+                    if (exInv.isEmpty()) {
+                        int newCases = fq / bpc;
+                        int newLoose = fq % bpc;
+                        jdbcTemplate.update(
+                            "INSERT INTO shop_inventory (branch_id, product_id, stock_quantity, loose_bottles, created_date, updated_date) VALUES (?, ?, ?, ?, NOW(), NOW())",
+                            oId, fpId, newCases, newLoose
+                        );
+                    } else {
+                        int curCases = ((Number) exInv.get(0).get("stock_quantity")).intValue();
+                        int curLoose = ((Number) exInv.get(0).get("loose_bottles")).intValue();
+                        long totalBtl = (long) curCases * bpc + curLoose + fq;
+                        int newCases = (int) (totalBtl / bpc);
+                        int newLoose = (int) (totalBtl % bpc);
+                        jdbcTemplate.update(
+                            "UPDATE shop_inventory SET stock_quantity = ?, loose_bottles = ?, updated_date = NOW() WHERE branch_id = ? AND product_id = ?",
+                            newCases, newLoose, oId, fpId
+                        );
+                    }
+                    jdbcTemplate.update("UPDATE psr_free_stock_claims SET outlet_credited = 1 WHERE id = ?", claimId);
+                }
+            } catch (Exception ignored) {}
+            try {
                 jdbcTemplate.execute("ALTER TABLE pre_sales_officers ADD COLUMN target_cases INT DEFAULT 0");
             } catch (Exception ignored) {}
             try {

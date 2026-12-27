@@ -8,6 +8,7 @@ import {
   X,
   DollarSign,
   Package,
+  PackageCheck,
   Eye,
 } from 'lucide-react';
 import { LoadingIndicator } from '../../components/common/LoadingIndicator';
@@ -50,6 +51,7 @@ export const SuperadminReturnedProducts: React.FC = () => {
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
   const [viewReasonItem, setViewReasonItem] = useState<ProductRefundItem | null>(null);
   const [showTotalRefunded, setShowTotalRefunded] = useState(false);
+  const [showReturnedLedgerModal, setShowReturnedLedgerModal] = useState(false);
 
   const fetchData = async () => {
     setLoading(true);
@@ -253,11 +255,19 @@ export const SuperadminReturnedProducts: React.FC = () => {
                 </span>
               </div>
               <div className="text-[10px] font-mono text-slate-300 mt-1">
-                {stats.approvedCases} cases • {stats.approvedOz.toFixed(1)} oz returned
+                {stats.approvedCases} bottles • {stats.approvedOz.toFixed(1)} oz returned
               </div>
             </div>
           )}
         </div>
+        <button
+          type="button"
+          onClick={() => setShowReturnedLedgerModal(true)}
+          className="px-3 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-bold text-xs inline-flex items-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap shadow-xs"
+        >
+          <PackageCheck className="w-3.5 h-3.5 text-emerald-300" />
+          <span>Returned Stocks Ledger</span>
+        </button>
         <LoadingIndicator loading={loading} iconClassName="w-4 h-4" />
       </div>
 
@@ -316,7 +326,7 @@ export const SuperadminReturnedProducts: React.FC = () => {
                         ৳{Number(item.unit_rate || 0).toFixed(2)}
                       </td>
                       <td className="py-2.5 px-3 text-center font-mono border border-slate-200 whitespace-nowrap align-top">
-                        <div className="font-bold text-slate-900">{item.refund_quantity} cases</div>
+                        <div className="font-bold text-slate-900">{item.refund_quantity} bottles</div>
                         <div className="text-[10px] font-semibold text-indigo-700">
                           {Number(item.quantity_oz || 0).toFixed(1)} oz
                         </div>
@@ -387,6 +397,123 @@ export const SuperadminReturnedProducts: React.FC = () => {
         </div>
       </div>
 
+      {/* Animated Pop Modal: Returned Stocks Ledger (Approved Refunds) */}
+      {showReturnedLedgerModal && (() => {
+        const q = searchQuery.trim().toLowerCase();
+        const approvedReturnedItems = items.filter((item) => {
+          if ((item.status || '').toUpperCase() !== 'APPROVED') return false;
+          if (supplierFilter !== 'ALL' && item.supplier_name !== supplierFilter) return false;
+          if (!q) return true;
+          return (
+            (item.refund_code || '').toLowerCase().includes(q) ||
+            (item.supplier_name || '').toLowerCase().includes(q) ||
+            (item.product_name || '').toLowerCase().includes(q) ||
+            (item.product_category || '').toLowerCase().includes(q)
+          );
+        });
+        const totalReturnedBottles = approvedReturnedItems.reduce(
+          (sum, it) => sum + Number(it.refund_quantity || 0),
+          0
+        );
+
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4"
+            onClick={() => setShowReturnedLedgerModal(false)}
+          >
+            <div
+              className="bg-white rounded-2xl max-w-5xl w-full border border-emerald-200 shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-5 py-3.5 bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h3 className="text-sm font-black">
+                    Returned Stocks Ledger (Refunded to Suppliers)
+                  </h3>
+                  <p className="text-[11px] text-slate-300">
+                    Structured record of all supplier product refunds approved by Superadmin.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <span className="px-2.5 py-1 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-300 font-mono font-bold text-xs">
+                    {approvedReturnedItems.length} record{approvedReturnedItems.length === 1 ? '' : 's'} • {totalReturnedBottles.toLocaleString()} bottles returned
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowReturnedLedgerModal(false)}
+                    className="p-1.5 rounded-lg hover:bg-white/10 text-slate-300 hover:text-white cursor-pointer"
+                    title="Close"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="max-h-[65vh] overflow-y-auto overflow-x-auto">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead className="sticky top-0 z-10 bg-emerald-900 text-white shadow-2xs">
+                    <tr>
+                      <th className="py-2.5 px-3 font-bold border border-emerald-800 whitespace-nowrap">Returned Date &amp; Code</th>
+                      <th className="py-2.5 px-3 font-bold border border-emerald-800">Supplier Name</th>
+                      <th className="py-2.5 px-3 font-bold border border-emerald-800">Product Details</th>
+                      <th className="py-2.5 px-3 font-bold border border-emerald-800 text-center whitespace-nowrap">Returned Count</th>
+                      <th className="py-2.5 px-3 font-bold border border-emerald-800 text-right whitespace-nowrap">Refunded Amount</th>
+                      <th className="py-2.5 px-3 font-bold border border-emerald-800">Remarks</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {approvedReturnedItems.length === 0 ? (
+                      <tr>
+                        <td colSpan={6} className="py-10 text-center text-slate-400 text-xs">
+                          No approved returned products from suppliers yet.
+                        </td>
+                      </tr>
+                    ) : (
+                      approvedReturnedItems.map((item) => {
+                        const retDate = item.decided_at || item.updated_at || item.created_at;
+                        const dateLabel = retDate ? new Date(retDate).toLocaleDateString('en-GB') : '—';
+                        return (
+                          <tr key={`approved-${item.id}`} className="hover:bg-emerald-50/40 transition-colors">
+                            <td className="py-2.5 px-3 border border-slate-200 whitespace-nowrap align-top">
+                              <div className="font-mono font-bold text-emerald-900">{item.refund_code}</div>
+                              <div className="text-[10px] font-mono text-slate-500">{dateLabel}</div>
+                            </td>
+                            <td className="py-2.5 px-3 border border-slate-200 align-top">
+                              <div className="font-bold text-slate-900">{item.supplier_name}</div>
+                              <div className="text-[10px] font-mono text-slate-400">Supplier #{item.supplier_id}</div>
+                            </td>
+                            <td className="py-2.5 px-3 border border-slate-200 align-top">
+                              <div className="font-bold text-indigo-900">{item.product_name}</div>
+                              <div className="text-[10px] text-slate-500">
+                                {item.product_category ? `${item.product_category} • ` : ''}
+                                {item.size_volume || 'Standard'}
+                              </div>
+                            </td>
+                            <td className="py-2.5 px-3 text-center font-mono border border-slate-200 whitespace-nowrap align-top">
+                              <div className="font-black text-emerald-800">{Number(item.refund_quantity || 0).toLocaleString()} bottles</div>
+                              <div className="text-[10px] text-slate-500">{Number(item.quantity_oz || 0).toFixed(1)} oz</div>
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono font-black text-emerald-700 border border-slate-200 whitespace-nowrap align-top">
+                              ৳{Number(item.refund_amount || 0).toLocaleString('en-US', {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })}
+                            </td>
+                            <td className="py-2.5 px-3 text-slate-600 border border-slate-200 align-top">
+                              {item.superadmin_remarks || 'Approved & returned to Superadmin stock'}
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* View Reason Small Animated Modal */}
       {viewReasonItem && (
         <div
@@ -416,7 +543,7 @@ export const SuperadminReturnedProducts: React.FC = () => {
             <div className="p-5 space-y-3 text-xs">
               <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-200">
                 <span className="font-mono text-slate-700">
-                  {viewReasonItem.refund_quantity} cases ({Number(viewReasonItem.quantity_oz || 0).toFixed(1)} oz)
+                  {viewReasonItem.refund_quantity} bottles ({Number(viewReasonItem.quantity_oz || 0).toFixed(1)} oz)
                 </span>
                 <span className="font-mono font-bold text-emerald-700">
                   ৳{Number(viewReasonItem.refund_amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
@@ -490,7 +617,7 @@ export const SuperadminReturnedProducts: React.FC = () => {
                   {decisionItem.supplier_name} • {decisionItem.product_name}
                 </div>
                 <div className="font-mono text-slate-600">
-                  {decisionItem.refund_quantity} cases ({Number(decisionItem.quantity_oz || 0).toFixed(1)} oz) @ ৳
+                  {decisionItem.refund_quantity} bottles ({Number(decisionItem.quantity_oz || 0).toFixed(1)} oz) @ ৳
                   {Number(decisionItem.unit_rate || 0).toFixed(2)} ={' '}
                   <strong className="text-emerald-700">
                     ৳{Number(decisionItem.refund_amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
@@ -504,7 +631,7 @@ export const SuperadminReturnedProducts: React.FC = () => {
 
               {decisionType === 'APPROVE' && (
                 <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px]">
-                  Approving will deduct <strong>{decisionItem.refund_quantity} cases</strong> from{' '}
+                  Approving will deduct <strong>{decisionItem.refund_quantity} bottles</strong> from{' '}
                   {decisionItem.supplier_name}&apos;s depot stock and add them back to Superadmin&apos;s stock.
                 </div>
               )}

@@ -553,9 +553,9 @@ export const SuperadminFreeStockManagement: React.FC = () => {
           </div>
         </div>
 
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto max-h-[440px] overflow-y-auto">
           <table className="w-full text-left text-xs border-collapse">
-            <thead>
+            <thead className="sticky top-0 z-10">
               <tr className="bg-[#324438] text-[#EBFFD8]">
                 <th className="py-2.5 px-3 font-bold border border-[#425A4A]">Date</th>
                 <th className="py-2.5 px-3 font-bold border border-[#425A4A]">Supplier</th>

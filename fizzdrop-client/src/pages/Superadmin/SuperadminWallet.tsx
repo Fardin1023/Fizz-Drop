@@ -34,6 +34,8 @@ interface WalletDepositRow {
   deposited_amount: number;
   deposit_date: string;
   total_cases: number;
+  refund_quantity?: number;
+  entry_type?: string;
   items_count: number;
 }
 
@@ -66,6 +68,10 @@ const PAYMENT_METHOD_LABELS: Record<string, { label: string; badgeClass: string 
   WALLET: {
     label: 'Commercial Wallet',
     badgeClass: 'bg-emerald-50 text-emerald-900 border-emerald-200',
+  },
+  SUPERADMIN_REFUND: {
+    label: 'Product Refund',
+    badgeClass: 'bg-rose-50 text-rose-800 border-rose-200',
   },
 };
 
@@ -147,6 +153,8 @@ export const SuperadminWallet: React.FC = () => {
         deposited_amount: Number(d.deposited_amount ?? 0),
         deposit_date: String(d.deposit_date ?? d.DEPOSIT_DATE ?? ''),
         total_cases: Number(d.total_cases ?? d.TOTAL_CASES ?? 0),
+        refund_quantity: Number(d.refund_quantity ?? d.REFUND_QUANTITY ?? 0),
+        entry_type: String(d.entry_type ?? d.ENTRY_TYPE ?? ''),
         items_count: Number(d.items_count ?? d.ITEMS_COUNT ?? 0),
       }));
       setDeposits(normalized);
@@ -178,7 +186,10 @@ export const SuperadminWallet: React.FC = () => {
         if (
           event.data?.type === 'NEW_REQUISITION' ||
           event.data?.type === 'REQUISITION_STATUS_UPDATED' ||
-          event.data?.type === 'STRIPE_PAYMENT_COMPLETED'
+          event.data?.type === 'STRIPE_PAYMENT_COMPLETED' ||
+          event.data?.type === 'SUPPLIER_PRODUCT_REFUND_DECIDED' ||
+          event.data?.type === 'SUPPLIER_PRODUCT_REFUND_APPROVED' ||
+          event.data?.type === 'SUPPLIER_WALLET_UPDATED'
         ) {
           fetchWalletData();
         }
@@ -805,15 +816,23 @@ export const SuperadminWallet: React.FC = () => {
                           {dep.payment_reference || '—'}
                         </td>
                         <td className="py-2 px-3 text-right font-mono font-bold text-[#19241D] border border-[#D9CBB8] whitespace-nowrap">
-                          {dep.total_cases.toLocaleString()} cases
+                          {dep.entry_type === 'REFUND'
+                            ? `-${Number(dep.refund_quantity || 0).toLocaleString()} btl`
+                            : `${dep.total_cases.toLocaleString()} cases`}
                         </td>
-                        <td className="py-2 px-3 text-right font-mono font-black text-[#1E3A2F] border border-[#D9CBB8] whitespace-nowrap">
-                          +৳{formatMoney(dep.deposited_amount)}
+                        <td
+                          className={`py-2 px-3 text-right font-mono font-black border border-[#D9CBB8] whitespace-nowrap ${
+                            dep.entry_type === 'REFUND' || dep.deposited_amount < 0 ? 'text-rose-700' : 'text-[#1E3A2F]'
+                          }`}
+                        >
+                          {dep.entry_type === 'REFUND' || dep.deposited_amount < 0
+                            ? `-৳${formatMoney(Math.abs(dep.deposited_amount))}`
+                            : `+৳${formatMoney(dep.deposited_amount)}`}
                         </td>
                         <td className="py-2 px-3 text-center border border-[#D9CBB8] whitespace-nowrap">
                           <span
                             className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${
-                              dep.status === 'REJECTED'
+                              dep.status === 'REJECTED' || dep.status === 'REFUNDED'
                                 ? 'bg-rose-50 text-rose-800 border-rose-200'
                                 : 'bg-[#EBF3ED] text-[#1E3A2F] border-[#B8CBBE]'
                             }`}

@@ -1774,8 +1774,8 @@ export const SuperadminSupplierManagement: React.FC = () => {
                   <span
                     className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
                       detailSupplier.is_verified
-                        ? 'bg-emerald-500/20 text-emerald-200 border-emerald-400/40'
-                        : 'bg-amber-500/20 text-amber-200 border-amber-400/40'
+                        ? 'bg-emerald-100 text-emerald-900 border-emerald-300'
+                        : 'bg-amber-100 text-amber-900 border-amber-300'
                     }`}
                   >
                     {detailSupplier.is_verified ? 'Verified' : 'Pending'}

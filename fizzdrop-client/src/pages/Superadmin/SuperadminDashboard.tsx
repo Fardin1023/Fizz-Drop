@@ -61,6 +61,9 @@ const SuperadminSupplierManagement = lazy(() =>
 const SuperadminAccessRights = lazy(() =>
   import('./SuperadminAccessRights').then((m) => ({ default: m.SuperadminAccessRights }))
 );
+const SuperadminOfficials = lazy(() =>
+  import('./SuperadminOfficials').then((m) => ({ default: m.SuperadminOfficials }))
+);
 const SuperadminSalesOfficerManagement = lazy(() =>
   import('./SuperadminSalesOfficerManagement').then((m) => ({ default: m.SuperadminSalesOfficerManagement }))
 );
@@ -119,7 +122,7 @@ export const SuperadminDashboard: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const validTabs: SuperadminTab[] = ['products', 'merchandise', 'free-stocks', 'requisitions', 'access-rights', 'suppliers', 'sales-officers', 'psr-officers', 'deliveries', 'fleet-tracker', 'logs', 'supplier-to-so', 'outlets-history', 'wallet', 'login-audit', 'tables', 'outlets', 'query'];
+  const validTabs: SuperadminTab[] = ['products', 'merchandise', 'free-stocks', 'requisitions', 'access-rights', 'officials', 'suppliers', 'sales-officers', 'psr-officers', 'deliveries', 'fleet-tracker', 'logs', 'supplier-to-so', 'outlets-history', 'wallet', 'login-audit', 'tables', 'outlets', 'query'];
   
   const pathSubTab = location.pathname.replace('/superadmin/', '').replace('/superadmin', '').trim();
   const initialTab = (pathSubTab && validTabs.includes(pathSubTab as any))
@@ -646,6 +649,7 @@ export const SuperadminDashboard: React.FC = () => {
             {activeTab === 'returned-products' && <SuperadminReturnedProducts />}
             {activeTab === 'requisitions' && <SuperadminRequisitionsHub />}
             {activeTab === 'access-rights' && <SuperadminAccessRights />}
+            {activeTab === 'officials' && <SuperadminOfficials />}
             {activeTab === 'suppliers' && <SuperadminSupplierManagement />}
             {activeTab === 'sales-officers' && <SuperadminSalesOfficerManagement />}
             {activeTab === 'psr-officers' && <SuperadminPsrManagement />}

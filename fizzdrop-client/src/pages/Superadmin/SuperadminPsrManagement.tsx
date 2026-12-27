@@ -514,13 +514,6 @@ export const SuperadminPsrManagement: React.FC = () => {
               </button>
             )}
             <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
-            <button
-              onClick={openCreateModal}
-              className="px-3.5 py-1.5 rounded-xl bg-[#0284c7] hover:bg-[#0369a1] text-white font-bold text-xs shadow-sm transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5 text-white" />
-              <span>Create New PSR Account</span>
-            </button>
           </div>
         </div>
 
@@ -875,8 +868,8 @@ export const SuperadminPsrManagement: React.FC = () => {
         )}
       </div>
 
-      {/* MODAL: CREATE / EDIT PRE-SALES OFFICER */}
-      {isModalOpen && (
+      {/* MODAL: EDIT EXISTING PRE-SALES OFFICER (Creation shifted to /psr-recruitment) */}
+      {isModalOpen && editingPsr && (
         <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
           <div className="bg-white rounded-3xl max-w-lg w-full border border-[#c4dde9] shadow-2xl overflow-hidden animate-scale-up">
             <div className="px-6 py-5 bg-gradient-to-r from-[#d6ecff] via-[#e8f4ff] to-[#f7fbff] text-[#0F172A] border-b border-[#c4dde9] flex items-center justify-between">

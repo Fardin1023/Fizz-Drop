@@ -239,6 +239,67 @@ public class SalesManagementController {
         return ResponseEntity.ok(res);
     }
 
+    // 4b. Get All 64 Area Sales Managers (ASM) along with Sales Officers (SO) under each ASM
+    @GetMapping("/asm/with-sos")
+    public ResponseEntity<Map<String, Object>> getAllAsmsWithSos() {
+        List<Map<String, Object>> asms = jdbcTemplate.queryForList(
+                "SELECT asm.id, asm.code, asm.name, asm.email, asm.phone, asm.district_id, asm.district_name, asm.division, " +
+                "asm.rsm_id, asm.target_sales, rsm.name AS rsm_name, rsm.code AS rsm_code " +
+                "FROM area_sales_managers asm " +
+                "JOIN regional_sales_managers rsm ON asm.rsm_id = rsm.id " +
+                "ORDER BY asm.division, asm.district_name"
+        );
+        List<Map<String, Object>> allSos = jdbcTemplate.queryForList(
+                "SELECT id, officer_code, name, email, phone, assigned_area, district_id, asm_id, monthly_target, status " +
+                "FROM sales_officers ORDER BY officer_code ASC"
+        );
+        Map<Long, Integer> reqSoldBySo = new HashMap<>();
+        Map<Long, Integer> psrSoldBySo = new HashMap<>();
+        try {
+            List<Map<String, Object>> reqRows = jdbcTemplate.queryForList(
+                    "SELECT sales_officer_id, COALESCE(SUM(quantity), 0) AS qty " +
+                    "FROM outlet_requisitions WHERE sales_officer_id IS NOT NULL AND requisition_code NOT LIKE 'SO-REQ-%' AND outlet_id IS NOT NULL GROUP BY sales_officer_id"
+            );
+            for (Map<String, Object> rr : reqRows) {
+                reqSoldBySo.put(((Number) rr.get("sales_officer_id")).longValue(), ((Number) rr.get("qty")).intValue());
+            }
+        } catch (Exception ignored) {}
+        try {
+            List<Map<String, Object>> psrRows = jdbcTemplate.queryForList(
+                    "SELECT sales_officer_id, COALESCE(SUM(quantity), 0) AS qty " +
+                    "FROM psr_orders WHERE sales_officer_id IS NOT NULL AND UPPER(COALESCE(status, '')) != 'CANCELLED' GROUP BY sales_officer_id"
+            );
+            for (Map<String, Object> pr : psrRows) {
+                psrSoldBySo.put(((Number) pr.get("sales_officer_id")).longValue(), ((Number) pr.get("qty")).intValue());
+            }
+        } catch (Exception ignored) {}
+
+        for (Map<String, Object> asm : asms) {
+            Long asmId = ((Number) asm.get("id")).longValue();
+            Long distId = asm.get("district_id") != null ? ((Number) asm.get("district_id")).longValue() : null;
+            List<Map<String, Object>> soList = new ArrayList<>();
+            for (Map<String, Object> so : allSos) {
+                Long soAsmId = so.get("asm_id") != null ? ((Number) so.get("asm_id")).longValue() : null;
+                Long soDistId = so.get("district_id") != null ? ((Number) so.get("district_id")).longValue() : null;
+                if ((soAsmId != null && soAsmId.equals(asmId)) || (soAsmId == null && distId != null && distId.equals(soDistId))) {
+                    Long soId = ((Number) so.get("id")).longValue();
+                    int casesSold = Math.max(reqSoldBySo.getOrDefault(soId, 0), psrSoldBySo.getOrDefault(soId, 0));
+                    Map<String, Object> soMap = new LinkedHashMap<>(so);
+                    soMap.put("cases_sold", casesSold);
+                    soList.add(soMap);
+                }
+            }
+            asm.put("so_count", soList.size());
+            asm.put("sales_officers", soList);
+        }
+
+        Map<String, Object> res = new HashMap<>();
+        res.put("success", true);
+        res.put("count", asms.size());
+        res.put("asms", asms);
+        return ResponseEntity.ok(res);
+    }
+
     // 5. ASM Dashboard: Inspects district, cities, SOs of those cities, what SO does, profit/loss, and combined report
     @GetMapping("/asm/{asmId}/dashboard")
     public ResponseEntity<Map<String, Object>> getAsmDashboard(@PathVariable Long asmId) {
@@ -352,12 +413,103 @@ public class SalesManagementController {
         List<SalesManagerReport> reports = reportRepository.findByAsmIdOrderBySubmittedAtDesc(asm.getId());
         List<Map<String, Object>> soSupplierSales = getSoSupplierSalesForAsm(asm);
 
-        // PSR Allocation / Route Replacement Requests from SOs under this ASM
-        List<PsrAllocationRequest> psrRequests = psrAllocationRequestRepository.findByAsmIdOrderByCreatedAtDesc(asm.getId());
-        if (psrRequests.isEmpty() && asm.getDistrictId() != null) {
-            psrRequests = psrAllocationRequestRepository.findByDistrictIdOrderByCreatedAtDesc(asm.getDistrictId());
+        // Fetch all PSRs under this ASM's SOs (plus unassigned pool PSRs)
+        List<Long> asmSoIds = salesOfficers.stream()
+                .map(m -> ((Number) m.get("id")).longValue())
+                .collect(Collectors.toList());
+        Set<Long> asmSoSet = new HashSet<>(asmSoIds);
+
+        // PSR Allocation / Route Replacement Requests from SOs under this ASM (by asm_id, SO membership, or district_id)
+        Map<Long, PsrAllocationRequest> mergedReqMap = new LinkedHashMap<>();
+        for (PsrAllocationRequest r : psrAllocationRequestRepository.findByAsmIdOrderByCreatedAtDesc(asm.getId())) {
+            mergedReqMap.put(r.getId(), r);
         }
-        long pendingPsrRequestsCount = psrRequests.stream().filter(r -> "PENDING".equalsIgnoreCase(r.getStatus())).count();
+        if (asm.getDistrictId() != null) {
+            for (PsrAllocationRequest r : psrAllocationRequestRepository.findByDistrictIdOrderByCreatedAtDesc(asm.getDistrictId())) {
+                if (r.getAsmId() == null || r.getAsmId().equals(asm.getId()) || (r.getSalesOfficerId() != null && asmSoSet.contains(r.getSalesOfficerId()))) {
+                    mergedReqMap.putIfAbsent(r.getId(), r);
+                }
+            }
+        }
+        for (Long soIdItem : asmSoIds) {
+            for (PsrAllocationRequest r : psrAllocationRequestRepository.findBySalesOfficerIdOrderByCreatedAtDesc(soIdItem)) {
+                mergedReqMap.putIfAbsent(r.getId(), r);
+            }
+        }
+        List<PsrAllocationRequest> rawPsrRequests = new ArrayList<>(mergedReqMap.values());
+        rawPsrRequests.sort((a, b) -> {
+            if (a.getCreatedAt() == null && b.getCreatedAt() == null) return 0;
+            if (a.getCreatedAt() == null) return 1;
+            if (b.getCreatedAt() == null) return -1;
+            return b.getCreatedAt().compareTo(a.getCreatedAt());
+        });
+        long pendingPsrRequestsCount = rawPsrRequests.stream().filter(r -> "PENDING".equalsIgnoreCase(r.getStatus())).count();
+
+        List<Map<String, Object>> districtPsrs = new ArrayList<>();
+        try {
+            districtPsrs = jdbcTemplate.queryForList(
+                    "SELECT p.id, p.psr_code, p.name, p.phone, p.email, p.status, p.sub_route, p.assigned_area, " +
+                    "p.sales_officer_id, so.name AS sales_officer_name, so.officer_code AS sales_officer_code " +
+                    "FROM pre_sales_officers p " +
+                    "LEFT JOIN sales_officers so ON p.sales_officer_id = so.id " +
+                    "ORDER BY CASE WHEN p.sales_officer_id IS NULL OR p.sales_officer_id = 0 THEN 0 ELSE 1 END, p.id DESC"
+            );
+            districtPsrs = districtPsrs.stream()
+                    .filter(p -> {
+                        Long pSoId = p.get("sales_officer_id") != null ? ((Number) p.get("sales_officer_id")).longValue() : null;
+                        return pSoId == null || pSoId == 0L || asmSoSet.contains(pSoId);
+                    })
+                    .collect(Collectors.toList());
+        } catch (Exception ignored) {}
+
+        // Enrich each PSR allocation request with live PSR counts on that SO's sub-route
+        List<Map<String, Object>> psrRequests = new ArrayList<>();
+        for (PsrAllocationRequest r : rawPsrRequests) {
+            Map<String, Object> reqMap = new HashMap<>();
+            reqMap.put("id", r.getId());
+            reqMap.put("request_code", r.getRequestCode());
+            reqMap.put("sales_officer_id", r.getSalesOfficerId());
+            reqMap.put("sales_officer_name", r.getSalesOfficerName());
+            reqMap.put("sales_officer_code", r.getSalesOfficerCode());
+            reqMap.put("district_id", r.getDistrictId());
+            reqMap.put("district_name", r.getDistrictName());
+            reqMap.put("city", r.getCity());
+            reqMap.put("assigned_area", r.getAssignedArea());
+            reqMap.put("sub_route", r.getSubRoute());
+            reqMap.put("vacated_psr_id", r.getVacatedPsrId());
+            reqMap.put("vacated_psr_name", r.getVacatedPsrName());
+            reqMap.put("asm_id", r.getAsmId());
+            reqMap.put("asm_name", r.getAsmName());
+            reqMap.put("urgency", r.getUrgency());
+            reqMap.put("so_notes", r.getSoNotes());
+            reqMap.put("status", r.getStatus());
+            reqMap.put("allocated_psr_id", r.getAllocatedPsrId());
+            reqMap.put("allocated_psr_name", r.getAllocatedPsrName());
+            reqMap.put("asm_notes", r.getAsmNotes());
+            reqMap.put("created_at", r.getCreatedAt() != null ? r.getCreatedAt().toString() : null);
+            reqMap.put("updated_at", r.getUpdatedAt() != null ? r.getUpdatedAt().toString() : null);
+            String targetSubRoute = r.getSubRoute() != null ? r.getSubRoute().trim().toLowerCase() : "";
+            Long targetSoId = r.getSalesOfficerId();
+            int subrouteActiveCount = 0;
+            int subrouteTotalCount = 0;
+            int soActiveCount = 0;
+            for (Map<String, Object> p : districtPsrs) {
+                Long pSoId = p.get("sales_officer_id") != null ? ((Number) p.get("sales_officer_id")).longValue() : null;
+                String pSub = p.get("sub_route") != null ? p.get("sub_route").toString().trim().toLowerCase() : "";
+                boolean isActive = "ACTIVE".equalsIgnoreCase(String.valueOf(p.get("status")));
+                if (targetSoId != null && pSoId != null && targetSoId.equals(pSoId) && isActive) {
+                    soActiveCount++;
+                }
+                if (!targetSubRoute.isEmpty() && pSub.equals(targetSubRoute)) {
+                    subrouteTotalCount++;
+                    if (isActive) subrouteActiveCount++;
+                }
+            }
+            reqMap.put("subroute_active_psr_count", subrouteActiveCount);
+            reqMap.put("subroute_total_psr_count", subrouteTotalCount);
+            reqMap.put("so_active_psr_count", soActiveCount);
+            psrRequests.add(reqMap);
+        }
 
         Map<String, Object> res = new HashMap<>();
         res.put("success", true);
@@ -371,6 +523,7 @@ public class SalesManagementController {
         res.put("so_supplier_sales", soSupplierSales);
         res.put("reports", reports);
         res.put("psr_requests", psrRequests);
+        res.put("district_psrs", districtPsrs);
         res.put("pending_psr_requests_count", pendingPsrRequestsCount);
         return ResponseEntity.ok(res);
     }
@@ -493,6 +646,12 @@ public class SalesManagementController {
         AreaSalesManager asm = asmOpt.get();
 
         List<PreSalesOfficer> allPsrs = psrRepository.findAll();
+        allPsrs.sort((a, b) -> {
+            boolean aFree = a.getSalesOfficerId() == null || a.getSalesOfficerId() == 0L;
+            boolean bFree = b.getSalesOfficerId() == null || b.getSalesOfficerId() == 0L;
+            if (aFree != bFree) return aFree ? -1 : 1;
+            return Long.compare(b.getId() != null ? b.getId() : 0L, a.getId() != null ? a.getId() : 0L);
+        });
         List<Map<String, Object>> result = new ArrayList<>();
         for (PreSalesOfficer p : allPsrs) {
             result.add(Map.of(
@@ -568,22 +727,28 @@ public class SalesManagementController {
             ));
         }
 
+        // Resolve target sub-route (use ASM's selected sub_route if provided, else the requested sub_route)
+        String allocatedSubRoute = (req.containsKey("sub_route") && req.get("sub_route") != null && !req.get("sub_route").toString().trim().isEmpty())
+                ? req.get("sub_route").toString().trim()
+                : pReq.getSubRoute();
+
         // Allocate this PSR to the SO and route
         psr.setSalesOfficerId(pReq.getSalesOfficerId());
-        psr.setSubRoute(pReq.getSubRoute());
+        psr.setSubRoute(allocatedSubRoute);
         psr.setAssignedArea(pReq.getAssignedArea() != null ? pReq.getAssignedArea() : psr.getAssignedArea());
         psr.setStatus("ACTIVE");
-        psr.setNotes((psr.getNotes() != null ? psr.getNotes() + " | " : "") + "[Allocated to SO " + pReq.getSalesOfficerName() + " on route '" + pReq.getSubRoute() + "' by ASM on " + LocalDateTime.now() + "]");
+        psr.setNotes((psr.getNotes() != null ? psr.getNotes() + " | " : "") + "[Allocated to SO " + pReq.getSalesOfficerName() + " on route '" + allocatedSubRoute + "' by ASM on " + LocalDateTime.now() + "]");
         psrRepository.save(psr);
 
         // Update outlets on this sub-route to link to this allocated PSR
         try {
-            jdbcTemplate.update("UPDATE outlets SET assigned_psr_id = ? WHERE sub_route = ?", psr.getId(), pReq.getSubRoute());
+            jdbcTemplate.update("UPDATE outlets SET assigned_psr_id = ? WHERE sub_route = ?", psr.getId(), allocatedSubRoute);
         } catch (Exception ignored) {}
 
         // Update the requisition record
         String asmNotes = req.containsKey("asm_notes") && req.get("asm_notes") != null
                 ? req.get("asm_notes").toString().trim() : "Approved by Area Sales Manager";
+        pReq.setSubRoute(allocatedSubRoute);
         pReq.setStatus("APPROVED");
         pReq.setAllocatedPsrId(psr.getId());
         pReq.setAllocatedPsrName(psr.getName() + " (" + psr.getPsrCode() + ")");
@@ -597,12 +762,12 @@ public class SalesManagementController {
             if (so != null) {
                 AppNotification notif = new AppNotification();
                 notif.setRecipientRole("SALES_OFFICER");
-                notif.setRecipientUserId(so.getUserId() != null ? so.getUserId() : so.getId());
+                notif.setRecipientUserId(so.getUserId() != null ? so.getUserId() : 100L + so.getId());
                 notif.setReferenceId(pReq.getId());
                 notif.setReferenceCode(pReq.getRequestCode());
                 notif.setType("PSR_REQUISITION_APPROVED");
-                notif.setTitle("PSR Requisition Approved: " + pReq.getSubRoute());
-                notif.setMessage("ASM approved your request and deployed PSR " + psr.getName() + " (" + psr.getPsrCode() + ") to route '" + pReq.getSubRoute() + "'. The route is now active!");
+                notif.setTitle("PSR Requisition Accepted: " + pReq.getSubRoute());
+                notif.setMessage("ASM accepted your request and allocated PSR " + psr.getName() + " (" + psr.getPsrCode() + ") to sub-route '" + pReq.getSubRoute() + "'.");
                 notif.setIsRead(false);
                 notif.setCreatedAt(LocalDateTime.now());
                 notificationRepository.save(notif);
@@ -1119,5 +1284,198 @@ public class SalesManagementController {
                 "ORDER BY total_cases_demanded DESC, p.brand ASC",
                 division
         );
+    }
+
+    private void ensureRecruitmentTable() {
+        jdbcTemplate.execute(
+                "CREATE TABLE IF NOT EXISTS psr_recruitment_requests (" +
+                "id NUMBER(19) GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY, " +
+                "request_code VARCHAR2(60) NOT NULL UNIQUE, " +
+                "asm_id NUMBER(19) NOT NULL, " +
+                "asm_code VARCHAR2(60), " +
+                "asm_name VARCHAR2(150), " +
+                "district_id NUMBER(19), " +
+                "district_name VARCHAR2(120), " +
+                "division VARCHAR2(120), " +
+                "requested_count NUMBER(10) DEFAULT 1 NOT NULL, " +
+                "target_area VARCHAR2(200), " +
+                "notes VARCHAR2(1000), " +
+                "status VARCHAR2(30) DEFAULT 'PENDING' NOT NULL, " +
+                "assigned_psr_id NUMBER(19), " +
+                "assigned_psr_code VARCHAR2(60), " +
+                "assigned_psr_name VARCHAR2(150), " +
+                "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL, " +
+                "fulfilled_at TIMESTAMP)"
+        );
+    }
+
+    @PostMapping("/asm/{asmId}/recruitment-requests")
+    @Transactional
+    public ResponseEntity<Map<String, Object>> createPsrRecruitmentRequest(
+            @PathVariable Long asmId,
+            @RequestBody Map<String, Object> body) {
+        ensureRecruitmentTable();
+        List<Map<String, Object>> asmRows = jdbcTemplate.queryForList(
+                "SELECT a.id, a.asm_code, a.full_name, a.district_id, d.name AS district_name, d.division " +
+                "FROM area_sales_managers a LEFT JOIN districts d ON a.district_id = d.id WHERE a.id = ?",
+                asmId
+        );
+        if (asmRows.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "ASM not found"));
+        }
+        Map<String, Object> asm = asmRows.get(0);
+        int requestedCount = 1;
+        if (body.get("requestedCount") != null) {
+            try {
+                requestedCount = Math.max(1, Integer.parseInt(String.valueOf(body.get("requestedCount"))));
+            } catch (NumberFormatException ignored) {}
+        }
+        String targetArea = body.get("targetArea") != null ? String.valueOf(body.get("targetArea")).trim() : "";
+        String notes = body.get("notes") != null ? String.valueOf(body.get("notes")).trim() : "";
+        String requestCode = "PSR-REQ-" + System.currentTimeMillis() % 1000000;
+
+        jdbcTemplate.update(
+                "INSERT INTO psr_recruitment_requests (request_code, asm_id, asm_code, asm_name, district_id, district_name, division, requested_count, target_area, notes, status) " +
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDING')",
+                requestCode,
+                asmId,
+                asm.get("asm_code"),
+                asm.get("full_name"),
+                asm.get("district_id"),
+                asm.get("district_name"),
+                asm.get("division"),
+                requestedCount,
+                targetArea.isEmpty() ? null : targetArea,
+                notes.isEmpty() ? null : notes
+        );
+
+        List<Map<String, Object>> created = jdbcTemplate.queryForList(
+                "SELECT * FROM psr_recruitment_requests WHERE request_code = ?",
+                requestCode
+        );
+        return ResponseEntity.ok(created.isEmpty() ? Map.of("requestCode", requestCode, "status", "PENDING") : created.get(0));
+    }
+
+    @GetMapping("/asm/{asmId}/recruitment-requests")
+    public List<Map<String, Object>> getAsmRecruitmentRequests(@PathVariable Long asmId) {
+        ensureRecruitmentTable();
+        return jdbcTemplate.queryForList(
+                "SELECT r.*, p.name AS live_psr_name, p.psr_code AS live_psr_code, p.phone AS live_psr_phone, p.sub_route AS live_psr_route, p.sales_officer_id AS live_psr_so_id " +
+                "FROM psr_recruitment_requests r " +
+                "LEFT JOIN pre_sales_officers p ON r.assigned_psr_id = p.id " +
+                "WHERE r.asm_id = ? ORDER BY r.created_at DESC, r.id DESC",
+                asmId
+        );
+    }
+
+    @GetMapping("/psr-recruitment/requests")
+    public List<Map<String, Object>> getAllPsrRecruitmentRequests() {
+        ensureRecruitmentTable();
+        return jdbcTemplate.queryForList(
+                "SELECT r.*, p.name AS live_psr_name, p.psr_code AS live_psr_code, p.phone AS live_psr_phone, p.sub_route AS live_psr_route " +
+                "FROM psr_recruitment_requests r " +
+                "LEFT JOIN pre_sales_officers p ON r.assigned_psr_id = p.id " +
+                "ORDER BY CASE WHEN r.status = 'PENDING' THEN 0 ELSE 1 END, r.created_at DESC, r.id DESC"
+        );
+    }
+
+    @PostMapping("/psr-recruitment/requests/{requestId}/fulfill")
+    @Transactional
+    public ResponseEntity<Map<String, Object>> fulfillPsrRecruitmentRequest(
+            @PathVariable Long requestId,
+            @RequestBody Map<String, Object> body) {
+        ensureRecruitmentTable();
+        Long psrId = body.get("psrId") != null ? Long.parseLong(String.valueOf(body.get("psrId"))) : null;
+        String psrCode = body.get("psrCode") != null ? String.valueOf(body.get("psrCode")) : null;
+        String psrName = body.get("psrName") != null ? String.valueOf(body.get("psrName")) : null;
+
+        int updated = jdbcTemplate.update(
+                "UPDATE psr_recruitment_requests SET status = 'FULFILLED', assigned_psr_id = ?, assigned_psr_code = ?, assigned_psr_name = ?, fulfilled_at = CURRENT_TIMESTAMP WHERE id = ?",
+                psrId, psrCode, psrName, requestId
+        );
+        if (updated == 0) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Recruitment request not found"));
+        }
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "SELECT * FROM psr_recruitment_requests WHERE id = ?",
+                requestId
+        );
+        return ResponseEntity.ok(rows.isEmpty() ? Map.of("status", "FULFILLED") : rows.get(0));
+    }
+
+    @PostMapping("/asm/psrs/{psrId}/toggle-status")
+    @Transactional
+    public ResponseEntity<?> togglePsrStatusByAsm(
+            @PathVariable Long psrId,
+            @RequestBody(required = false) Map<String, Object> body) {
+        Optional<PreSalesOfficer> psrOpt = psrRepository.findById(psrId);
+        if (psrOpt.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "PSR not found: " + psrId));
+        }
+        PreSalesOfficer psr = psrOpt.get();
+        String nextStatus = (body != null && body.get("status") != null)
+                ? String.valueOf(body.get("status")).trim().toUpperCase()
+                : ("ACTIVE".equalsIgnoreCase(psr.getStatus()) ? "INACTIVE" : "ACTIVE");
+        if (!"ACTIVE".equals(nextStatus) && !"INACTIVE".equals(nextStatus)) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Invalid status. Must be ACTIVE or INACTIVE."));
+        }
+        psr.setStatus(nextStatus);
+        psr.setUpdatedAt(LocalDateTime.now());
+        psrRepository.save(psr);
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "message", "PSR " + psr.getName() + " (" + psr.getPsrCode() + ") is now " + nextStatus + ".",
+                "id", psr.getId(),
+                "status", psr.getStatus()
+        ));
+    }
+
+    @PostMapping("/asm/psrs/{psrId}/reallocate")
+    @Transactional
+    public ResponseEntity<?> reallocatePsrByAsm(
+            @PathVariable Long psrId,
+            @RequestBody Map<String, Object> body) {
+        Optional<PreSalesOfficer> psrOpt = psrRepository.findById(psrId);
+        if (psrOpt.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "PSR not found: " + psrId));
+        }
+        if (body.get("sales_officer_id") == null || String.valueOf(body.get("sales_officer_id")).isBlank()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Please select a target Sales Officer."));
+        }
+        Long targetSoId = Long.parseLong(String.valueOf(body.get("sales_officer_id")));
+        List<Map<String, Object>> soRows = jdbcTemplate.queryForList(
+                "SELECT id, name, officer_code, assigned_area FROM sales_officers WHERE id = ?",
+                targetSoId
+        );
+        if (soRows.isEmpty()) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("error", "Sales Officer not found: " + targetSoId));
+        }
+        Map<String, Object> targetSo = soRows.get(0);
+        String targetSubRoute = body.get("sub_route") != null ? String.valueOf(body.get("sub_route")).trim() : "";
+        if (targetSubRoute.isEmpty()) {
+            return ResponseEntity.badRequest().body(Map.of("error", "Please enter a sub-route for reallocation."));
+        }
+        String targetArea = (body.get("assigned_area") != null && !String.valueOf(body.get("assigned_area")).trim().isEmpty())
+                ? String.valueOf(body.get("assigned_area")).trim()
+                : (targetSo.get("assigned_area") != null ? String.valueOf(targetSo.get("assigned_area")) : "Assigned Territory");
+
+        PreSalesOfficer psr = psrOpt.get();
+        psr.setSalesOfficerId(targetSoId);
+        psr.setSubRoute(targetSubRoute);
+        psr.setAssignedArea(targetArea);
+        psr.setStatus("ACTIVE");
+        psr.setUpdatedAt(LocalDateTime.now());
+        psr.setNotes((psr.getNotes() != null ? psr.getNotes() + " | " : "")
+                + "[Reallocated by ASM to SO " + targetSo.get("name") + " (" + targetSo.get("officer_code") + ") on sub-route '" + targetSubRoute + "' at " + LocalDateTime.now() + "]");
+        psrRepository.save(psr);
+
+        try {
+            jdbcTemplate.update("UPDATE outlets SET assigned_psr_id = ? WHERE LOWER(TRIM(sub_route)) = LOWER(TRIM(?))", psr.getId(), targetSubRoute);
+        } catch (Exception ignored) {}
+
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "message", "PSR " + psr.getName() + " (" + psr.getPsrCode() + ") reallocated to " + targetSo.get("name") + " on sub-route '" + targetSubRoute + "'."
+        ));
     }
 }

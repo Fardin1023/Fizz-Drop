@@ -2115,46 +2115,8 @@ export const DeliveryFleetMap: React.FC<DeliveryFleetMapProps> = ({
 
   return (
     <div className="space-y-4">
-      {/* 1. UNIFIED MAP HEADER & MULTI-VEHICLE TABS */}
+      {/* 1. MULTI-VEHICLE TABS & DISTRICT DEPOT SWITCHER */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 bg-white p-4 rounded-3xl border border-slate-200 shadow-xs">
-        <div className="flex items-center gap-3">
-          <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-cyan-500 text-white flex items-center justify-center shadow-md shadow-blue-500/20 shrink-0">
-            <Navigation className="w-6 h-6 animate-pulse" />
-          </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h3 className="font-oswald text-lg font-bold uppercase tracking-wide text-slate-900">
-                {currentSalesOfficer
-                  ? `${currentSalesOfficer.name || 'Sales Officer'} • ${currentSalesOfficer.assigned_area || ''} Fleet & Outlets`
-                  : effectiveSupplier
-                    ? `${effectiveSupplier.business_name} • Fleet & Depot Telemetry`
-                    : 'Live OpenStreetMap Fleet Telemetry'}
-              </h3>
-              <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold font-mono flex items-center gap-1 ${
-                hasActiveOrders
-                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                  : 'bg-slate-100 text-slate-700 border border-slate-200'
-              }`}>
-                <span className={`w-2 h-2 rounded-full ${hasActiveOrders ? 'bg-emerald-500 animate-ping' : 'bg-slate-400'}`} />
-                {hasActiveOrders
-                  ? 'LIVE GPS SYNC'
-                  : (currentSalesOfficer
-                      ? 'TERRITORY ACTIVE • NEARBY OUTLETS'
-                      : (effectiveSupplier ? 'DEPOT READY • OUTLETS STANDBY' : 'ORDERS COMPLETED • DEPOT & OUTLETS VIEW'))}
-              </span>
-            </div>
-            <p className="text-xs text-slate-500">
-              {currentSalesOfficer
-                ? `Monitoring delivery fleet, assigned ${currentSalesOfficer.assigned_area || ''} area depot and nearby retail outlets (${outletsToDisplay.length} in jurisdiction).`
-                : effectiveSupplier
-                  ? `Monitoring delivery fleet and logistics fulfillment for ${selectedDepot?.districtName || districtDepots[0]?.districtName || 'Regional'} depot: ${selectedDepot?.depotAddress || districtDepots[0]?.depotAddress || ''}`
-                  : (hasActiveOrders
-                      ? 'Real-time route telemetry and checkpoint progression along sub-routes powered by OpenStreetMap API.'
-                      : 'All delivery orders are completed. Delivery routes cleared; displaying central depot hub and retail outlet locations.')}
-            </p>
-          </div>
-        </div>
-
         {/* Multi-Vehicle Merged Fleet Selector Tabs & District Depot Switcher */}
         <div className="flex flex-wrap items-center gap-2 overflow-x-auto pb-1 lg:pb-0">
           {/* Sales Officer Scoped Territory Badge */}

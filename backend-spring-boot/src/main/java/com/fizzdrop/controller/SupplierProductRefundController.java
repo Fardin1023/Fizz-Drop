@@ -133,22 +133,27 @@ public class SupplierProductRefundController {
             String reason = body.get("reason") != null ? body.get("reason").toString().trim() : "";
 
             if (refundQty <= 0) {
-                return ResponseEntity.badRequest().body(ApiResponse.fail("Refund quantity must be at least 1 case."));
+                return ResponseEntity.badRequest().body(ApiResponse.fail("Refund quantity must be at least 1 bottle."));
             }
             if (reason.isEmpty()) {
                 return ResponseEntity.badRequest().body(ApiResponse.fail("Please provide proper reasoning for this refund request."));
             }
 
             Product product = productRepository.findById(productId).orElse(null);
+            int bpc = (product != null && product.getBottlesPerCase() != null && product.getBottlesPerCase() > 0)
+                    ? product.getBottlesPerCase()
+                    : 24;
             Long districtId = sp.getPrimaryDistrictId() != null ? sp.getPrimaryDistrictId() : 1L;
             DistrictInventory inv = districtInventoryRepository.findByDistrictIdAndProductId(districtId, productId).orElse(null);
-            int liveStock = (inv != null && inv.getCurrentStock() != null) ? inv.getCurrentStock() : 0;
+            int liveStock = (inv != null)
+                    ? (inv.getCurrentStock() != null ? inv.getCurrentStock() : 0) * bpc + inv.getLooseBottles()
+                    : 0;
             int reportedStock = body.get("current_stock") != null ? Integer.parseInt(body.get("current_stock").toString()) : liveStock;
             int effectiveStock = Math.max(liveStock, reportedStock);
 
             if (refundQty > effectiveStock) {
                 return ResponseEntity.badRequest().body(
-                    ApiResponse.fail("Requested refund quantity (" + refundQty + " cases) exceeds your current depot stock (" + effectiveStock + " cases).")
+                    ApiResponse.fail("Requested refund quantity (" + refundQty + " bottles) exceeds your current depot stock (" + effectiveStock + " bottles).")
                 );
             }
 
@@ -157,7 +162,7 @@ public class SupplierProductRefundController {
                 try { unitRate = new BigDecimal(body.get("unit_rate").toString()); } catch (Exception ignored) {}
             }
             if (unitRate.compareTo(BigDecimal.ZERO) <= 0 && product != null && product.getBasePrice() != null) {
-                unitRate = product.getBasePrice();
+                unitRate = product.getBasePrice().divide(BigDecimal.valueOf(bpc), 2, RoundingMode.HALF_UP);
             }
             unitRate = unitRate.setScale(2, RoundingMode.HALF_UP);
             BigDecimal refundAmount = unitRate.multiply(BigDecimal.valueOf(refundQty)).setScale(2, RoundingMode.HALF_UP);
@@ -178,7 +183,10 @@ public class SupplierProductRefundController {
                 try { ozTotal = Double.parseDouble(body.get("quantity_oz").toString()); } catch (Exception ignored) {}
             }
             if (ozTotal <= 0) {
-                ozTotal = parseOuncesPerCase(sizeVolume, packaging) * refundQty;
+                double perCaseOz = parseOuncesPerCase(sizeVolume, packaging);
+                int unitsPerCase = (product != null && product.getBottlesPerCase() != null && product.getBottlesPerCase() > 0)
+                        ? product.getBottlesPerCase() : 24;
+                ozTotal = (perCaseOz / unitsPerCase) * refundQty;
             }
             BigDecimal quantityOz = BigDecimal.valueOf(ozTotal).setScale(2, RoundingMode.HALF_UP);
 
@@ -199,8 +207,8 @@ public class SupplierProductRefundController {
                 AppNotification saNotif = new AppNotification();
                 saNotif.setRecipientRole("SUPERADMIN");
                 saNotif.setRecipientUserId(1L);
-                saNotif.setTitle("Supplier Product Refund Request (" + refundQty + " cs)");
-                saNotif.setMessage(supName + " requested a refund of " + refundQty + " cases of " + productName +
+                saNotif.setTitle("Supplier Product Refund Request (" + refundQty + " btl)");
+                saNotif.setMessage(supName + " requested a refund of " + refundQty + " bottles of " + productName +
                         " (৳" + String.format(Locale.US, "%.2f", refundAmount.doubleValue()) + "). Reason: " + reason);
                 saNotif.setType("SUPPLIER_PRODUCT_REFUND");
                 saNotif.setReferenceCode(refundCode);
@@ -289,30 +297,49 @@ public class SupplierProductRefundController {
                 : BigDecimal.ZERO;
 
         if ("APPROVE".equals(decision)) {
-            // 1. Deduct requested product quantity from supplier's depot stock (district_inventory)
-            int updSup = jdbcTemplate.update(
-                "UPDATE district_inventory SET current_stock = GREATEST(COALESCE(current_stock, 0) - ?, 0) WHERE district_id = ? AND product_id = ?",
-                refundQty, districtId, productId
+            int bpc = productRepository.findById(productId)
+                    .map(p -> p.getBottlesPerCase() != null && p.getBottlesPerCase() > 0 ? p.getBottlesPerCase() : 24)
+                    .orElse(24);
+
+            // 1. Deduct requested bottles from supplier's depot stock (district_inventory)
+            List<Map<String, Object>> distRows = jdbcTemplate.queryForList(
+                "SELECT id, COALESCE(current_stock, 0) AS current_stock, COALESCE(loose_bottles, 0) AS loose_bottles " +
+                "FROM district_inventory WHERE district_id = ? AND product_id = ?",
+                districtId, productId
             );
-            if (updSup == 0) {
+            if (distRows.isEmpty()) {
+                distRows = jdbcTemplate.queryForList(
+                    "SELECT id, COALESCE(current_stock, 0) AS current_stock, COALESCE(loose_bottles, 0) AS loose_bottles " +
+                    "FROM district_inventory WHERE product_id = ?",
+                    productId
+                );
+            }
+            if (!distRows.isEmpty()) {
+                Long invId = ((Number) distRows.get(0).get("id")).longValue();
+                int curCases = ((Number) distRows.get(0).get("current_stock")).intValue();
+                int curLoose = ((Number) distRows.get(0).get("loose_bottles")).intValue();
+                long totalBottles = Math.max(0L, (long) curCases * bpc + curLoose - refundQty);
                 jdbcTemplate.update(
-                    "UPDATE district_inventory SET current_stock = GREATEST(COALESCE(current_stock, 0) - ?, 0) WHERE product_id = ?",
-                    refundQty, productId
+                    "UPDATE district_inventory SET current_stock = ?, loose_bottles = ? WHERE id = ?",
+                    (int) (totalBottles / bpc), (int) (totalBottles % bpc), invId
                 );
             }
 
-            // 2. Keep refunded product count in Superadmin's central stock (central_inventory)
-            int updCentral = jdbcTemplate.update(
-                "UPDATE central_inventory SET available_stock = COALESCE(available_stock, 0) + ?, updated_at = CURRENT_TIMESTAMP WHERE product_id = ?",
-                refundQty, productId
-            );
-            if (updCentral == 0) {
-                try {
-                    jdbcTemplate.update(
-                        "INSERT INTO central_inventory (product_id, available_stock, reserved_stock, updated_at) VALUES (?, ?, 0, CURRENT_TIMESTAMP)",
-                        productId, refundQty
-                    );
-                } catch (Exception ignored) {}
+            // 2. Keep refunded product whole cases in Superadmin's central stock (central_inventory)
+            int centralCases = refundQty / bpc;
+            if (centralCases > 0) {
+                int updCentral = jdbcTemplate.update(
+                    "UPDATE central_inventory SET available_stock = COALESCE(available_stock, 0) + ?, updated_at = CURRENT_TIMESTAMP WHERE product_id = ?",
+                    centralCases, productId
+                );
+                if (updCentral == 0) {
+                    try {
+                        jdbcTemplate.update(
+                            "INSERT INTO central_inventory (product_id, available_stock, reserved_stock, updated_at) VALUES (?, ?, 0, CURRENT_TIMESTAMP)",
+                            productId, centralCases
+                        );
+                    } catch (Exception ignored) {}
+                }
             }
             ProductController.invalidateCatalogCache();
 
@@ -366,14 +393,14 @@ public class SupplierProductRefundController {
                         "INSERT INTO supplier_transactions (transaction_code, supplier_id, reference_code, type, entry_type, amount, payment_method, description, status, created_at) " +
                         "VALUES (?, ?, ?, 'PRODUCT_REFUND', 'CREDIT', ?, 'SUPERADMIN_REFUND', ?, 'COMPLETED', CURRENT_TIMESTAMP)",
                         txCode, supplierId, refundCode, refundAmount,
-                        "Product refund approved by Superadmin for " + refundQty + " cases of " + productName + " (" + refundCode + "). Credited: +৳" + String.format(Locale.US, "%.2f", refundAmount.doubleValue())
+                        "Product refund approved by Superadmin for " + refundQty + " bottles of " + productName + " (" + refundCode + "). Credited: +৳" + String.format(Locale.US, "%.2f", refundAmount.doubleValue())
                     );
                 } catch (Exception ignored) {}
             }
 
             // 4. Mark refund request APPROVED
             String finalRemarks = remarks.isEmpty()
-                    ? "Refund approved & " + refundQty + " cases returned to Superadmin central stock"
+                    ? "Refund approved & " + refundQty + " bottles returned to Superadmin central stock"
                     : remarks;
             jdbcTemplate.update(
                 "UPDATE supplier_product_refunds SET status = 'APPROVED', superadmin_remarks = ?, decided_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP WHERE id = ?",

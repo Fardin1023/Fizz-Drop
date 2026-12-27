@@ -110,8 +110,13 @@ export const OutletDashboard: React.FC = () => {
   };
 
   const openOutletRefundModal = (p: OutletProductItem) => {
+    const bpc = Number((p as any).bottles_per_case || 24);
+    const totalBottles = Number(
+      (p as any).total_bottles ??
+        (Number(p.stock_quantity || 0) * bpc + Number((p as any).loose_bottles || 0))
+    );
     setRefundProduct(p);
-    setRefundQtyInput(Number(p.stock_quantity || 0) > 0 ? 1 : 0);
+    setRefundQtyInput(totalBottles > 0 ? 1 : 0);
     setRefundReasonInput('');
     setRefundError(null);
   };
@@ -119,13 +124,17 @@ export const OutletDashboard: React.FC = () => {
   const handleSubmitOutletRefund = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!refundProduct) return;
-    const currentStock = Number(refundProduct.stock_quantity || 0);
+    const bpc = Number((refundProduct as any).bottles_per_case || 24);
+    const currentBottles = Number(
+      (refundProduct as any).total_bottles ??
+        (Number(refundProduct.stock_quantity || 0) * bpc + Number((refundProduct as any).loose_bottles || 0))
+    );
     if (refundQtyInput <= 0) {
-      setRefundError('Please enter at least 1 unit to refund.');
+      setRefundError('Please enter at least 1 bottle to refund.');
       return;
     }
-    if (refundQtyInput > currentStock) {
-      setRefundError(`Refund quantity cannot exceed current shelf stock (${currentStock}).`);
+    if (refundQtyInput > currentBottles) {
+      setRefundError(`Refund quantity cannot exceed current shelf stock (${currentBottles} bottles).`);
       return;
     }
     if (!refundReasonInput.trim()) {
@@ -136,7 +145,8 @@ export const OutletDashboard: React.FC = () => {
     setRefundError(null);
     try {
       const targetOutletId = Number(outlet?.outlet_id || activeOutletId);
-      const unitRate = Number(refundProduct.outlet_price || refundProduct.base_price || 0);
+      const caseRate = Number(refundProduct.outlet_price || refundProduct.base_price || 0);
+      const unitRate = Number((caseRate / bpc).toFixed(2));
       const res = await fetch('http://localhost:8080/api/v1/outlet/product-refunds', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -146,7 +156,7 @@ export const OutletDashboard: React.FC = () => {
           product_name: `${refundProduct.brand} ${refundProduct.flavor_variant}`.trim(),
           product_category: refundProduct.brand,
           size_volume: refundProduct.size_volume,
-          current_stock: currentStock,
+          current_stock: currentBottles,
           refund_quantity: refundQtyInput,
           unit_rate: unitRate,
           reason: refundReasonInput.trim(),
@@ -1287,8 +1297,9 @@ export const OutletDashboard: React.FC = () => {
                 ) : (
                   <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
                     {filteredProducts.map((p) => {
-                      const isLow = p.stock_quantity > 0 && p.stock_quantity <= 15;
-                      const isZero = p.stock_quantity === 0;
+                      const looseBottles = Number((p as any).loose_bottles || 0);
+                      const isLow = (p.stock_quantity > 0 || looseBottles > 0) && p.stock_quantity <= 15;
+                      const isZero = p.stock_quantity === 0 && looseBottles === 0;
 
                       return (
                         <div
@@ -1337,19 +1348,41 @@ export const OutletDashboard: React.FC = () => {
                           </div>
 
                           {/* Live Shelf Quantity Display */}
-                          <div className="mt-4 p-3 rounded-2xl bg-[#FAF4EB] border border-[#E2C799]/60 flex items-center justify-between">
+                          <div className="mt-4 p-3 rounded-2xl bg-[#FAF4EB] border border-[#E2C799]/60 flex items-center justify-between gap-2">
                             <span className="text-xs font-bold text-[#6B5440] uppercase tracking-wider">
                               Shelf Stock:
                             </span>
-                            <div className="flex items-baseline gap-1">
-                              <span
-                                className={`text-xl font-black font-mono ${
-                                  isZero ? 'text-[#B91C1C]' : isLow ? 'text-[#B45309]' : 'text-[#2D2319]'
-                                }`}
-                              >
-                                {p.stock_quantity}
-                              </span>
-                              <span className="text-xs text-[#6B5440] font-medium">units</span>
+                            <div className="text-right">
+                              {(() => {
+                                const bpc = Number((p as any).bottles_per_case || 24);
+                                const totalBottles =
+                                  (p as any).total_bottles !== undefined
+                                    ? Number((p as any).total_bottles)
+                                    : p.stock_quantity * bpc + looseBottles;
+                                return (
+                                  <>
+                                    <div className="flex items-baseline justify-end gap-1.5">
+                                      <span
+                                        className={`text-xl font-black font-mono ${
+                                          isZero ? 'text-[#B91C1C]' : isLow ? 'text-[#B45309]' : 'text-[#2D2319]'
+                                        }`}
+                                      >
+                                        {totalBottles.toLocaleString()}
+                                      </span>
+                                      <span className="text-xs text-[#6B5440] font-medium">
+                                        {totalBottles === 1 ? 'bottle' : 'bottles'}
+                                      </span>
+                                    </div>
+                                    {(p.stock_quantity > 0 || looseBottles > 0) && (
+                                      <div className="text-[10px] font-mono text-[#6B5440] mt-0.5">
+                                        {p.stock_quantity > 0
+                                          ? `${p.stock_quantity} ${p.stock_quantity === 1 ? 'case' : 'cases'}${looseBottles > 0 ? ` + ${looseBottles} free btl` : ''}`
+                                          : `${looseBottles} free ${looseBottles === 1 ? 'bottle' : 'bottles'}`}
+                                      </div>
+                                    )}
+                                  </>
+                                );
+                              })()}
                             </div>
                           </div>
 
@@ -2614,26 +2647,36 @@ export const OutletDashboard: React.FC = () => {
                 </div>
               )}
 
+              {(() => {
+                const bpc = Number((refundProduct as any).bottles_per_case || 24);
+                const currentBottles = Number(
+                  (refundProduct as any).total_bottles ??
+                    (Number(refundProduct.stock_quantity || 0) * bpc + Number((refundProduct as any).loose_bottles || 0))
+                );
+                const caseRate = Number(refundProduct.outlet_price || refundProduct.base_price || 0);
+                const bottleRate = Number((caseRate / bpc).toFixed(2));
+                return (
+                  <>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-[11px] font-semibold text-[#6B5440] mb-1">
-                    Current Product Count
+                    Current Product Count (Bottles)
                   </label>
                   <input
                     type="number"
                     readOnly
-                    value={Number(refundProduct.stock_quantity || 0)}
+                    value={currentBottles}
                     className="w-full px-3 py-2 rounded-xl border border-[#E2C799]/60 bg-[#FAF4EB] font-mono font-bold text-[#6B5440] cursor-not-allowed focus:outline-none"
                   />
                 </div>
                 <div>
                   <label className="block text-[11px] font-semibold text-[#6B5440] mb-1">
-                    Quantity to Refund *
+                    Bottles to Refund *
                   </label>
                   <input
                     type="number"
                     min={1}
-                    max={Math.max(1, Number(refundProduct.stock_quantity || 0))}
+                    max={Math.max(1, currentBottles)}
                     value={refundQtyInput}
                     onChange={(e) => setRefundQtyInput(Math.max(1, parseInt(e.target.value, 10) || 0))}
                     required
@@ -2644,24 +2687,24 @@ export const OutletDashboard: React.FC = () => {
 
               <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between">
                 <div>
-                  <div className="text-[10px] font-bold uppercase text-emerald-700">Rate per Unit</div>
+                  <div className="text-[10px] font-bold uppercase text-emerald-700">Rate per Bottle</div>
                   <div className="font-mono font-bold text-slate-900">
-                    ৳{Number(refundProduct.outlet_price || refundProduct.base_price || 0).toFixed(2)}
+                    ৳{bottleRate.toFixed(2)}
                   </div>
                 </div>
                 <div className="text-right">
                   <div className="text-[10px] font-bold uppercase text-emerald-700">Estimated Refund Amount</div>
                   <div className="font-mono font-black text-base text-emerald-800">
-                    ৳{(
-                      (Number(refundQtyInput) || 0) *
-                      Number(refundProduct.outlet_price || refundProduct.base_price || 0)
-                    ).toLocaleString('en-US', {
+                    ৳{((Number(refundQtyInput) || 0) * bottleRate).toLocaleString('en-US', {
                       minimumFractionDigits: 2,
                       maximumFractionDigits: 2,
                     })}
                   </div>
                 </div>
               </div>
+                  </>
+                );
+              })()}
 
               <div>
                 <label className="block text-[11px] font-semibold text-[#6B5440] mb-1">

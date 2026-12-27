@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import asmLogo from '../../assets/img/asm-logo.jpg';
 
-export type AsmTab = 'officers' | 'so-log' | 'demands' | 'reports' | 'psr-requests' | 'fleet-map';
+export type AsmTab = 'officers' | 'so-log' | 'demands' | 'reports' | 'psr-requests' | 'psr-roster' | 'fleet-map';
 
 interface AsmSidebarNavProps {
   activeTab: AsmTab;
@@ -32,6 +32,7 @@ interface AsmSidebarNavProps {
     reports: number;
     psrRequests: number;
     pendingPsr: number;
+    psrRoster?: number;
   };
   onOpenSubmitReport: () => void;
   onLogout: () => void;
@@ -72,6 +73,7 @@ export const AsmSidebarNav: React.FC<AsmSidebarNavProps> = ({
       badge: counts.psrRequests,
       pendingBadge: counts.pendingPsr,
     },
+    { id: 'psr-roster', label: 'PSR Roster', icon: Users, badge: counts.psrRoster },
     { id: 'fleet-map', label: 'District Map & Fleet', icon: Navigation },
   ];
 

@@ -102,7 +102,24 @@ export const getNotificationDestination = (
   }
 
   // 2. SALES OFFICER PORTAL (/sales-officer)
+  if (role === 'ASM') {
+    return {
+      path: '/sales-management/asm',
+      tab: 'psr-requests',
+      label: 'PSR Route Requisitions',
+      fullUrl: '/sales-management/asm?tab=psr-requests',
+    };
+  }
+
+  // 2. SALES OFFICER PORTAL (/sales-officer)
   if (role === 'SALES_OFFICER') {
+    if (
+      type.includes('PSR_REQUISITION') ||
+      title.includes('PSR REQUISITION') ||
+      msg.includes('ALLOCATED PSR')
+    ) {
+      return { path: '/sales-officer', tab: 'psr-team', label: 'PSR Fleet & Route Vacancy', fullUrl: '/sales-officer?tab=psr-team' };
+    }
     if (
       type.includes('FLEET') ||
       type.includes('TRUCK') ||

@@ -217,22 +217,10 @@ export const DistrictPricingStudio: React.FC<DistrictPricingStudioProps> = ({
       });
       fetchDistricts();
 
-      // Broadcast real-time pricing update to both Superadmin and Suppliers
+      // Broadcast real-time pricing update to Suppliers (Superadmin sees small animated alert instead of notification)
       try {
         const bc = new BroadcastChannel('fizzdrop_realtime_events');
-        // 1. Superadmin Animated Alert Notification
-        bc.postMessage({
-          type: 'PRICE_UPDATED',
-          recipientRole: 'SUPERADMIN',
-          title: `Price Set for ${targetDistName} District`,
-          message: `3-tier pricing for ${targetDistName} district has been saved in the database (${pricingItems.length} SKUs). Applied to all regional suppliers and outlets.`,
-          status: 'PRICE_UPDATED',
-          referenceId: selectedDistrictId,
-          district_id: selectedDistrictId,
-          district_name: targetDistName,
-          timestamp: Date.now(),
-        });
-        // 2. Regional Supplier Alert Notification
+        // Regional Supplier Alert Notification
         bc.postMessage({
           type: 'PRICE_UPDATED',
           recipientRole: 'SUPPLIER',
@@ -258,7 +246,7 @@ export const DistrictPricingStudio: React.FC<DistrictPricingStudioProps> = ({
         playNotificationChime('success');
       } catch (e) {}
 
-      setTimeout(() => setActionAlert(null), 6000);
+      setTimeout(() => setActionAlert(null), 3500);
     } catch (err: any) {
       setActionAlert({
         text: err.message || 'Error saving district pricing',
@@ -305,22 +293,10 @@ export const DistrictPricingStudio: React.FC<DistrictPricingStudioProps> = ({
       });
       fetchDistricts();
 
-      // Real-time broadcast to both Superadmin and Suppliers
+      // Real-time broadcast to Suppliers (Superadmin sees small animated alert instead of notification)
       try {
         const bc = new BroadcastChannel('fizzdrop_realtime_events');
-        // 1. Superadmin Animated Alert Notification
-        bc.postMessage({
-          type: 'PRICE_UPDATED',
-          recipientRole: 'SUPERADMIN',
-          title: `Price Set for ${activeDist?.name || 'District'} District`,
-          message: `Pricing for ${item.brand} ${item.flavor_variant} in ${activeDist?.name || 'District'} has been saved in the database: Buy ৳${item.supplier_price}, Wholesale ৳${item.outlet_price}, Retail ৳${item.retail_price}.`,
-          status: 'PRICE_UPDATED',
-          referenceId: selectedDistrictId,
-          product_id: item.product_id,
-          product_name: `${item.brand} ${item.flavor_variant}`,
-          timestamp: Date.now(),
-        });
-        // 2. Regional Supplier Alert Notification
+        // Regional Supplier Alert Notification
         bc.postMessage({
           type: 'PRICE_UPDATED',
           recipientRole: 'SUPPLIER',
@@ -347,7 +323,7 @@ export const DistrictPricingStudio: React.FC<DistrictPricingStudioProps> = ({
         playNotificationChime('success');
       } catch (e) {}
 
-      setTimeout(() => setActionAlert(null), 5000);
+      setTimeout(() => setActionAlert(null), 3500);
     } catch (err: any) {
       setActionAlert({
         text: err.message || 'Error saving product pricing',
@@ -403,14 +379,6 @@ export const DistrictPricingStudio: React.FC<DistrictPricingStudioProps> = ({
         const bc = new BroadcastChannel('fizzdrop_realtime_events');
         bc.postMessage({
           type: 'PRICE_UPDATED',
-          recipientRole: 'SUPERADMIN',
-          title: `Pricing Copied Across Districts`,
-          message: `Pricing from ${activeDistrictObj?.name || 'District'} has been copied and saved across target districts in the database.`,
-          status: 'PRICE_UPDATED',
-          timestamp: Date.now(),
-        });
-        bc.postMessage({
-          type: 'PRICE_UPDATED',
           recipientRole: 'SUPPLIER',
           title: `District Pricing Allotted`,
           message: `Superadmin updated 3-tier product pricing for your district. New buy rates and wholesale supply prices are now applied.`,
@@ -429,7 +397,7 @@ export const DistrictPricingStudio: React.FC<DistrictPricingStudioProps> = ({
         playNotificationChime('success');
       } catch (e) {}
 
-      setTimeout(() => setActionAlert(null), 6000);
+      setTimeout(() => setActionAlert(null), 3500);
     } catch (err: any) {
       alert(err.message || 'Error copying pricing');
     } finally {
@@ -468,75 +436,33 @@ export const DistrictPricingStudio: React.FC<DistrictPricingStudioProps> = ({
 
   return (
     <div className="space-y-2.5 relative">
-      {/* Small Animated Toast Alert when price is set for a particular district */}
+      {/* Small Animated Alert Pop when district pricing is saved */}
       {actionAlert && (
         <div
-          className={`fixed top-24 right-4 sm:right-6 z-[130] w-[calc(100vw-2rem)] sm:w-96 p-4 rounded-3xl border shadow-2xl backdrop-blur-xl flex items-start gap-3 transition-all duration-300 animate-in fade-in slide-in-from-top-4 ${
+          className={`fixed top-20 right-4 sm:right-6 z-[130] px-4 py-2.5 rounded-2xl border shadow-xl backdrop-blur-md flex items-center gap-2.5 transition-all duration-300 animate-in fade-in zoom-in-95 slide-in-from-top-3 ${
             actionAlert.type === 'success'
-              ? 'bg-[#FFF9F0]/95 text-[#101B14] border-[#B8CBBE] ring-4 ring-[#CFE0D2]/50 shadow-emerald-600/10'
-              : 'bg-rose-50/95 text-rose-900 border-rose-300 ring-4 ring-rose-200/50 shadow-rose-500/10'
+              ? 'bg-[#193824] text-white border-[#8FA996]/40 shadow-emerald-950/20'
+              : 'bg-rose-600 text-white border-rose-400 shadow-rose-950/20'
           }`}
           role="alert"
           aria-live="assertive"
         >
-          <div className="w-10 h-10 rounded-2xl bg-[#CFE0D2] border border-[#B8CBBE] flex items-center justify-center shrink-0 shadow-xs mt-0.5">
-            {actionAlert.type === 'success' ? (
-              <span className="relative flex h-5 w-5 items-center justify-center">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                <Sparkles className="w-4 h-4 text-[#122018] relative z-10" />
-              </span>
-            ) : (
-              <AlertCircle className="w-5 h-5 text-rose-600" />
-            )}
-          </div>
-          <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-1.5 flex-wrap">
-              <span className="px-2 py-0.5 rounded-full text-[9px] font-mono font-bold tracking-wider uppercase bg-[#CFE0D2] text-[#122018] border border-[#B8CBBE] inline-flex items-center gap-1">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 animate-ping" />
-                {actionAlert.type === 'success' ? 'DISTRICT PRICING SET' : 'ALERT'}
-              </span>
-              <span className="text-[10px] font-mono text-[#535E56] font-semibold">
-                {actionAlert.districtName || activeDistrictObj?.name || 'District'}
-              </span>
-            </div>
-            <h4 className="font-oswald text-xs font-bold uppercase text-[#101B14] mt-1 tracking-tight">
-              {actionAlert.type === 'success' ? `Price Set for ${actionAlert.districtName || activeDistrictObj?.name || 'District'} District` : 'Pricing Notice'}
-            </h4>
-            <p className="text-[11px] text-[#3E352C] mt-0.5 leading-relaxed font-medium">
-              {actionAlert.text}
-            </p>
-          </div>
+          {actionAlert.type === 'success' ? (
+            <span className="relative flex h-5 w-5 items-center justify-center shrink-0">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+              <CheckCircle2 className="w-4 h-4 text-emerald-300 relative z-10" />
+            </span>
+          ) : (
+            <AlertCircle className="w-4 h-4 text-white shrink-0" />
+          )}
+          <span className="text-xs font-bold tracking-wide whitespace-nowrap">
+            {actionAlert.type === 'success' ? 'Pricing saved' : actionAlert.text}
+          </span>
           <button
             type="button"
             onClick={() => setActionAlert(null)}
-            className="p-1 rounded-xl text-[#535E56] hover:text-[#101B14] hover:bg-[#CFE0D2]/50 transition-colors cursor-pointer shrink-0"
-            title="Dismiss notification"
-          >
-            ✕
-          </button>
-        </div>
-      )}
-
-      {/* In-Page Alert Banner */}
-      {actionAlert && (
-        <div
-          className={`p-4 rounded-2xl border text-xs font-semibold flex items-center justify-between shadow-xs transition-all animate-in fade-in duration-200 ${
-            actionAlert.type === 'success'
-              ? 'bg-[#DEFDEF] text-[#101B14] border-[#B8CBBE]'
-              : 'bg-rose-50 text-rose-900 border-rose-300'
-          }`}
-        >
-          <div className="flex items-center gap-2.5">
-            {actionAlert.type === 'success' ? (
-              <CheckCircle2 className="w-5 h-5 text-emerald-700 shrink-0" />
-            ) : (
-              <AlertCircle className="w-5 h-5 text-rose-600 shrink-0" />
-            )}
-            <span className="leading-relaxed">{actionAlert.text}</span>
-          </div>
-          <button
-            onClick={() => setActionAlert(null)}
-            className="text-[#535E56] hover:text-[#101B14] font-bold ml-3 cursor-pointer"
+            className="ml-1 text-white/70 hover:text-white text-xs cursor-pointer"
+            title="Dismiss"
           >
             ✕
           </button>
@@ -653,35 +579,6 @@ export const DistrictPricingStudio: React.FC<DistrictPricingStudioProps> = ({
                 }`}
               >
                 {div}
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Clickable District Pills for rapid direct selection */}
-        <div className="flex items-center gap-1 overflow-x-auto pb-0.5 scrollbar-none pt-1 border-t border-slate-100">
-          <span className="text-[9px] font-bold font-mono text-slate-400 uppercase tracking-wider shrink-0 mr-1">
-            Districts ({filteredDistricts.length}):
-          </span>
-          {filteredDistricts.map((d) => {
-            const isSelected = selectedDistrictId === d.id;
-            return (
-              <button
-                key={d.id}
-                type="button"
-                onClick={() => handleDistrictSelect(d.id)}
-                className={`px-2 py-0.5 rounded text-[11px] transition-all cursor-pointer whitespace-nowrap flex items-center gap-1 border ${
-                  isSelected
-                    ? 'bg-emerald-600 text-white font-bold border-emerald-700 shadow-2xs'
-                    : 'bg-slate-50 hover:bg-slate-100 text-slate-700 border-slate-200'
-                }`}
-              >
-                <span>{d.name}</span>
-                <span className={`text-[8.5px] px-1 py-0 rounded font-mono ${
-                  isSelected ? 'bg-white/25 text-white' : 'bg-slate-200 text-slate-600'
-                }`}>
-                  #{d.id}
-                </span>
               </button>
             );
           })}

@@ -256,7 +256,7 @@ export const SupplierReturnedProducts: React.FC = () => {
                 </span>
               </div>
               <div className="text-[10px] font-mono text-slate-300 mt-1">
-                {stats.approvedUnits} units • {stats.approvedOz.toFixed(1)} oz returned
+                {stats.approvedUnits} bottles • {stats.approvedOz.toFixed(1)} oz returned
               </div>
             </div>
           )}
@@ -300,7 +300,7 @@ export const SupplierReturnedProducts: React.FC = () => {
                   </div>
                   <div className="flex items-center justify-between font-mono">
                     <span className="text-slate-600">
-                      {item.refund_quantity} units ({Number(item.quantity_oz || 0).toFixed(1)} oz) @ ৳
+                      {item.refund_quantity} bottles ({Number(item.quantity_oz || 0).toFixed(1)} oz) @ ৳
                       {Number(item.unit_rate || 0).toFixed(2)}
                     </span>
                     <span className="font-black text-emerald-700">
@@ -395,7 +395,7 @@ export const SupplierReturnedProducts: React.FC = () => {
                         ৳{Number(item.unit_rate || 0).toFixed(2)}
                       </td>
                       <td className="py-2.5 px-3 text-center font-mono border border-slate-200 whitespace-nowrap align-top">
-                        <div className="font-bold text-slate-900">{item.refund_quantity} units</div>
+                        <div className="font-bold text-slate-900">{item.refund_quantity} bottles</div>
                         <div className="text-[10px] font-semibold text-indigo-700">
                           {Number(item.quantity_oz || 0).toFixed(1)} oz
                         </div>
@@ -493,7 +493,7 @@ export const SupplierReturnedProducts: React.FC = () => {
             <div className="p-5 space-y-3 text-xs">
               <div className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 border border-slate-200">
                 <span className="font-mono text-slate-700">
-                  {viewReasonItem.refund_quantity} units ({Number(viewReasonItem.quantity_oz || 0).toFixed(1)} oz)
+                  {viewReasonItem.refund_quantity} bottles ({Number(viewReasonItem.quantity_oz || 0).toFixed(1)} oz)
                 </span>
                 <span className="font-mono font-bold text-emerald-700">
                   ৳{Number(viewReasonItem.refund_amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
@@ -559,7 +559,7 @@ export const SupplierReturnedProducts: React.FC = () => {
                   {decisionItem.outlet_name} • {decisionItem.product_name}
                 </div>
                 <div className="font-mono text-slate-600">
-                  {decisionItem.refund_quantity} units ({Number(decisionItem.quantity_oz || 0).toFixed(1)} oz) @ ৳
+                  {decisionItem.refund_quantity} bottles ({Number(decisionItem.quantity_oz || 0).toFixed(1)} oz) @ ৳
                   {Number(decisionItem.unit_rate || 0).toFixed(2)} ={' '}
                   <strong className="text-emerald-700">
                     ৳{Number(decisionItem.refund_amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2 })}
@@ -572,7 +572,7 @@ export const SupplierReturnedProducts: React.FC = () => {
               </div>
               {decisionType === 'APPROVE' && (
                 <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px]">
-                  Approving will deduct <strong>{decisionItem.refund_quantity} units</strong> from{' '}
+                  Approving will deduct <strong>{decisionItem.refund_quantity} bottles</strong> from{' '}
                   {decisionItem.outlet_name}&apos;s shelf stock and return them to your supplier depot stock.
                 </div>
               )}

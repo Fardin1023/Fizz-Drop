@@ -364,15 +364,21 @@ public class InventoryController {
                                 });
                             }
                             int freeCasesForShop = freeQ / freeBpc;
-                            if (freeCasesForShop > 0) {
+                            int freeLooseForShop = freeQ % freeBpc;
+                            if (freeCasesForShop > 0 || freeLooseForShop > 0) {
                                 Optional<ShopInventory> freeInvOpt = inventoryRepository.findByBranchIdAndProductId(outlet.getOutletId(), freePId);
                                 ShopInventory freeInv;
                                 if (freeInvOpt.isPresent()) {
                                     freeInv = freeInvOpt.get();
-                                    freeInv.setStockQuantity(freeInv.getStockQuantity() + freeCasesForShop);
+                                    int curCases = freeInv.getStockQuantity() != null ? freeInv.getStockQuantity() : 0;
+                                    int curLoose = freeInv.getLooseBottles();
+                                    long totalBtl = (long) curCases * freeBpc + curLoose + freeQ;
+                                    freeInv.setStockQuantity((int) (totalBtl / freeBpc));
+                                    freeInv.setLooseBottles((int) (totalBtl % freeBpc));
                                     freeInv.setUpdatedDate(LocalDateTime.now());
                                 } else {
                                     freeInv = new ShopInventory(outlet.getOutletId(), freePId, freeCasesForShop);
+                                    freeInv.setLooseBottles(freeLooseForShop);
                                     freeInv.setUpdatedDate(LocalDateTime.now());
                                 }
                                 inventoryRepository.save(freeInv);
@@ -693,9 +699,13 @@ public class InventoryController {
         for (Product p : products) {
             ShopInventory si = invMap.get(p.getProductId());
             int stock = si != null ? si.getStockQuantity() : 0;
+            int looseBottles = si != null ? si.getLooseBottles() : 0;
+            int bpc = (p.getBottlesPerCase() != null && p.getBottlesPerCase() > 0) ? p.getBottlesPerCase() : 24;
+            int totalBottles = Math.max(0, stock * bpc + looseBottles);
             totalUnits += stock;
-            if (stock <= 15) lowStockCount++;
-            if (stock == 0) outOfStockCount++;
+            if (stock <= 15 && looseBottles == 0) lowStockCount++;
+            else if (stock <= 15 && looseBottles > 0) lowStockCount++;
+            if (stock == 0 && looseBottles == 0) outOfStockCount++;
 
             DistrictProductPricing dpp = pricingMap.get(p.getProductId());
             BigDecimal supPrice = (dpp != null && dpp.getSupplierPrice() != null) ? dpp.getSupplierPrice() : (p.getSupplierPrice() != null ? p.getSupplierPrice() : p.getBasePrice());
@@ -716,8 +726,11 @@ public class InventoryController {
             pMap.put("category", p.getCategory());
             pMap.put("image_url", p.getImageUrl());
             pMap.put("stock_quantity", stock);
-            pMap.put("in_stock", stock > 0);
-            pMap.put("status", stock == 0 ? "OUT_OF_STOCK" : (stock <= 15 ? "LOW_STOCK" : "IN_STOCK"));
+            pMap.put("loose_bottles", looseBottles);
+            pMap.put("bottles_per_case", bpc);
+            pMap.put("total_bottles", totalBottles);
+            pMap.put("in_stock", stock > 0 || looseBottles > 0);
+            pMap.put("status", (stock == 0 && looseBottles == 0) ? "OUT_OF_STOCK" : (stock <= 15 ? "LOW_STOCK" : "IN_STOCK"));
             pMap.put("last_updated", (si != null && si.getUpdatedDate() != null) ? si.getUpdatedDate().toString() : null);
             productList.add(pMap);
         }

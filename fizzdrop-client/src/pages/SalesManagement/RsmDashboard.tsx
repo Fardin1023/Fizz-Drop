@@ -470,22 +470,6 @@ export const RsmDashboard: React.FC = () => {
             )}
 
             <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
-
-            <Link
-              to="/asm"
-              className="px-3.5 py-2 rounded-xl bg-[#163A3C] hover:bg-[#235356] text-white text-xs font-bold flex items-center gap-1.5 shadow-sm transition cursor-pointer active:scale-95"
-            >
-              <Users className="w-3.5 h-3.5 text-[#E5FAFB]" />
-              <span>Area Managers (ASM)</span>
-            </Link>
-
-            <Link
-              to="/sales-officer"
-              className="px-3 py-2 rounded-xl bg-white hover:bg-[#DCF1F2] text-[#163A3C] border border-[#CDE2E3] text-xs font-bold transition flex items-center gap-1 shadow-xs"
-            >
-              <span>SO Portal</span>
-              <ExternalLink className="w-3 h-3 text-[#48686A]" />
-            </Link>
           </div>
         </div>
       </header>

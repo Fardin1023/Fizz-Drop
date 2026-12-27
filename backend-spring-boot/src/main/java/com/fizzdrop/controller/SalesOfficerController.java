@@ -1372,10 +1372,13 @@ public class SalesOfficerController {
         String soNotes = req.containsKey("so_notes") && req.get("so_notes") != null
                 ? req.get("so_notes").toString().trim() : "";
 
-        // Resolve target Area Sales Manager (ASM) for this district
+        // Resolve target Area Sales Manager (ASM) for this Sales Officer
         AreaSalesManager targetAsm = null;
         if (req.containsKey("asm_id") && req.get("asm_id") != null) {
             targetAsm = asmRepository.findById(Long.parseLong(req.get("asm_id").toString())).orElse(null);
+        }
+        if (targetAsm == null && so.getAsmId() != null) {
+            targetAsm = asmRepository.findById(so.getAsmId()).orElse(null);
         }
         if (targetAsm == null && so.getDistrictId() != null) {
             Optional<AreaSalesManager> distAsm = asmRepository.findByDistrictId(so.getDistrictId());

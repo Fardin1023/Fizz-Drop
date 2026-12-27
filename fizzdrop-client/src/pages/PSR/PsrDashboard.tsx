@@ -378,9 +378,11 @@ export default function PsrDashboard() {
           event.data?.type === 'SO_STOCK_REQUEST_FOR_OUTLET' ||
           event.data?.type === 'SUPPLIER_DISPATCHED_TO_OUTLET' ||
           event.data?.type === 'SO_ORDER_DISPATCHED' ||
-          event.data?.type === 'SO_REFUND_APPROVED'
+          event.data?.type === 'SO_REFUND_APPROVED' ||
+          event.data?.type === 'OUTLET_PRODUCT_REFUND_CREATED'
         ) {
           loadDashboard(undefined, true);
+          fetchOutletRefundRequests();
         }
       };
     } catch (ignored) {}
@@ -1910,7 +1912,7 @@ export default function PsrDashboard() {
                               <div className="font-bold text-[#0F172A]">{req.product_name}</div>
                               <div className="text-[10px] text-[#475569]">{req.size_volume || 'Standard'}</div>
                             </td>
-                            <td className="p-3 text-center font-mono font-bold text-[#0F172A]">{req.refund_quantity} units</td>
+                            <td className="p-3 text-center font-mono font-bold text-[#0F172A]">{req.refund_quantity} bottles</td>
                             <td className="p-3 text-right font-mono font-bold text-emerald-700 whitespace-nowrap">
                               ৳{Number(req.refund_amount || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                             </td>
@@ -1991,26 +1993,33 @@ export default function PsrDashboard() {
             {(!data?.visits || data.visits.length === 0) ? (
               <p className="text-xs text-[#475569] italic py-6 text-center">No field visits logged today yet.</p>
             ) : (
-              <div className="space-y-3">
-                {data.visits.map((v: any, idx: number) => (
-                  <div
-                    key={v.id ?? v.ID ?? idx}
-                    className="p-3 rounded-xl border border-[#c4dde9] bg-[#e8f4ff] hover:bg-[#d6ecff]/40 flex items-start justify-between gap-3 text-xs transition"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex items-center gap-2">
-                        <span className="font-bold text-[#0F172A]">{v.outlet_name}</span>
-                        <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#d6ecff] text-[#0F172A] border border-[#b7c4cd]">
-                          {v.visit_type}
-                        </span>
-                      </div>
-                      <p className="text-[#334155]">{v.notes}</p>
-                    </div>
-                    <span className="text-[11px] font-medium text-[#475569] shrink-0">
-                      {v.created_at ? new Date(v.created_at).toLocaleTimeString() : ''}
-                    </span>
-                  </div>
-                ))}
+              <div className="max-h-[460px] overflow-y-auto overflow-x-auto bg-white border border-[#c4dde9] rounded-xl">
+                <table className="w-full text-left text-xs border-collapse">
+                  <thead className="sticky top-0 z-10 bg-[#0F172A] text-white">
+                    <tr>
+                      <th className="py-2.5 px-3 font-bold whitespace-nowrap">Time</th>
+                      <th className="py-2.5 px-3 font-bold">Outlet</th>
+                      <th className="py-2.5 px-3 font-bold whitespace-nowrap">Visit Type</th>
+                      <th className="py-2.5 px-3 font-bold">Notes</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {data.visits.map((v: any, idx: number) => (
+                      <tr key={v.id ?? v.ID ?? idx} className="hover:bg-[#e8f4ff]/50 transition-colors">
+                        <td className="py-2 px-3 font-mono text-[11px] text-[#475569] whitespace-nowrap">
+                          {v.created_at ? new Date(v.created_at).toLocaleTimeString() : '—'}
+                        </td>
+                        <td className="py-2 px-3 font-bold text-[#0F172A]">{v.outlet_name}</td>
+                        <td className="py-2 px-3 whitespace-nowrap">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-[#d6ecff] text-[#0F172A] border border-[#b7c4cd]">
+                            {v.visit_type}
+                          </span>
+                        </td>
+                        <td className="py-2 px-3 text-[#334155]">{v.notes}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
           </div>
@@ -2048,9 +2057,9 @@ export default function PsrDashboard() {
                 </p>
               </div>
             ) : (
-              <div className="overflow-x-auto bg-white border border-[#c4dde9] rounded-xl">
+              <div className="max-h-[460px] overflow-y-auto overflow-x-auto bg-white border border-[#c4dde9] rounded-xl">
                 <table className="w-full text-left text-xs border-collapse">
-                  <thead className="bg-[#0F172A] text-white">
+                  <thead className="sticky top-0 z-10 bg-[#0F172A] text-white">
                     <tr>
                       <th className="py-2.5 px-3 font-bold">Date</th>
                       <th className="py-2.5 px-3 font-bold">Order Code</th>

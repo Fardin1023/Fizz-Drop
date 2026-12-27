@@ -9,6 +9,7 @@ import { OutletDashboard } from './pages/Outlet/OutletDashboard';
 import { OutletAuth } from './pages/Outlet/OutletAuth';
 import SalesOfficerDashboard from './pages/SalesOfficer/SalesOfficerDashboard';
 import PsrDashboard from './pages/PSR/PsrDashboard';
+import PsrRecruitmentPortal from './pages/PSR/PsrRecruitmentPortal';
 import DeliveryTeamPortal from './pages/Delivery/DeliveryTeamPortal';
 import RsmDashboard from './pages/SalesManagement/RsmDashboard';
 import AsmDashboard from './pages/SalesManagement/AsmDashboard';
@@ -162,6 +163,14 @@ function App() {
             <Route
               path="/psr/*"
               element={<PsrDashboard />}
+            />
+            <Route
+              path="/psr-recruitment"
+              element={<PsrRecruitmentPortal />}
+            />
+            <Route
+              path="/psr-recruitment/*"
+              element={<PsrRecruitmentPortal />}
             />
             <Route
               path="/delivery-team"

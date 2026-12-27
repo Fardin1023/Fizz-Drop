@@ -1259,6 +1259,10 @@ public class DeliveryController {
                                 if (freePId != null && freePId > 0 && freeQ > 0) {
                                     deductFreeBottlesFromDistrictInventory(delDistId, freePId, freeQ);
                                     it.put("free_stock_deducted", true);
+                                    if (!Boolean.TRUE.equals(it.get("outlet_free_stock_credited"))) {
+                                        creditFreeBottlesToShopInventory(targetOutletId, freePId, freeQ, delReqCode);
+                                        it.put("outlet_free_stock_credited", true);
+                                    }
                                 }
                             }
                             if (delReqId != null) {
@@ -1723,26 +1727,9 @@ public class DeliveryController {
                             Long freePId = ((Number) freeItems.get(0).get("free_product_id")).longValue();
                             int freeQ = ((Number) freeItems.get(0).get("free_quantity")).intValue();
                             if (freePId > 0 && freeQ > 0) {
-                                int freeBpc = productRepository.findById(freePId)
-                                        .map(p -> p.getBottlesPerCase() != null && p.getBottlesPerCase() > 0 ? p.getBottlesPerCase() : 24)
-                                        .orElse(24);
-                                int freeCasesForShop = freeQ / freeBpc;
-                                if (freeCasesForShop > 0) {
-                                    List<Map<String, Object>> exFreeInv = jdbcTemplate.queryForList(
-                                        "SELECT stock_quantity FROM shop_inventory WHERE branch_id = ? AND product_id = ?",
-                                        outletId, freePId
-                                    );
-                                    if (exFreeInv.isEmpty()) {
-                                        jdbcTemplate.update(
-                                            "INSERT INTO shop_inventory (branch_id, product_id, stock_quantity, created_date, updated_date) VALUES (?, ?, ?, NOW(), NOW())",
-                                            outletId, freePId, freeCasesForShop
-                                        );
-                                    } else {
-                                        jdbcTemplate.update(
-                                            "UPDATE shop_inventory SET stock_quantity = stock_quantity + ?, updated_date = NOW() WHERE branch_id = ? AND product_id = ?",
-                                            freeCasesForShop, outletId, freePId
-                                        );
-                                    }
+                                if (!Boolean.TRUE.equals(it.get("outlet_free_stock_credited"))) {
+                                    creditFreeBottlesToShopInventory(outletId, freePId, freeQ, reqCodeForFree);
+                                    it.put("outlet_free_stock_credited", true);
                                 }
                                 if (!Boolean.TRUE.equals(it.get("free_stock_deducted"))) {
                                     it.put("free_stock_deducted", true);
@@ -2801,12 +2788,18 @@ public class DeliveryController {
             List<Map<String, Object>> rows;
             if (resolvedSupId != null) {
                 rows = jdbcTemplate.queryForList(
-                    "SELECT * FROM outlet_delivery_returns WHERE supplier_id = ? ORDER BY returned_at DESC, id DESC",
+                    "SELECT odr.*, COALESCE(p.bottles_per_case, 24) AS bottles_per_case " +
+                    "FROM outlet_delivery_returns odr " +
+                    "LEFT JOIN products p ON odr.product_id = p.product_id " +
+                    "WHERE odr.supplier_id = ? ORDER BY odr.returned_at DESC, odr.id DESC",
                     resolvedSupId
                 );
             } else {
                 rows = jdbcTemplate.queryForList(
-                    "SELECT * FROM outlet_delivery_returns ORDER BY returned_at DESC, id DESC"
+                    "SELECT odr.*, COALESCE(p.bottles_per_case, 24) AS bottles_per_case " +
+                    "FROM outlet_delivery_returns odr " +
+                    "LEFT JOIN products p ON odr.product_id = p.product_id " +
+                    "ORDER BY odr.returned_at DESC, odr.id DESC"
                 );
             }
             return ResponseEntity.ok(rows);
@@ -2931,6 +2924,44 @@ public class DeliveryController {
                 "UPDATE district_inventory SET current_stock = ?, loose_bottles = ? WHERE id = ?",
                 newCases, newLoose, invId
             );
+        }
+    }
+
+    private void creditFreeBottlesToShopInventory(Long outletId, Long productId, int bottlesToAdd, String orderCode) {
+        if (outletId == null || productId == null || bottlesToAdd <= 0) return;
+        int bpc = productRepository.findById(productId)
+                .map(p -> p.getBottlesPerCase() != null && p.getBottlesPerCase() > 0 ? p.getBottlesPerCase() : 24)
+                .orElse(24);
+        List<Map<String, Object>> exFreeInv = jdbcTemplate.queryForList(
+            "SELECT COALESCE(stock_quantity, 0) AS stock_quantity, COALESCE(loose_bottles, 0) AS loose_bottles " +
+            "FROM shop_inventory WHERE branch_id = ? AND product_id = ?",
+            outletId, productId
+        );
+        if (exFreeInv.isEmpty()) {
+            int newCases = bottlesToAdd / bpc;
+            int newLoose = bottlesToAdd % bpc;
+            jdbcTemplate.update(
+                "INSERT INTO shop_inventory (branch_id, product_id, stock_quantity, loose_bottles, created_date, updated_date) VALUES (?, ?, ?, ?, NOW(), NOW())",
+                outletId, productId, newCases, newLoose
+            );
+        } else {
+            int curCases = ((Number) exFreeInv.get(0).get("stock_quantity")).intValue();
+            int curLoose = ((Number) exFreeInv.get(0).get("loose_bottles")).intValue();
+            long totalBottles = (long) curCases * bpc + curLoose + bottlesToAdd;
+            int newCases = (int) (totalBottles / bpc);
+            int newLoose = (int) (totalBottles % bpc);
+            jdbcTemplate.update(
+                "UPDATE shop_inventory SET stock_quantity = ?, loose_bottles = ?, updated_date = NOW() WHERE branch_id = ? AND product_id = ?",
+                newCases, newLoose, outletId, productId
+            );
+        }
+        if (orderCode != null && !orderCode.trim().isEmpty()) {
+            try {
+                jdbcTemplate.update(
+                    "UPDATE psr_free_stock_claims SET outlet_credited = 1 WHERE order_code = ? AND free_product_id = ?",
+                    orderCode.trim(), productId
+                );
+            } catch (Exception ignored) {}
         }
     }
 }

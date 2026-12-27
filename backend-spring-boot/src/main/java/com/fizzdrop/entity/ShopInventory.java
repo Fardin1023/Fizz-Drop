@@ -19,6 +19,9 @@ public class ShopInventory {
     @Column(name = "stock_quantity", nullable = false)
     private Integer stockQuantity = 0;
 
+    @Column(name = "loose_bottles")
+    private Integer looseBottles = 0;
+
     @Column(name = "created_by")
     private Long createdBy;
 
@@ -51,6 +54,9 @@ public class ShopInventory {
 
     public Integer getStockQuantity() { return stockQuantity; }
     public void setStockQuantity(Integer stockQuantity) { this.stockQuantity = stockQuantity; }
+
+    public Integer getLooseBottles() { return looseBottles != null ? looseBottles : 0; }
+    public void setLooseBottles(Integer looseBottles) { this.looseBottles = looseBottles != null ? looseBottles : 0; }
 
     public Long getCreatedBy() { return createdBy; }
     public void setCreatedBy(Long createdBy) { this.createdBy = createdBy; }

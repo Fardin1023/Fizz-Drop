@@ -775,7 +775,7 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
       groups.get(groupKey)!.push(r);
     }
 
-    return order.map((k) => {
+    const result = order.map((k) => {
       const items = groups.get(k)!;
       if (items.length === 1) {
         return { ...items[0], batch_items: items };
@@ -803,7 +803,34 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
         batch_items: items,
       };
     });
+
+    // Apply FIFO ordering: PENDING requests first (oldest created_date / lowest id first),
+    // followed by already-dispatched/completed requests (newest first)
+    return result.sort((a, b) => {
+      const aPending = a.status === 'PENDING' ? 0 : 1;
+      const bPending = b.status === 'PENDING' ? 0 : 1;
+      if (aPending !== bPending) return aPending - bPending;
+      const aTime = a.created_date ? new Date(a.created_date).getTime() : 0;
+      const bTime = b.created_date ? new Date(b.created_date).getTime() : 0;
+      if (aPending === 0) {
+        if (aTime !== bTime) return aTime - bTime;
+        return (a.id || 0) - (b.id || 0);
+      }
+      if (bTime !== aTime) return bTime - aTime;
+      return (b.id || 0) - (a.id || 0);
+    });
   }, [filteredRequisitions]);
+
+  const pendingQueuePositions = useMemo(() => {
+    const map = new Map<number, number>();
+    let pos = 1;
+    for (const r of groupedRequisitions) {
+      if (r.status === 'PENDING') {
+        map.set(r.id, pos++);
+      }
+    }
+    return map;
+  }, [groupedRequisitions]);
 
   // KPIs
   const pendingCount = requisitions.filter((r) => r.status === 'PENDING').length;
@@ -1051,6 +1078,8 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
               <tbody>
                 {groupedRequisitions.map((req) => {
                   const isPending = req.status === 'PENDING';
+                  const fifoPos = isPending ? (pendingQueuePositions.get(req.id) ?? 1) : null;
+                  const isFifoNext = fifoPos === 1;
                   const isCritical = req.urgency === 'CRITICAL';
                   const displayDate = req.created_date
                     ? new Date(req.created_date).toLocaleString('en-GB', {
@@ -1128,6 +1157,17 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
                               Bulk ({req.batch_items.length})
                             </span>
                           )}
+                          {isPending && fifoPos !== null && (
+                            <span
+                              className={`text-[9px] px-1.5 py-0.5 rounded font-mono font-bold ${
+                                isFifoNext
+                                  ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                  : 'bg-amber-50 text-amber-800 border border-amber-200'
+                              }`}
+                            >
+                              {isFifoNext ? 'FIFO NEXT' : `FIFO #${fifoPos}`}
+                            </span>
+                          )}
                         </div>
                       </td>
 
@@ -1191,7 +1231,17 @@ export const SupplierOutletRequisitions: React.FC<SupplierOutletRequisitionsProp
 
                       <td className="py-2.5 px-3 text-right border border-slate-300 whitespace-nowrap align-top">
                         {isPending ? (
-                          req.is_so_purchase && req.supplier_available_stock <= 0 ? (
+                          !isFifoNext ? (
+                            <button
+                              type="button"
+                              disabled
+                              title={`FIFO Queue: Please dispatch FIFO #1 first (currently #${fifoPos} in queue)`}
+                              className="px-2.5 py-1.5 rounded-lg font-bold text-[11px] inline-flex items-center gap-1 bg-slate-100 text-slate-500 border border-slate-200 cursor-not-allowed"
+                            >
+                              <Clock className="w-3.5 h-3.5 text-amber-600" />
+                              <span>FIFO #{fifoPos}</span>
+                            </button>
+                          ) : req.is_so_purchase && req.supplier_available_stock <= 0 ? (
                             <button
                               type="button"
                               onClick={() => openFulfillModal(req)}

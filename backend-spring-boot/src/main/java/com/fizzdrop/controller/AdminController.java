@@ -190,11 +190,11 @@ public class AdminController {
                 pspAllParams.add(outletId);
             }
             if (startDate != null && !startDate.trim().isEmpty()) {
-                allPsrSalesSql.append(" AND DATE(po.created_at) >= ?");
+                allPsrSalesSql.append(" AND TO_CHAR(po.created_at, 'YYYY-MM-DD') >= ?");
                 pspAllParams.add(startDate.trim());
             }
             if (endDate != null && !endDate.trim().isEmpty()) {
-                allPsrSalesSql.append(" AND DATE(po.created_at) <= ?");
+                allPsrSalesSql.append(" AND TO_CHAR(po.created_at, 'YYYY-MM-DD') <= ?");
                 pspAllParams.add(endDate.trim());
             }
             allPsrSalesSql.append(" GROUP BY po.psr_id, po.product_id, po.product_name ORDER BY total_cases_sold DESC");
@@ -604,11 +604,11 @@ public class AdminController {
         StringBuilder sqlSalesAll = new StringBuilder("SELECT outlet_id, product_id, COALESCE(SUM(quantity), 0) AS units_sold, COALESCE(SUM(total_amount), 0.0) AS total_revenue FROM outlet_sales WHERE 1=1");
         List<Object> allParams = new ArrayList<>();
         if (startDate != null && !startDate.trim().isEmpty()) {
-            sqlSalesAll.append(" AND DATE(sale_date) >= ?");
+            sqlSalesAll.append(" AND TO_CHAR(sale_date, 'YYYY-MM-DD') >= ?");
             allParams.add(startDate.trim());
         }
         if (endDate != null && !endDate.trim().isEmpty()) {
-            sqlSalesAll.append(" AND DATE(sale_date) <= ?");
+            sqlSalesAll.append(" AND TO_CHAR(sale_date, 'YYYY-MM-DD') <= ?");
             allParams.add(endDate.trim());
         }
         sqlSalesAll.append(" GROUP BY outlet_id, product_id");
@@ -702,11 +702,11 @@ public class AdminController {
             sParams.add(productId);
         }
         if (startDate != null && !startDate.trim().isEmpty()) {
-            salesQuery.append(" AND DATE(s.sale_date) >= ?");
+            salesQuery.append(" AND TO_CHAR(s.sale_date, 'YYYY-MM-DD') >= ?");
             sParams.add(startDate.trim());
         }
         if (endDate != null && !endDate.trim().isEmpty()) {
-            salesQuery.append(" AND DATE(s.sale_date) <= ?");
+            salesQuery.append(" AND TO_CHAR(s.sale_date, 'YYYY-MM-DD') <= ?");
             sParams.add(endDate.trim());
         }
         salesQuery.append(" ORDER BY s.sale_date DESC LIMIT 200");
@@ -756,11 +756,11 @@ public class AdminController {
             tParams.add("%" + outletId + "%");
         }
         if (startDate != null && !startDate.trim().isEmpty()) {
-            txnQuery.append(" AND DATE(t.created_at) >= ?");
+            txnQuery.append(" AND TO_CHAR(t.created_at, 'YYYY-MM-DD') >= ?");
             tParams.add(startDate.trim());
         }
         if (endDate != null && !endDate.trim().isEmpty()) {
-            txnQuery.append(" AND DATE(t.created_at) <= ?");
+            txnQuery.append(" AND TO_CHAR(t.created_at, 'YYYY-MM-DD') <= ?");
             tParams.add(endDate.trim());
         }
         txnQuery.append(" ORDER BY t.created_at DESC LIMIT 200");
@@ -837,11 +837,11 @@ public class AdminController {
             rParams.add(productId);
         }
         if (startDate != null && !startDate.trim().isEmpty()) {
-            reqQuery.append(" AND DATE(r.created_date) >= ?");
+            reqQuery.append(" AND TO_CHAR(r.created_date, 'YYYY-MM-DD') >= ?");
             rParams.add(startDate.trim());
         }
         if (endDate != null && !endDate.trim().isEmpty()) {
-            reqQuery.append(" AND DATE(r.created_date) <= ?");
+            reqQuery.append(" AND TO_CHAR(r.created_date, 'YYYY-MM-DD') <= ?");
             rParams.add(endDate.trim());
         }
         reqQuery.append(" ORDER BY r.created_date DESC LIMIT 200");
@@ -899,11 +899,11 @@ public class AdminController {
             poParams.add(productId);
         }
         if (startDate != null && !startDate.trim().isEmpty()) {
-            poSql.append(" AND DATE(po.created_at) >= ?");
+            poSql.append(" AND TO_CHAR(po.created_at, 'YYYY-MM-DD') >= ?");
             poParams.add(startDate.trim());
         }
         if (endDate != null && !endDate.trim().isEmpty()) {
-            poSql.append(" AND DATE(po.created_at) <= ?");
+            poSql.append(" AND TO_CHAR(po.created_at, 'YYYY-MM-DD') <= ?");
             poParams.add(endDate.trim());
         }
         poSql.append(" ORDER BY po.id DESC LIMIT 300");
@@ -1476,6 +1476,52 @@ public class AdminController {
             s.put("name", e.getValue());
             suppliersList.add(s);
         }
+
+        // Include approved supplier product refunds in the ledger and deduct from Superadmin wallet balance
+        try {
+            List<Map<String, Object>> refRows = jdbcTemplate.queryForList(
+                "SELECT id, refund_code, supplier_id, supplier_name, product_name, " +
+                "COALESCE(refund_quantity, 0) AS refund_quantity, COALESCE(refund_amount, 0) AS refund_amount, " +
+                "COALESCE(decided_at, updated_at, created_at) AS refund_date " +
+                "FROM supplier_product_refunds WHERE UPPER(COALESCE(status, '')) = 'APPROVED' ORDER BY id DESC"
+            );
+            for (Map<String, Object> rr : refRows) {
+                long refId = ((Number) rr.get("id")).longValue();
+                double refAmt = rr.get("refund_amount") != null ? ((Number) rr.get("refund_amount")).doubleValue() : 0.0;
+                int refQty = rr.get("refund_quantity") != null ? ((Number) rr.get("refund_quantity")).intValue() : 0;
+                if (refAmt > 0) {
+                    walletBalance = Math.max(0.0, walletBalance - refAmt);
+                    totalRefunded += refAmt;
+                }
+                Long sid = rr.get("supplier_id") != null ? ((Number) rr.get("supplier_id")).longValue() : null;
+                String sname = rr.get("supplier_name") != null ? rr.get("supplier_name").toString() : ("Supplier #" + sid);
+                if (sid != null) supplierMap.put(sid, sname);
+                paymentMethodSet.add("SUPERADMIN_REFUND");
+
+                Map<String, Object> refItem = new LinkedHashMap<>();
+                refItem.put("requisition_id", -100000L - refId);
+                refItem.put("requisition_code", rr.get("refund_code"));
+                refItem.put("invoice_number", "Product Refund • " + (rr.get("product_name") != null ? rr.get("product_name").toString() : "Stock"));
+                refItem.put("supplier_id", sid);
+                refItem.put("supplier_name", sname);
+                refItem.put("payment_method", "SUPERADMIN_REFUND");
+                refItem.put("payment_status", "REFUNDED");
+                refItem.put("payment_reference", rr.get("refund_code"));
+                refItem.put("status", "REFUNDED");
+                refItem.put("total_cases", 0);
+                refItem.put("refund_quantity", refQty);
+                refItem.put("entry_type", "REFUND");
+                refItem.put("deposit_date", rr.get("refund_date"));
+                refItem.put("refund_amount", BigDecimal.valueOf(refAmt).setScale(2, RoundingMode.HALF_UP));
+                refItem.put("deposited_amount", BigDecimal.valueOf(-refAmt).setScale(2, RoundingMode.HALF_UP));
+                deposits.add(refItem);
+            }
+            deposits.sort((a, b) -> {
+                String da = a.get("deposit_date") != null ? a.get("deposit_date").toString() : "";
+                String db = b.get("deposit_date") != null ? b.get("deposit_date").toString() : "";
+                return db.compareTo(da);
+            });
+        } catch (Exception ignored) {}
 
         Map<String, Object> resp = new LinkedHashMap<>();
         resp.put("wallet_balance", BigDecimal.valueOf(walletBalance).setScale(2, RoundingMode.HALF_UP));

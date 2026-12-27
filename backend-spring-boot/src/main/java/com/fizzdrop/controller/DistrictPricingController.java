@@ -303,18 +303,9 @@ public class DistrictPricingController {
                 .filter(o -> o.getDistrictId() != null && o.getDistrictId().equals(districtId))
                 .count();
 
-        // Send real-time notifications to superadmin, regional suppliers and outlets of this district
+        // Send real-time notifications to regional suppliers and outlets of this district
         try {
-            // 1. Superadmin Alert
-            AppNotification adminNotif = new AppNotification();
-            adminNotif.setRecipientRole("SUPERADMIN");
-            adminNotif.setTitle("Price Set for " + district.getName() + " District");
-            adminNotif.setMessage("Pricing successfully allotted and saved in database for " + district.getName() + " (" + updatedList.size() + " SKUs). Applied to " + supplierCount + " suppliers and " + outletCount + " outlets.");
-            adminNotif.setType("PRICE_UPDATED");
-            adminNotif.setReferenceId(districtId);
-            notificationRepository.save(adminNotif);
-
-            // 2. Role-wide Supplier Alert for this district
+            // 1. Role-wide Supplier Alert for this district
             AppNotification supNotif = new AppNotification();
             supNotif.setRecipientRole("SUPPLIER");
             supNotif.setTitle("Price Set for " + district.getName() + " District");

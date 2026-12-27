@@ -510,7 +510,6 @@ export const SuperadminProductCatalog: React.FC = () => {
                   <th className="py-3.5 px-4">SKU Token</th>
                   <th className="py-3.5 px-4">Packaging & Size</th>
                   <th className="py-3.5 px-4">Category</th>
-                  <th className="py-3.5 px-4">3-Tier Commercial Pricing</th>
                   <th className="py-3.5 px-4 text-center">Superadmin Central Stock</th>
                   <th className="py-3.5 px-4 text-right">Actions</th>
                 </tr>
@@ -530,7 +529,6 @@ export const SuperadminProductCatalog: React.FC = () => {
                     <td className="py-3.5 px-4"><div className="h-4 bg-slate-200/80 rounded w-20" /></td>
                     <td className="py-3.5 px-4"><div className="h-3.5 bg-slate-200/80 rounded w-16" /></td>
                     <td className="py-3.5 px-4"><div className="h-4 bg-slate-200/80 rounded w-14" /></td>
-                    <td className="py-3.5 px-4"><div className="h-7 bg-slate-100 rounded w-28" /></td>
                     <td className="py-3.5 px-4 text-center"><div className="h-4 bg-slate-200/80 rounded w-12 mx-auto" /></td>
                     <td className="py-3.5 px-4 text-right"><div className="h-6 bg-slate-200/80 rounded w-14 ml-auto" /></td>
                   </tr>
@@ -574,7 +572,6 @@ export const SuperadminProductCatalog: React.FC = () => {
                   <th className="py-2.5 px-3.5">Beverage Product</th>
                   <th className="py-2.5 px-3.5">Packaging & Size</th>
                   <th className="py-2.5 px-3.5 text-center">Bottles</th>
-                  <th className="py-2.5 px-3.5">3-Tier Commercial Pricing</th>
                   <th className="py-2.5 px-3.5 text-center">Superadmin Central Stock</th>
                   <th className="py-2.5 px-3.5 text-right">Quantity Oz</th>
                   <th className="py-2.5 px-3.5 text-right">Actions</th>
@@ -584,9 +581,6 @@ export const SuperadminProductCatalog: React.FC = () => {
                 {filteredProducts.map((p) => {
                   const centralStock = p.central_stock || p.total_stock || 0;
                   const isActive = p.is_active !== false;
-                  const buyRate = Number(p.supplier_price ?? p.base_price ?? 0);
-                  const outletRate = Number(p.outlet_price ?? (buyRate * 1.15));
-                  const retailMRP = Number(p.retail_price ?? (outletRate * 1.15));
 
                   return (
                     <tr key={p.product_id} className={`hover:bg-[#F2E6D5]/30 transition-colors ${!isActive ? 'opacity-65 bg-slate-50/60' : ''}`}>
@@ -662,35 +656,6 @@ export const SuperadminProductCatalog: React.FC = () => {
                             </div>
                           );
                         })()}
-                      </td>
-
-                      {/* 3-Tier Multi-Echelon Pricing Pill Breakdown */}
-                      <td className="py-3 px-4">
-                        <div className="space-y-1">
-                          <div className="flex items-center gap-1.5 text-[11px] font-mono">
-                            <span className="text-slate-400 w-16 uppercase text-[9px] font-bold">Buy:</span>
-                            <span className="font-bold text-blue-700 bg-blue-50 px-1.5 py-0.2 rounded border border-blue-100">
-                              ৳{buyRate.toFixed(2)}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1.5 text-[11px] font-mono">
-                            <span className="text-slate-400 w-16 uppercase text-[9px] font-bold">Outlet:</span>
-                            <span className="font-bold text-indigo-700 bg-indigo-50 px-1.5 py-0.2 rounded border border-indigo-100 flex items-center gap-1">
-                              ৳{outletRate.toFixed(2)}
-                              {p.outlet_price != null && (
-                                <span className="text-[8px] px-1 py-0.2 rounded bg-emerald-100 text-emerald-800 font-sans font-bold uppercase" title="Superadmin Allotted District Rate">
-                                  Allotted
-                                </span>
-                              )}
-                            </span>
-                          </div>
-                          <div className="flex items-center gap-1.5 text-[11px] font-mono">
-                            <span className="text-slate-400 w-16 uppercase text-[9px] font-bold">Retail MRP:</span>
-                            <span className="font-bold text-purple-700 bg-purple-50 px-1.5 py-0.2 rounded border border-purple-100">
-                              ৳{retailMRP.toFixed(2)}
-                            </span>
-                          </div>
-                        </div>
                       </td>
 
                       <td className="py-3 px-4 text-center">

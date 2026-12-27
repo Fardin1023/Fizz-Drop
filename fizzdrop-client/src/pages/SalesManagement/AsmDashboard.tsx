@@ -32,6 +32,7 @@ import {
   ExternalLink,
   Plus,
   UserCheck,
+  UserPlus,
   UserX,
   XCircle,
   AlertTriangle,
@@ -43,6 +44,10 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import asmLogo from '../../assets/img/asm-logo.jpg';
 import { AsmSidebarNav } from './AsmSidebarNav';
 import DeliveryFleetMap, { type VehicleDispatch } from '../../components/Map/DeliveryFleetMap';
+import { useNotifications } from '../../hooks/useNotifications';
+import { NotificationDropdown } from '../../components/Notifications/NotificationDropdown';
+import { NotificationPopup } from '../../components/Notifications/NotificationPopup';
+import { getNotificationDestination } from '../../utils/notificationRouter';
 import { useAuth } from '../../context/AuthContext';
 import AdminLogin from '../Admin/AdminLogin';
 
@@ -218,11 +223,21 @@ export const AsmDashboard: React.FC = () => {
   const [loadingAvailablePsrs, setLoadingAvailablePsrs] = useState<boolean>(false);
   const [psrFilter, setPsrFilter] = useState<'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'>('ALL');
 
+  // Third-Party PSR Recruitment Requests State
+  const [recruitmentRequests, setRecruitmentRequests] = useState<any[]>([]);
+  const [isRequestPsrModalOpen, setIsRequestPsrModalOpen] = useState<boolean>(false);
+  const [reqCount, setReqCount] = useState<number>(1);
+  const [reqTargetArea, setReqTargetArea] = useState<string>('');
+  const [reqNotes, setReqNotes] = useState<string>('');
+  const [submittingRecruitmentReq, setSubmittingRecruitmentReq] = useState<boolean>(false);
+
   // Approval & Rejection Modals State
   const [isApproveModalOpen, setIsApproveModalOpen] = useState<boolean>(false);
   const [isRejectModalOpen, setIsRejectModalOpen] = useState<boolean>(false);
   const [selectedReqItem, setSelectedReqItem] = useState<any | null>(null);
   const [selectedPsrIdToAssign, setSelectedPsrIdToAssign] = useState<string>('');
+  const [targetSubRouteForApprove, setTargetSubRouteForApprove] = useState<string>('');
+  const [customApproveSubRoute, setCustomApproveSubRoute] = useState<string>('');
   const [isProvisioningNewPsr, setIsProvisioningNewPsr] = useState<boolean>(false);
   const [newPsrName, setNewPsrName] = useState<string>('');
   const [newPsrPhone, setNewPsrPhone] = useState<string>('');
@@ -231,6 +246,41 @@ export const AsmDashboard: React.FC = () => {
   const [rejectionReason, setRejectionReason] = useState<string>('');
   const [actionLoading, setActionLoading] = useState<boolean>(false);
   const [actionToast, setActionToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
+
+  // District PSR Roster (Activate / Deactivate / Reallocate under SOs)
+  const [districtPsrs, setDistrictPsrs] = useState<any[]>([]);
+  const [psrRosterSoFilter, setPsrRosterSoFilter] = useState<string>('ALL');
+  const [togglingPsrId, setTogglingPsrId] = useState<number | null>(null);
+  const [reallocatePsrItem, setReallocatePsrItem] = useState<any | null>(null);
+  const [reallocSoId, setReallocSoId] = useState<string>('');
+  const [reallocSubRoute, setReallocSubRoute] = useState<string>('');
+  const [reallocSubmitting, setReallocSubmitting] = useState<boolean>(false);
+
+  // Real-time Notifications strictly for ASM
+  const {
+    notifications: asmNotifications,
+    unreadCount: asmUnreadCount,
+    popupNotification: asmPopupNotification,
+    dismissPopup: dismissAsmPopup,
+    markAsRead: markAsmNotifRead,
+    markAllAsRead: markAllAsmNotifRead,
+    deleteNotification: deleteAsmNotif,
+    clearOldNotifications: clearOldAsmNotifs,
+  } = useNotifications('ASM', selectedAsmId || undefined, Boolean(selectedAsmId));
+
+  const handleAsmNotificationClick = (n: any) => {
+    if (n?.id && !n.is_read) {
+      markAsmNotifRead(n.id);
+    }
+    const dest = getNotificationDestination(n, 'ASM');
+    setActiveTab(dest.tab || 'psr-requests');
+  };
+
+  useEffect(() => {
+    if (asmPopupNotification && asmPopupNotification.recipient_role === 'ASM' && selectedAsmId) {
+      fetchAsmData(selectedAsmId, true);
+    }
+  }, [asmPopupNotification, selectedAsmId]);
 
   // District Map & Live Delivery Fleet State (Scoped strictly to selected ASM's district)
   const [fleetDispatches, setFleetDispatches] = useState<VehicleDispatch[]>([]);
@@ -393,12 +443,67 @@ export const AsmDashboard: React.FC = () => {
         setSoSupplierSales(data.so_supplier_sales || []);
         setReports(data.reports || []);
         setPsrRequests(data.psr_requests || []);
+        setDistrictPsrs(data.district_psrs || []);
         setPendingPsrCount(data.pending_psr_requests_count || 0);
       }
+      fetchRecruitmentRequests(asmId);
     } catch (err) {
       if (!silent) console.error('Error loading ASM dashboard:', err);
     } finally {
       if (!silent) setLoading(false);
+    }
+  };
+
+  const fetchRecruitmentRequests = async (asmId: number) => {
+    try {
+      const res = await fetch(`http://localhost:8080/api/v1/sales-management/asm/${asmId}/recruitment-requests`);
+      if (res.ok) {
+        const list = await res.json();
+        setRecruitmentRequests(Array.isArray(list) ? list : []);
+      }
+    } catch (err) {
+      console.error('Failed to load recruitment requests:', err);
+    }
+  };
+
+  const handleSendRecruitmentRequest = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedAsmId) return;
+    setSubmittingRecruitmentReq(true);
+    setActionToast(null);
+    try {
+      const res = await fetch(`http://localhost:8080/api/v1/sales-management/asm/${selectedAsmId}/recruitment-requests`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requestedCount: reqCount,
+          targetArea: reqTargetArea.trim(),
+          notes: reqNotes.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setActionToast({
+          type: 'success',
+          message: `PSR recruitment request (${data.request_code || data.requestCode || 'Submitted'}) sent to Third-Party Agency.`,
+        });
+        setIsRequestPsrModalOpen(false);
+        setReqCount(1);
+        setReqTargetArea('');
+        setReqNotes('');
+        fetchRecruitmentRequests(selectedAsmId);
+        try {
+          const ch = new BroadcastChannel('fizzdrop_realtime_events');
+          ch.postMessage({ type: 'ASM_PSR_RECRUITMENT_REQUESTED', asmId: selectedAsmId });
+          ch.close();
+        } catch {}
+      } else {
+        setActionToast({ type: 'error', message: data.error || 'Failed to send PSR recruitment request.' });
+      }
+    } catch (err: any) {
+      setActionToast({ type: 'error', message: err.message || 'Server error sending PSR request.' });
+    } finally {
+      setSubmittingRecruitmentReq(false);
     }
   };
 
@@ -420,6 +525,8 @@ export const AsmDashboard: React.FC = () => {
   const handleOpenApproveModal = (reqItem: any) => {
     setSelectedReqItem(reqItem);
     setSelectedPsrIdToAssign('');
+    setTargetSubRouteForApprove(reqItem.sub_route || '');
+    setCustomApproveSubRoute('');
     setIsProvisioningNewPsr(false);
     setNewPsrName('');
     setNewPsrPhone('');
@@ -457,6 +564,17 @@ export const AsmDashboard: React.FC = () => {
         payload.psr_id = selectedPsrIdToAssign;
       }
 
+      const chosenSubRoute =
+        targetSubRouteForApprove === '__CUSTOM__'
+          ? customApproveSubRoute.trim()
+          : targetSubRouteForApprove.trim();
+      if (!chosenSubRoute) {
+        setActionToast({ type: 'error', message: 'Please select or enter a sub-route to allocate.' });
+        setActionLoading(false);
+        return;
+      }
+      payload.sub_route = chosenSubRoute;
+
       const res = await fetch(`http://localhost:8080/api/v1/sales-management/asm/psr-requests/${selectedReqItem.id}/approve`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -468,6 +586,11 @@ export const AsmDashboard: React.FC = () => {
         setIsApproveModalOpen(false);
         setSelectedReqItem(null);
         if (selectedAsmId) fetchAsmData(selectedAsmId);
+        try {
+          const ch = new BroadcastChannel('fizzdrop_realtime_events');
+          ch.postMessage({ type: 'PSR_REQUEST_APPROVED', salesOfficerId: selectedReqItem?.sales_officer_id });
+          ch.close();
+        } catch {}
       } else {
         setActionToast({ type: 'error', message: data.error || 'Failed to approve request.' });
       }
@@ -510,6 +633,61 @@ export const AsmDashboard: React.FC = () => {
     }
   };
 
+  const handleTogglePsrStatus = async (psrItem: any) => {
+    setTogglingPsrId(psrItem.id);
+    setActionToast(null);
+    try {
+      const nextStatus = String(psrItem.status || '').toUpperCase() === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE';
+      const res = await fetch(`http://localhost:8080/api/v1/sales-management/asm/psrs/${psrItem.id}/toggle-status`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: nextStatus }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setActionToast({ type: 'success', message: data.message || `PSR status updated to ${nextStatus}.` });
+        if (selectedAsmId) fetchAsmData(selectedAsmId, true);
+      } else {
+        setActionToast({ type: 'error', message: data.error || 'Failed to update PSR status.' });
+      }
+    } catch (err: any) {
+      setActionToast({ type: 'error', message: err.message || 'Server error updating PSR status.' });
+    } finally {
+      setTogglingPsrId(null);
+    }
+  };
+
+  const handleReallocatePsr = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!reallocatePsrItem || !reallocSoId || !reallocSubRoute.trim()) return;
+    setReallocSubmitting(true);
+    setActionToast(null);
+    try {
+      const res = await fetch(`http://localhost:8080/api/v1/sales-management/asm/psrs/${reallocatePsrItem.id}/reallocate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          sales_officer_id: Number(reallocSoId),
+          sub_route: reallocSubRoute.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (res.ok) {
+        setActionToast({ type: 'success', message: data.message || 'PSR reallocated successfully.' });
+        setReallocatePsrItem(null);
+        setReallocSoId('');
+        setReallocSubRoute('');
+        if (selectedAsmId) fetchAsmData(selectedAsmId, true);
+      } else {
+        setActionToast({ type: 'error', message: data.error || 'Failed to reallocate PSR.' });
+      }
+    } catch (err: any) {
+      setActionToast({ type: 'error', message: err.message || 'Server error reallocating PSR.' });
+    } finally {
+      setReallocSubmitting(false);
+    }
+  };
+
   useEffect(() => {
     if (selectedAsmId) {
       fetchAsmData(selectedAsmId);
@@ -533,10 +711,24 @@ export const AsmDashboard: React.FC = () => {
     };
     window.addEventListener('focus', onFocus);
     document.addEventListener('visibilitychange', onVisibility);
+    let channel: BroadcastChannel | null = null;
+    try {
+      channel = new BroadcastChannel('fizzdrop_realtime_events');
+      channel.onmessage = (ev) => {
+        if (
+          ev.data?.type === 'PSR_RECRUITED_FOR_ASM' ||
+          ev.data?.type === 'ASM_PSR_RECRUITMENT_REQUESTED' ||
+          ev.data?.type === 'SO_PSR_REQUEST_SUBMITTED'
+        ) {
+          fetchAsmData(selectedAsmId, true);
+        }
+      };
+    } catch {}
     return () => {
       clearInterval(interval);
       window.removeEventListener('focus', onFocus);
       document.removeEventListener('visibilitychange', onVisibility);
+      channel?.close();
     };
   }, [selectedAsmId]);
 
@@ -605,6 +797,13 @@ export const AsmDashboard: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[#F0F5F2] text-[#102618] flex flex-col font-sans selection:bg-[#6B9479] selection:text-white asm-theme">
+      {/* Real-time Animated Notification Pop-up Window (ASM Only) */}
+      <NotificationPopup
+        notification={asmPopupNotification}
+        onDismiss={dismissAsmPopup}
+        onAction={handleAsmNotificationClick}
+      />
+
       {/* Top Floating App Bar */}
       <header className="sticky top-0 z-40 bg-[#F0F5F2]/95 backdrop-blur-md border-b border-[#C8DCD0] px-4 sm:px-6 py-3 shadow-xs transition-all">
         <div className="max-w-7xl mx-auto flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -662,6 +861,17 @@ export const AsmDashboard: React.FC = () => {
             </div>
 
             <LoadingIndicator loading={Boolean(loading)} iconClassName="w-4 h-4" />
+
+            <NotificationDropdown
+              notifications={asmNotifications}
+              unreadCount={asmUnreadCount}
+              onMarkAsRead={markAsmNotifRead}
+              onMarkAllAsRead={markAllAsmNotifRead}
+              onDeleteNotification={deleteAsmNotif}
+              onClearOldNotifications={clearOldAsmNotifs}
+              onSelectNotification={handleAsmNotificationClick}
+              isScrolled={true}
+            />
 
             <div className="relative">
               <button
@@ -788,6 +998,7 @@ export const AsmDashboard: React.FC = () => {
               reports: reports.length,
               psrRequests: psrRequests.length,
               pendingPsr: pendingPsrCount,
+              psrRoster: districtPsrs.length,
             }}
             onOpenSubmitReport={() => setIsSubmitModalOpen(true)}
             onLogout={() => {
@@ -1460,31 +1671,115 @@ export const AsmDashboard: React.FC = () => {
         {/* ========================================================================= */}
         {activeTab === 'psr-requests' && (
           <div className="space-y-6">
-            {/* Operational Info Banner */}
-            <div className="rounded-3xl bg-gradient-to-r from-[#193824] via-[#2D5A3D] to-[#193824] text-white p-6 shadow-md border border-[#C8DCD0]/40 flex flex-col md:flex-row md:items-center justify-between gap-4">
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider bg-white/20 text-white px-2.5 py-0.5 rounded-full">
-                    ASM Administrative Authority
-                  </span>
-                  <span className="text-xs bg-[#DEEAE1]/20 text-[#DEEAE1] font-semibold px-2 py-0.5 rounded-full border border-white/20">
-                    District: {selectedAsm?.district_name}
-                  </span>
-                  <span className="text-[11px] bg-amber-400 text-slate-900 font-bold px-2 py-0.5 rounded-full">
-                    {pendingPsrCount} Requisition(s) Pending Review
-                  </span>
-                </div>
-                <h3 className="text-xl sm:text-2xl font-black tracking-tight text-white">
-                  Field PSR Route Requisition & Deployment Console
-                </h3>
-                <p className="text-xs text-[#DEEAE1] max-w-3xl leading-relaxed">
-                  When a Sales Officer deactivates an underperforming PSR under them, that field route and post are rendered empty. As Area Sales Manager, you review their requisition, approve the deployment by assigning an available or newly recruited PSR to the SO's route, or decline with feedback.
-                </p>
-              </div>
+            {/* Action Buttons Bar */}
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              <LoadingIndicator loading={Boolean(loading)} iconClassName="w-3.5 h-3.5" />
+              <button
+                type="button"
+                onClick={() => {
+                  setReqCount(1);
+                  setReqTargetArea(selectedAsm?.district_name ? `${selectedAsm.district_name} Territory` : '');
+                  setReqNotes('');
+                  setIsRequestPsrModalOpen(true);
+                }}
+                className="px-3.5 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-[#102618] font-bold text-xs shadow-sm transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>Request PSR from Third-Party</span>
+              </button>
+              <a
+                href="/psr-recruitment"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-3 py-2 rounded-xl bg-[#193824] hover:bg-[#244833] text-white font-semibold text-xs transition-all flex items-center gap-1.5 shadow-sm"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>Third-Party Portal</span>
+              </a>
+            </div>
 
-              <div className="flex items-center gap-2 shrink-0">
-                <LoadingIndicator loading={Boolean(loading)} iconClassName="w-3.5 h-3.5" />
+            {/* Third-Party PSR Recruitment Requests Tracker */}
+            <div className="rounded-3xl bg-white border border-[#C8DCD0] shadow-xs overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-[#C8DCD0]/70 bg-[#F5FAF7] flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-sm font-black text-[#102618] flex items-center gap-2">
+                    <Building2 className="w-4 h-4 text-[#2E7D46]" />
+                    <span>Third-Party PSR Recruitment Requests ({recruitmentRequests.length})</span>
+                  </h4>
+                  <p className="text-[11px] text-[#607C6B]">
+                    Requests sent to the Third-Party Recruitment Agency and PSRs provisioned back to {selectedAsm?.district_name}.
+                  </p>
+                </div>
+                <span className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-[#DEEAE1] text-[#193824]">
+                  {recruitmentRequests.filter((r) => r.status === 'FULFILLED').length} Fulfilled • {recruitmentRequests.filter((r) => r.status === 'PENDING').length} Pending
+                </span>
               </div>
+              {recruitmentRequests.length === 0 ? (
+                <div className="p-6 text-center text-xs text-[#607C6B]">
+                  No recruitment requests sent yet. Click <strong>Request PSR from Third-Party</strong> above to request new field PSRs.
+                </div>
+              ) : (
+                <div className="overflow-x-auto max-h-64 overflow-y-auto">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-[10px] font-bold uppercase tracking-wider text-slate-500 sticky top-0">
+                      <tr>
+                        <th className="py-2.5 px-4">Request Code</th>
+                        <th className="py-2.5 px-4">Target Area</th>
+                        <th className="py-2.5 px-4 text-center">Requested</th>
+                        <th className="py-2.5 px-4">Status</th>
+                        <th className="py-2.5 px-4">PSR Sent by Third-Party</th>
+                        <th className="py-2.5 px-4">Requested On</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100">
+                      {recruitmentRequests.map((req) => (
+                        <tr key={req.id} className="hover:bg-[#F5FAF7]/60">
+                          <td className="py-2.5 px-4 font-mono font-bold text-[#193824]">{req.request_code}</td>
+                          <td className="py-2.5 px-4 text-slate-700">{req.target_area || req.district_name || '—'}</td>
+                          <td className="py-2.5 px-4 text-center font-mono font-bold">{req.requested_count || 1}</td>
+                          <td className="py-2.5 px-4">
+                            <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                              req.status === 'FULFILLED'
+                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                : 'bg-amber-100 text-amber-800 border border-amber-200'
+                            }`}>
+                              {req.status}
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-4">
+                            {req.status === 'FULFILLED' ? (
+                              <div className="space-y-0.5">
+                                <div>
+                                  <span className="font-bold text-[#102618]">{req.live_psr_name || req.assigned_psr_name}</span>
+                                  <span className="ml-1.5 font-mono text-[10px] text-[#2E7D46] bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
+                                    {req.live_psr_code || req.assigned_psr_code}
+                                  </span>
+                                </div>
+                                <div className="text-[10px]">
+                                  {req.live_psr_so_id ? (
+                                    <span className="text-emerald-700 font-semibold">
+                                      Allocated to route: {req.live_psr_route || 'Assigned'}
+                                    </span>
+                                  ) : (
+                                    <span className="text-amber-700 font-semibold">
+                                      Available in ASM pool — ready for route allocation
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="text-slate-400 italic">Awaiting Third-Party Agency...</span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-4 text-slate-500 font-mono text-[11px]">
+                            {req.created_at ? new Date(req.created_at).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : '—'}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
 
             {/* Filter Pills */}
@@ -1614,13 +1909,25 @@ export const AsmDashboard: React.FC = () => {
 
                           {/* Vacant Sub-Route */}
                           <div className="p-3.5 rounded-2xl bg-amber-50/60 border border-amber-200 space-y-1 text-xs">
-                            <span className="text-[10px] uppercase font-bold text-amber-800 block">Vacant Field Sub-Route:</span>
+                            <span className="text-[10px] uppercase font-bold text-amber-800 block">Requested Sub-Route &amp; PSR Count:</span>
                             <h5 className="font-extrabold text-sm text-amber-950 flex items-center gap-1.5">
                               <MapPin className="w-4 h-4 text-amber-600 shrink-0" />
                               <span>{reqItem.sub_route}</span>
                             </h5>
+                            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                              <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                                Number(reqItem.subroute_active_psr_count ?? 0) === 0
+                                  ? 'bg-rose-100 text-rose-800 border-rose-200'
+                                  : 'bg-emerald-100 text-emerald-800 border-emerald-200'
+                              }`}>
+                                Sub-Route Active PSRs: {reqItem.subroute_active_psr_count ?? 0}
+                              </span>
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-white text-slate-700 border border-amber-200">
+                                SO Active PSRs: {reqItem.so_active_psr_count ?? 0}
+                              </span>
+                            </div>
                             {reqItem.vacated_psr_name && (
-                              <div className="text-[11px] text-amber-900 pt-1">
+                              <div className="text-[11px] text-amber-900 pt-0.5">
                                 Post Vacated by: <strong>{reqItem.vacated_psr_name}</strong> (Deactivated)
                               </div>
                             )}
@@ -1700,6 +2007,140 @@ export const AsmDashboard: React.FC = () => {
                 </div>
               );
             })()}
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* TAB 5B: PSR ROSTER (ACTIVATE, DEACTIVATE & REALLOCATE)                   */}
+        {/* ========================================================================= */}
+        {activeTab === 'psr-roster' && (
+          <div className="space-y-6 animate-fade-in">
+            <div className="rounded-3xl bg-white border border-[#C8DCD0] shadow-xs overflow-hidden">
+              <div className="px-5 py-4 border-b border-[#C8DCD0]/70 bg-[#F5FAF7] flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h4 className="text-base font-black text-[#102618] flex items-center gap-2">
+                    <Users className="w-4 h-4 text-[#2E7D46]" />
+                    <span>PSR Roster — Activate, Deactivate &amp; Reallocate ({districtPsrs.length})</span>
+                  </h4>
+                  <p className="text-xs text-[#607C6B]">
+                    Structured roster of all PSRs under {selectedAsm?.district_name} Sales Officers and unassigned recruits.
+                  </p>
+                </div>
+                <select
+                  value={psrRosterSoFilter}
+                  onChange={(e) => setPsrRosterSoFilter(e.target.value)}
+                  className="px-3 py-1.5 rounded-xl border border-[#C8DCD0] bg-white text-xs font-semibold text-[#193824]"
+                >
+                  <option value="ALL">All SOs &amp; Pool ({districtPsrs.length})</option>
+                  <option value="UNASSIGNED">Unassigned Pool ({districtPsrs.filter((p) => !p.sales_officer_id || Number(p.sales_officer_id) === 0).length})</option>
+                  {salesOfficers.map((so) => (
+                    <option key={so.id} value={String(so.id)}>
+                      {so.name} ({so.officer_code})
+                    </option>
+                  ))}
+                </select>
+              </div>
+              {(() => {
+                const filteredRoster = districtPsrs.filter((p) => {
+                  if (psrRosterSoFilter === 'ALL') return true;
+                  if (psrRosterSoFilter === 'UNASSIGNED') return !p.sales_officer_id || Number(p.sales_officer_id) === 0;
+                  return String(p.sales_officer_id || '') === psrRosterSoFilter;
+                });
+                if (filteredRoster.length === 0) {
+                  return (
+                    <div className="p-8 text-center text-xs text-[#607C6B]">
+                      No PSRs found for this filter.
+                    </div>
+                  );
+                }
+                return (
+                  <div className="overflow-x-auto max-h-[520px] overflow-y-auto">
+                    <table className="w-full text-left text-xs border-collapse">
+                      <thead className="sticky top-0 z-10">
+                        <tr className="bg-[#193824] text-[#F0F5F2]">
+                          <th className="py-2.5 px-3 font-bold border border-[#244833] whitespace-nowrap">PSR Code &amp; Name</th>
+                          <th className="py-2.5 px-3 font-bold border border-[#244833] whitespace-nowrap">Contact</th>
+                          <th className="py-2.5 px-3 font-bold border border-[#244833] whitespace-nowrap">Assigned Sales Officer</th>
+                          <th className="py-2.5 px-3 font-bold border border-[#244833]">Sub-Route &amp; Area</th>
+                          <th className="py-2.5 px-3 font-bold border border-[#244833] text-center whitespace-nowrap">Status</th>
+                          <th className="py-2.5 px-3 font-bold border border-[#244833] text-right whitespace-nowrap">ASM Actions</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {filteredRoster.map((psrItem) => {
+                          const isActive = String(psrItem.status || '').toUpperCase() === 'ACTIVE';
+                          const isUnassigned = !psrItem.sales_officer_id || Number(psrItem.sales_officer_id) === 0;
+                          return (
+                            <tr key={psrItem.id} className="hover:bg-[#F5FAF7] transition-colors">
+                              <td className="py-2.5 px-3 border border-[#C8DCD0]/70 whitespace-nowrap">
+                                <div className="font-mono font-bold text-[#193824]">{psrItem.psr_code}</div>
+                                <div className="font-black text-[#102618]">{psrItem.name}</div>
+                              </td>
+                              <td className="py-2.5 px-3 border border-[#C8DCD0]/70 whitespace-nowrap">
+                                <div className="font-mono text-[#365340]">{psrItem.phone || '—'}</div>
+                                <div className="text-[10px] text-[#607C6B]">{psrItem.email || '—'}</div>
+                              </td>
+                              <td className="py-2.5 px-3 border border-[#C8DCD0]/70">
+                                {isUnassigned ? (
+                                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                                    Unassigned Pool
+                                  </span>
+                                ) : (
+                                  <div>
+                                    <div className="font-bold text-[#102618]">{psrItem.sales_officer_name || `SO #${psrItem.sales_officer_id}`}</div>
+                                    {psrItem.sales_officer_code && (
+                                      <div className="font-mono text-[10px] text-[#607C6B]">{psrItem.sales_officer_code}</div>
+                                    )}
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3 border border-[#C8DCD0]/70">
+                                <div className="font-semibold text-[#102618]">{psrItem.sub_route || 'Unassigned'}</div>
+                                <div className="text-[10px] text-[#607C6B]">{psrItem.assigned_area || '—'}</div>
+                              </td>
+                              <td className="py-2.5 px-3 text-center border border-[#C8DCD0]/70 whitespace-nowrap">
+                                <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase ${
+                                  isActive
+                                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                    : 'bg-slate-200 text-slate-700 border border-slate-300'
+                                }`}>
+                                  {psrItem.status}
+                                </span>
+                              </td>
+                              <td className="py-2.5 px-3 text-right border border-[#C8DCD0]/70 space-x-2 whitespace-nowrap">
+                                <button
+                                  type="button"
+                                  disabled={togglingPsrId === psrItem.id}
+                                  onClick={() => handleTogglePsrStatus(psrItem)}
+                                  className={`px-3 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer disabled:opacity-50 ${
+                                    isActive
+                                      ? 'bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-300'
+                                      : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-800 border border-emerald-300'
+                                  }`}
+                                >
+                                  {togglingPsrId === psrItem.id ? '...' : isActive ? 'Deactivate' : 'Activate'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setReallocatePsrItem(psrItem);
+                                    setReallocSoId(psrItem.sales_officer_id ? String(psrItem.sales_officer_id) : (salesOfficers[0]?.id ? String(salesOfficers[0].id) : ''));
+                                    setReallocSubRoute(psrItem.sub_route && psrItem.sub_route !== 'Unassigned' ? psrItem.sub_route : '');
+                                  }}
+                                  className="px-3 py-1 rounded-lg text-[11px] font-bold bg-[#193824] hover:bg-[#244833] text-white transition cursor-pointer"
+                                >
+                                  Reallocate
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              })()}
+            </div>
           </div>
         )}
 
@@ -1885,109 +2326,117 @@ export const AsmDashboard: React.FC = () => {
 
             <div className="p-3.5 rounded-2xl bg-[#F5FAF7] border border-[#C8DCD0] text-xs space-y-1.5">
               <div>Requesting SO: <strong>{selectedReqItem.sales_officer_name}</strong> ({selectedReqItem.assigned_area}, {selectedReqItem.city})</div>
-              <div>Vacant Sub-Route: <strong className="text-amber-900 font-mono">{selectedReqItem.sub_route}</strong></div>
+              <div className="flex flex-wrap items-center gap-2">
+                <span>Vacant Sub-Route: <strong className="text-amber-900 font-mono">{selectedReqItem.sub_route}</strong></span>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-200">
+                  {selectedReqItem.subroute_active_psr_count ?? 0} Active PSRs on Sub-Route
+                </span>
+              </div>
               {selectedReqItem.vacated_psr_name && (
                 <div className="text-[11px] text-slate-500">Former PSR: {selectedReqItem.vacated_psr_name}</div>
               )}
             </div>
 
-            {/* Selection: Existing Pool PSR vs New Recruit */}
-            <div className="space-y-2">
-              <label className="text-xs font-bold text-slate-700 block">How will you fill this route post?</label>
-              <div className="grid grid-cols-2 gap-2">
+            {/* Select Available Unallocated / Third-Party Recruited PSR */}
+            <div className="space-y-1.5">
+              <label className="text-xs font-bold text-slate-700">Select Available Pre-Sales Officer:</label>
+              {loadingAvailablePsrs ? (
+                <div className="p-3 text-center text-xs text-slate-400">Loading PSR fleet...</div>
+              ) : (
+                <select
+                  value={selectedPsrIdToAssign}
+                  onChange={(e) => setSelectedPsrIdToAssign(e.target.value)}
+                  className="w-full p-2.5 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
+                >
+                  <option value="">
+                    {availablePsrs.some((p) => !p.sales_officer_id || Number(p.sales_officer_id) === 0)
+                      ? '-- Choose Unallocated / Recruited PSR to Allocate --'
+                      : '-- No unallocated PSRs available (Request from Third-Party) --'}
+                  </option>
+                  {availablePsrs
+                    .filter((p) => !p.sales_officer_id || Number(p.sales_officer_id) === 0)
+                    .map((p) => (
+                      <option key={p.id} value={p.id}>
+                        ★ [Recruited / Unassigned] {p.name} ({p.psr_code}) — Unassigned Pool [{p.status}]
+                      </option>
+                    ))}
+                </select>
+              )}
+              <div className="flex items-center justify-between pt-1">
+                <span className="text-[11px] text-slate-500">
+                  Need a new PSR? Request one from the Third-Party Agency.
+                </span>
                 <button
                   type="button"
-                  onClick={() => setIsProvisioningNewPsr(false)}
-                  className={`p-2.5 rounded-xl border text-xs font-bold transition cursor-pointer text-left ${
-                    !isProvisioningNewPsr
-                      ? 'bg-[#193824] text-white border-[#193824] shadow-xs'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                  }`}
+                  onClick={() => {
+                    setIsApproveModalOpen(false);
+                    setReqCount(1);
+                    setReqTargetArea(selectedReqItem?.sub_route || selectedAsm?.district_name || '');
+                    setReqNotes(`Requested for vacant route ${selectedReqItem?.sub_route || ''}`.trim());
+                    setIsRequestPsrModalOpen(true);
+                  }}
+                  className="text-[11px] font-bold text-[#193824] hover:underline cursor-pointer"
                 >
-                  <Users className="w-4 h-4 mb-1" />
-                  <div>Select Existing PSR</div>
-                  <span className="text-[10px] opacity-80 font-normal">Re-assign from fleet</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setIsProvisioningNewPsr(true)}
-                  className={`p-2.5 rounded-xl border text-xs font-bold transition cursor-pointer text-left ${
-                    isProvisioningNewPsr
-                      ? 'bg-[#193824] text-white border-[#193824] shadow-xs'
-                      : 'bg-white text-slate-700 border-slate-200 hover:bg-slate-50'
-                  }`}
-                >
-                  <Plus className="w-4 h-4 mb-1" />
-                  <div>Recruit New PSR</div>
-                  <span className="text-[10px] opacity-80 font-normal">Create & deploy new agent</span>
+                  + Request from Third-Party
                 </button>
               </div>
             </div>
 
-            {/* If selecting existing PSR */}
-            {!isProvisioningNewPsr && (
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700">Select Available Pre-Sales Officer:</label>
-                {loadingAvailablePsrs ? (
-                  <div className="p-3 text-center text-xs text-slate-400">Loading PSR fleet...</div>
-                ) : (
+            {/* Sub-Route Allocation Selector (Strictly for Requesting SO) */}
+            {(() => {
+              const reqSoId = Number(selectedReqItem?.sales_officer_id || 0);
+              const reqSoArea = (selectedReqItem?.assigned_area || '').trim().toLowerCase();
+              const soPsrSubRoutes = districtPsrs
+                .filter((p: any) => reqSoId > 0 && Number(p.sales_officer_id) === reqSoId)
+                .flatMap((p: any) => String(p.sub_route || '').split(',').map((s) => s.trim()));
+              const soAreaOutletSubRoutes = allOutlets
+                .filter((o: any) => {
+                  const sameDistrict = !selectedAsm?.district_id || Number(o.district_id) === Number(selectedAsm.district_id);
+                  const oArea = (o.area || '').trim().toLowerCase();
+                  return sameDistrict && Boolean(reqSoArea) && oArea === reqSoArea;
+                })
+                .map((o: any) => o.sub_route);
+
+              const subRouteOptions = Array.from(
+                new Set<string>(
+                  [
+                    selectedReqItem?.sub_route,
+                    ...soPsrSubRoutes,
+                    ...soAreaOutletSubRoutes,
+                  ]
+                    .map((s) => (typeof s === 'string' ? s.trim() : ''))
+                    .filter((s) => Boolean(s) && s.toLowerCase() !== 'unassigned' && s.toLowerCase() !== 'general territory route')
+                )
+              );
+
+              return (
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-slate-700">Allocate to Sub-Route:</label>
                   <select
-                    value={selectedPsrIdToAssign}
-                    onChange={(e) => setSelectedPsrIdToAssign(e.target.value)}
+                    value={targetSubRouteForApprove}
+                    onChange={(e) => setTargetSubRouteForApprove(e.target.value)}
                     className="w-full p-2.5 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
                   >
-                    <option value="">-- Choose PSR to Allocate --</option>
-                    {availablePsrs.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {p.name} ({p.psr_code}) — Current: {p.sub_route || 'Unassigned'} [{p.status}]
+                    <option value="">-- Choose Sub-Route --</option>
+                    {subRouteOptions.map((sr) => (
+                      <option key={sr} value={sr}>
+                        {sr === selectedReqItem?.sub_route ? `${sr} (Requested by SO)` : sr}
                       </option>
                     ))}
+                    <option value="__CUSTOM__">+ Enter Custom Sub-Route...</option>
                   </select>
-                )}
-              </div>
-            )}
-
-            {/* If recruiting new PSR */}
-            {isProvisioningNewPsr && (
-              <div className="space-y-2.5 p-3 rounded-2xl bg-slate-50 border border-slate-200 text-xs">
-                <div className="space-y-1">
-                  <label className="font-bold text-slate-700">New PSR Full Name:</label>
-                  <input
-                    type="text"
-                    value={newPsrName}
-                    onChange={(e) => setNewPsrName(e.target.value)}
-                    placeholder="e.g. Faruk Hossain"
-                    className="w-full p-2 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30 font-semibold"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="space-y-1">
-                    <label className="font-bold text-slate-700">Phone Number:</label>
+                  {targetSubRouteForApprove === '__CUSTOM__' && (
                     <input
                       type="text"
-                      value={newPsrPhone}
-                      onChange={(e) => setNewPsrPhone(e.target.value)}
-                      placeholder="+880 1911-XXXXXX"
-                      className="w-full p-2 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30 font-mono"
+                      value={customApproveSubRoute}
+                      onChange={(e) => setCustomApproveSubRoute(e.target.value)}
+                      placeholder="e.g. Gulshan-Circle North Route"
+                      className="w-full p-2.5 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30"
                     />
-                  </div>
-                  <div className="space-y-1">
-                    <label className="font-bold text-slate-700">Email Address:</label>
-                    <input
-                      type="text"
-                      value={newPsrEmail}
-                      onChange={(e) => setNewPsrEmail(e.target.value)}
-                      placeholder="psr.faruk@fizzdrop.com"
-                      className="w-full p-2 text-xs rounded-xl border border-slate-200 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/30 font-mono"
-                    />
-                  </div>
+                  )}
                 </div>
-                <p className="text-[10px] text-slate-500">
-                  A unique PSR Code (e.g. PSR-4105) will be automatically provisioned for this representative.
-                </p>
-              </div>
-            )}
+              );
+            })()}
 
             <div className="space-y-1">
               <label className="text-xs font-bold text-slate-700">ASM Deployment Notes:</label>
@@ -2363,6 +2812,149 @@ export const AsmDashboard: React.FC = () => {
                 Close
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Request PSR from Third-Party Agency */}
+      {isRequestPsrModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full border border-[#C8DCD0] shadow-2xl overflow-hidden">
+            <div className="px-6 py-4 bg-[#193824] text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <UserPlus className="w-5 h-5 text-amber-300" />
+                <div>
+                  <h3 className="font-bold text-sm uppercase tracking-wide">Request PSR from Third-Party</h3>
+                  <p className="text-[11px] text-[#DEEAE1]">{selectedAsm?.name} • {selectedAsm?.district_name}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsRequestPsrModalOpen(false)}
+                className="text-white/70 hover:text-white text-xs font-bold px-2 py-1 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <form onSubmit={handleSendRecruitmentRequest} className="p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-[#102618] mb-1">Number of PSRs Needed</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  required
+                  value={reqCount}
+                  onChange={(e) => setReqCount(Math.max(1, Number(e.target.value) || 1))}
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#C8DCD0] text-sm focus:outline-none focus:ring-2 focus:ring-[#2E7D46]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#102618] mb-1">Target Route / Area</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Gulshan-2 & Banani Sub-Route"
+                  value={reqTargetArea}
+                  onChange={(e) => setReqTargetArea(e.target.value)}
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#C8DCD0] text-sm focus:outline-none focus:ring-2 focus:ring-[#2E7D46]"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#102618] mb-1">Recruitment Notes / Requirements</label>
+                <textarea
+                  rows={3}
+                  placeholder="Specify route experience, vehicle/bike requirement, or urgency..."
+                  value={reqNotes}
+                  onChange={(e) => setReqNotes(e.target.value)}
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#C8DCD0] text-sm focus:outline-none focus:ring-2 focus:ring-[#2E7D46]"
+                />
+              </div>
+              <div className="pt-2 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsRequestPsrModalOpen(false)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingRecruitmentReq}
+                  className="px-5 py-2 rounded-xl bg-[#193824] hover:bg-[#244833] text-white text-xs font-bold shadow-sm cursor-pointer disabled:opacity-50"
+                >
+                  {submittingRecruitmentReq ? 'Sending...' : 'Send Request to Third-Party'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Reallocate PSR to Another SO / Sub-Route */}
+      {reallocatePsrItem && (
+        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-3xl max-w-md w-full border border-[#C8DCD0] shadow-2xl overflow-hidden">
+            <div className="px-6 py-4 bg-[#193824] text-white flex items-center justify-between">
+              <div>
+                <h3 className="font-bold text-sm uppercase tracking-wide">Reallocate PSR</h3>
+                <p className="text-[11px] text-[#DEEAE1]">
+                  {reallocatePsrItem.name} ({reallocatePsrItem.psr_code})
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReallocatePsrItem(null)}
+                className="text-white/70 hover:text-white text-xs font-bold px-2 py-1 cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+            <form onSubmit={handleReallocatePsr} className="p-6 space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-[#102618] mb-1">Target Sales Officer *</label>
+                <select
+                  required
+                  value={reallocSoId}
+                  onChange={(e) => setReallocSoId(e.target.value)}
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#C8DCD0] text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#2E7D46]"
+                >
+                  <option value="">-- Select Sales Officer --</option>
+                  {salesOfficers.map((so) => (
+                    <option key={so.id} value={String(so.id)}>
+                      {so.name} ({so.officer_code}) — {so.assigned_area}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block text-xs font-bold text-[#102618] mb-1">Target Sub-Route *</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g. Gulshan-Circle North Route"
+                  value={reallocSubRoute}
+                  onChange={(e) => setReallocSubRoute(e.target.value)}
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#C8DCD0] text-sm focus:outline-none focus:ring-2 focus:ring-[#2E7D46]"
+                />
+              </div>
+              <div className="pt-2 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setReallocatePsrItem(null)}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-bold hover:bg-slate-50 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={reallocSubmitting}
+                  className="px-5 py-2 rounded-xl bg-[#193824] hover:bg-[#244833] text-white text-xs font-bold shadow-sm cursor-pointer disabled:opacity-50"
+                >
+                  {reallocSubmitting ? 'Reallocating...' : 'Confirm Reallocation'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

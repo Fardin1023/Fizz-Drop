@@ -707,24 +707,6 @@ export const SuperadminRequisitionsHub: React.FC = () => {
             </span>
           )}
         </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveHubTab('returns')}
-          className={`px-5 py-2.5 rounded-2xl font-bold text-xs flex items-center gap-2 transition-all cursor-pointer ${
-            activeHubTab === 'returns'
-              ? 'bg-[#B8CBBE] text-[#122018] shadow-xs border border-[#9EB4A4]'
-              : 'bg-[#FFF9F0] hover:bg-[#CFE0D2] text-[#3E352C] hover:text-[#122018] border border-[#D9CBB8]'
-          }`}
-        >
-          <RotateCcw className="w-4 h-4 text-[#122018]" />
-          <span>Stock Returns & Exchange Claims ({returnRequests.length})</span>
-          {returnRequests.filter((r) => r.status === 'PENDING_REVIEW').length > 0 && (
-            <span className="px-2 py-0.5 rounded-full text-[10px] bg-[#CFE0D2] text-[#122018] border border-[#B8CBBE] font-black animate-bounce">
-              {returnRequests.filter((r) => r.status === 'PENDING_REVIEW').length} TO REVIEW
-            </span>
-          )}
-        </button>
       </div>
 
       {activeHubTab === 'returns' ? (
@@ -939,9 +921,9 @@ export const SuperadminRequisitionsHub: React.FC = () => {
             </p>
           </div>
         ) : (
-          <div className="overflow-x-auto">
+          <div className="max-h-[540px] overflow-y-auto overflow-x-auto">
             <table className="w-full text-left text-xs">
-              <thead className="bg-slate-50 text-[10px] font-bold font-mono text-slate-500 uppercase tracking-wider border-b border-slate-200">
+              <thead className="sticky top-0 z-10 bg-slate-50 text-[10px] font-bold font-mono text-slate-500 uppercase tracking-wider border-b border-slate-200 shadow-xs">
                 <tr>
                   <th className="py-3.5 px-4">Ticket Token</th>
                   <th className="py-3.5 px-4">Supplier & Depot</th>

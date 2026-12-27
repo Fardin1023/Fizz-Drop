@@ -101,20 +101,39 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+const getStoredToken = (): string | null => {
+  try {
+    const t = localStorage.getItem('fizzdrop_token');
+    if (!t || t === 'undefined' || t === 'null') return null;
+    return t;
+  } catch {
+    return null;
+  }
+};
+
+const getStoredUser = (): User | null => {
+  try {
+    const raw = localStorage.getItem('fizzdrop_user');
+    if (!raw || raw === 'undefined' || raw === 'null') return null;
+    return JSON.parse(raw) as User;
+  } catch {
+    try {
+      localStorage.removeItem('fizzdrop_user');
+      localStorage.removeItem('fizzdrop_token');
+    } catch {}
+    return null;
+  }
+};
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem('fizzdrop_token'));
-  const [isLoading, setIsLoading] = useState<boolean>(true);
+  const [user, setUser] = useState<User | null>(() => getStoredUser());
+  const [token, setToken] = useState<string | null>(() => getStoredToken());
+  const [isLoading, setIsLoading] = useState<boolean>(false);
 
   useEffect(() => {
-    const savedUser = localStorage.getItem('fizzdrop_user');
-    if (savedUser && token) {
-      try {
-        setUser(JSON.parse(savedUser));
-      } catch (e) {
-        localStorage.removeItem('fizzdrop_user');
-        localStorage.removeItem('fizzdrop_token');
-      }
+    const savedUser = getStoredUser();
+    if (savedUser) {
+      setUser((prev) => prev ?? savedUser);
     }
     setIsLoading(false);
   }, [token]);
