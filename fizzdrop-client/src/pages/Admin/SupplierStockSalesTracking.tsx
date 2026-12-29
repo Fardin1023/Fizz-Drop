@@ -1,7 +1,7 @@
 import { LoadingIndicator } from '../../components/common/LoadingIndicator';
 import { useAuth } from '../../context/AuthContext';
 import React, { useState, useEffect, useMemo } from 'react';
-import { formatTotalOunces, getBottlesPerCase } from '../../utils/formatOunces';
+import { calculateTotalOunces, formatTotalOunces, getBottlesPerCase } from '../../utils/formatOunces';
 import {
   PackageCheck,
   Truck,
@@ -344,6 +344,15 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
     });
   }, [products, searchTerm]);
 
+  const totalSuperadminOunces = useMemo(
+    () =>
+      superadminPurchased.reduce(
+        (sum, p) => sum + calculateTotalOunces(p.current_depot_stock, p.size_volume),
+        0
+      ),
+    [superadminPurchased]
+  );
+
   // Filtered Ledger
   const filteredLedger = useMemo(() => {
     return recentDispatches.filter((d) => {
@@ -361,10 +370,10 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
 
   return (
     <div className="space-y-2.5 animate-fadeIn pb-8">
-      {/* Primary KPI Metrics Grid (3 Key Operational Indicators) */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+      {/* Primary KPI Metrics Grid (2 Key Operational Indicators) */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         {/* Card 0: Stock Purchased from Superadmin */}
-        <div className="bg-white rounded-xl p-2.5 border border-indigo-200/90 shadow-2xs relative overflow-hidden group hover:shadow-sm transition-shadow bg-gradient-to-br from-white to-indigo-50/40">
+        <div className="bg-white rounded-xl p-2.5 border border-indigo-200/90 shadow-2xs relative overflow-hidden hover:shadow-sm transition-shadow bg-gradient-to-br from-white to-indigo-50/40">
           <div className="flex items-center justify-between">
             <span className="text-[10px] font-bold uppercase tracking-wider text-indigo-900">
               From Superadmin
@@ -374,8 +383,13 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
             </div>
           </div>
           <div className="mt-1 flex items-baseline justify-between gap-2 flex-wrap">
-            <div className="font-oswald text-lg font-black text-indigo-950 tracking-tight">
-              {(summary.current_total_depot_stock || 0).toLocaleString()} <span className="text-[9px] font-sans text-indigo-600 font-bold uppercase">Cases</span>
+            <div>
+              <div className="font-oswald text-lg font-black text-indigo-950 tracking-tight leading-tight">
+                {(summary.current_total_depot_stock || 0).toLocaleString()} <span className="text-[9px] font-sans text-indigo-600 font-bold uppercase">Cases</span>
+              </div>
+              <div className="text-[10px] font-mono font-semibold text-indigo-700 mt-0.5">
+                {totalSuperadminOunces.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} oz
+              </div>
             </div>
             <span className="text-[10px] font-mono font-semibold text-indigo-700">
               ৳{Number(summary.total_purchased_from_superadmin_value || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })} • {summary.categories_count || categoryBreakdown.length} Cat
@@ -399,26 +413,6 @@ export const SupplierStockSalesTracking: React.FC<SupplierStockSalesTrackingProp
             </div>
             <span className="text-[10px] font-mono font-semibold text-emerald-700">
               ৳{Number(summary.total_dispatched_value || 0).toLocaleString('en-US', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}
-            </span>
-          </div>
-        </div>
-
-        {/* Card 3: Pending / In Custody Buffer */}
-        <div className="bg-white rounded-xl p-2.5 border border-amber-200/90 shadow-2xs relative overflow-hidden group hover:shadow-sm transition-shadow bg-gradient-to-br from-white to-amber-50/30">
-          <div className="flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-800">
-              Pending Dispatch
-            </span>
-            <div className="w-6 h-6 rounded-lg bg-amber-50 text-amber-600 border border-amber-200 flex items-center justify-center">
-              <Clock className="w-3 h-3" />
-            </div>
-          </div>
-          <div className="mt-1 flex items-baseline justify-between gap-2 flex-wrap">
-            <div className="font-oswald text-lg font-black text-amber-900 tracking-tight">
-              {summary.pending_outlet_dispatch_units.toLocaleString()} <span className="text-[9px] font-sans text-amber-600 font-bold uppercase">Cases</span>
-            </div>
-            <span className="text-[10px] font-semibold text-amber-700">
-              In territory buffer
             </span>
           </div>
         </div>
